@@ -14,6 +14,11 @@ struct StationInfo: Codable, Equatable {
     var elsewhere: [Double] = []
     /// How far this Mac's clock was ahead of the station's, in seconds, and when that was.
     var ahead: Double?, compared: Date?
+    /// Some stations send local time as if it were world time, so whole hours are common.
+    static func span(_ seconds: Double) -> String {
+        let minutes = Int((seconds / 60).rounded())
+        return seconds < 90 ? "\(Int(seconds)) s" : minutes % 60 == 0 ? minutes == 60 ? "an hour" : "\(minutes / 60) hours" : "\(minutes) min"
+    }
     /// When the station last said whether there is news, traffic news or an alarm. Before that, it's not known.
     var heard: Date?
 
@@ -39,7 +44,7 @@ struct StationInfo: Codable, Equatable {
     func line(at now: Date) -> String? {
         let event = current(at: now).flatMap { $0 == .news ? nil : "\($0.rawValue) on air now" }
         let others = elsewhere.isEmpty ? nil : "also on " + elsewhere.prefix(5).map { String(format: "%.1f", $0 / 1e6) }.joined(separator: ", ") + (elsewhere.count > 5 ? " and \(elsewhere.count - 5) more" : "") + " MHz"
-        let clock = ahead.flatMap { abs($0) < 5 ? nil : "its clock is \(Int(abs($0))) s \($0 > 0 ? "behind" : "ahead of") this Mac’s" }
+        let clock = ahead.flatMap { abs($0) < 5 ? nil : "its clock is \(Self.span(abs($0))) \($0 > 0 ? "behind" : "ahead of") this Mac’s" }
         let parts = [event, kind, others, clock].compactMap { $0 }.joined(separator: ", ")
         return parts.isEmpty ? nil : parts.prefix(1).uppercased() + parts.dropFirst()
     }

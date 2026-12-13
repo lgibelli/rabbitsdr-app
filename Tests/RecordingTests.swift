@@ -78,7 +78,7 @@ final class RecordingTests: XCTestCase {
         XCTAssertTrue(plan.covers(d(124_375_000, .am)))
         plan.places = [.ham]
         XCTAssertFalse(plan.covers(d(124_375_000, .am)))
-        XCTAssertTrue(plan.windows.allSatisfy { w in BandPlan.bands.contains { ChatterPlan.place($0) == .ham && $0.range.upperBound > w - Detector.usable && $0.range.lowerBound < w + Detector.usable } })
+        XCTAssertTrue(plan.windows().allSatisfy { w in BandPlan.bands.contains { ChatterPlan.place($0) == .ham && $0.range.upperBound > w - Detector.usable && $0.range.lowerBound < w + Detector.usable } })
     }
 
     // MARK: Voice filter

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Works with RTL-SDR receivers that have an R820T tuner, such as the RTL-SDR Blog V3. That adds 6 m, 70 cm, walkie-talkies and the wireless thermometers around 433.92 MHz.
+- With both receivers plugged in, the Airspy explores and the RTL-SDR listens for thermometers all the time.
 - Shows what an FM station says about itself: the kind of programme, whether traffic news or an alarm is on the air, its other frequencies, and how its clock compares with the Mac's.
 - Reads DCF77 when it is weak. It used to need one perfect minute; now it adds up several.
 - The map of FT8 and packet radio stations zooms out to the whole world, and messages fly across it as they arrive. Replay shows the last ones again.

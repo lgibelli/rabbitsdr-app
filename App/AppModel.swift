@@ -13,6 +13,8 @@ final class AppModel {
     private(set) var running = false
     private(set) var hf = Strip(range: 0...31e6)
     private(set) var vhf = Strip(range: 60e6...260e6)
+    /// The 70 cm ham band and its neighbours, only for receivers that reach that far.
+    private(set) var uhf: Strip?
     private(set) var waterfall = Waterfall()
     private(set) var level: (snr: Float, open: Bool) = (0, false)
 
@@ -107,11 +109,13 @@ final class AppModel {
         stop()
         stoppedByUser = false
         let source: RadioSource
-        do { source = demo ? DemoSource() : try AirspySource() } catch {
+        let chosen = demo ? nil : Receiver.choose(preferredReceiver)
+        do { source = demo ? DemoSource() : try chosen?.open() ?? { throw RadioError.notFound }() } catch {
             activity = .stopped(error.localizedDescription)
             return
         }
         isDemo = demo
+        receiver = chosen ?? .airspy
         loops = LoopStore(folder: demo ? URL.temporaryDirectory.appending(path: "DemoLoops") : home.appending(path: "Loops"))
         let place = demo ? URL.temporaryDirectory.appending(path: "Demo") : home
         if demo { try? FileManager.default.removeItem(at: place) }
@@ -129,7 +133,9 @@ final class AppModel {
         project = demo ? ["OH2B": .init(at: Date().addingTimeInterval(-700), hz: 14.1e6, snr: 14), "CS3B": .init(at: Date().addingTimeInterval(-690), hz: 14.1e6, snr: 9), "4X6TU": .init(at: Date().addingTimeInterval(-3_100), hz: 21.15e6, snr: 6)] : ((try? JSONDecoder().decode([String: BeaconProject.Heard].self, from: Data(contentsOf: savedProject))) ?? [:])
         for i in signals.indices where signals[i].isOnlyText { signals[i].loop = nil }      // kept by an earlier version
         loops.removeAll(except: Set(signals.filter { !$0.isOnlyText }.map(\.id)))
-        hf.clear(); vhf.clear()
+        hf.clear()
+        vhf = Strip(range: (chosen == .rtlsdr ? 48e6 : 60e6)...260e6)
+        uhf = chosen == .rtlsdr ? Strip(range: 430e6...450e6) : nil
         sensors = []; strangers = []
         session += 1
         let id = session, speaker = speaker
@@ -142,7 +148,7 @@ final class AppModel {
             signals: { s in main { self.received(s) } },
             strip: { c, s, f in
                 let levels = s.map { dB($0 / f) }
-                main { self.hf.add(levels, centre: c); self.vhf.add(levels, centre: c) }
+                main { self.hf.add(levels, centre: c); self.vhf.add(levels, centre: c); self.uhf?.add(levels, centre: c) }
             },
             waterfall: { c, s, f in main { self.waterfall.add(s, floor: f, centre: c) } },
             audio: { speaker.live($0) },
@@ -154,23 +160,33 @@ final class AppModel {
         scanner?.watchSatellites(watchesSatellites)
         scanner?.prefer(digital: showsDigital)
         scanner?.start()
+        // The Airspy can't reach the thermometers. An RTL-SDR beside it listens to nothing else.
+        if chosen == .airspy, RTLSource.isConnected, let second = try? RTLSource() { sensorWatch = SensorWatch(second) { b in main { self.received(b) } } }
     }
+    private(set) var receiver = Receiver.airspy
+    /// Nil for whichever is plugged in.
+    var preferredReceiver = Receiver(rawValue: UserDefaults.standard.string(forKey: "receiver") ?? "") {
+        didSet { UserDefaults.standard.set(preferredReceiver?.rawValue, forKey: "receiver"); if preferredReceiver != oldValue, !isDemo, !stoppedByUser { start() } }
+    }
+    private var sensorWatch: SensorWatch?
+    var hasSensorReceiver: Bool { sensorWatch != nil }
 
     func stop() {
         stopPlaying()
         scanner?.stop()
         scanner = nil
+        sensorWatch?.stop(); sensorWatch = nil
         running = false
         session += 1        // nothing the old scanner still says counts any more
         save()
     }
 
-    private func ended() { speaker.stop(); playing = nil; current = nil; scanner = nil; running = false; save() }
+    private func ended() { speaker.stop(); playing = nil; current = nil; scanner = nil; sensorWatch?.stop(); sensorWatch = nil; running = false; save() }
 
-    /// Starts by itself when an Airspy is plugged in while nothing is running.
+    /// Starts by itself when a receiver is plugged in while nothing is running.
     private func watchForReceiver() {
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
-            MainActor.assumeIsolated { if !self.running, !self.stoppedByUser, AirspySource.isConnected { self.start() } }
+            MainActor.assumeIsolated { if !self.running, !self.stoppedByUser, !Receiver.connected.isEmpty { self.start() } }
         }
     }
     /// Set by the Stop button, so the receiver isn't started again behind the user's back.
@@ -215,7 +231,7 @@ final class AppModel {
     }
 
     func listen(hz: Double, mode: Mode? = nil) {
-        guard AirspySource.covers(hz) else { return }
+        guard receiver.covers(hz) else { return }
         let band = BandPlan.band(at: hz), mode = mode ?? band?.mode ?? .am
         guard mode != .none else { return }
         if mode == current?.mode || current == nil, let known = signals.first(where: { abs($0.hz - hz) < 50 && $0.mode == mode }) { return listen(known) }
@@ -367,8 +383,8 @@ final class AppModel {
 
     // MARK: Sensors
 
-    var listeningForSensors: Bool { activity == .sensors }
-    var canReachSensors: Bool { isDemo || AirspySource.reachesSensors(converted: converted * 1e6) }
+    var listeningForSensors: Bool { activity == .sensors || hasSensorReceiver }
+    var canReachSensors: Bool { isDemo || receiver == .rtlsdr || AirspySource.reachesSensors(converted: converted * 1e6) }
 
     func startSensors() {
         guard running, canReachSensors else { return }

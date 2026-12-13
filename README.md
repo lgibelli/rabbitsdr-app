@@ -1,8 +1,8 @@
-# SDRSpy: automatic Airspy HF+ scanner for Mac
+# SDRSpy: automatic Airspy HF+ and RTL-SDR scanner for Mac
 
-SDRSpy is a free, open-source SDR (software-defined radio) app for macOS. Plug in an Airspy HF+ and it scans everything the receiver can hear by itself, from long wave and short wave to VHF. It finds the signals, sorts them, records them and puts them on a map. Click one to listen. It is made for short wave listeners, radio amateurs and anyone curious about what is on the air.
+SDRSpy is a free, open-source SDR (software-defined radio) app for macOS. Plug in an Airspy HF+ or an RTL-SDR and it scans what the receiver can hear by itself, from short wave to VHF and beyond. It finds the signals, sorts them, records them and puts them on a map. Click one to listen. It is made for short wave listeners, radio amateurs and anyone curious about what is on the air.
 
-More at [sdrspy.com](https://sdrspy.com). SDRSpy is an independent project, not made or endorsed by Airspy.
+More at [sdrspy.com](https://sdrspy.com). SDRSpy is an independent project, not made or endorsed by Airspy or the makers of RTL-SDR receivers.
 
 ![The map of signals, the list below it and the player at the bottom, running the built-in demo](docs/screenshot.png)
 
@@ -10,7 +10,7 @@ More at [sdrspy.com](https://sdrspy.com). SDRSpy is an independent project, not 
 
 ## What it does
 
-- **Scans automatically.** It starts when you plug in the receiver, and you never have to tune. It sweeps the whole range of the receiver, 9 kHz to 31 MHz and 60 to 260 MHz, in about two minutes, then keeps looking for new signals. The list shows those with something to hear or read; the rest is one click away.
+- **Scans automatically.** It starts when you plug in the receiver, and you never have to tune. With an Airspy HF+ it sweeps the whole range, 9 kHz to 31 MHz and 60 to 260 MHz, in about two minutes, then keeps looking for new signals. The list shows those with something to hear or read; the rest is one click away.
 - **Records conversations.** Whenever you aren't listening live, it patrols the airband, ham radio, marine, CB and other voice bands and records when somebody talks. Stations that never pause are left out by themselves, and you can block any frequency. Recordings not heard yet are shown in bold, like new mail.
 - **Keeps what you want to keep.** Recordings are deleted after a number of days you choose. One click saves one to the library for good, with its frequency, time, strength and your note. FT8, FT4, packet radio and ACARS are kept as text, without the sound.
 - **Reads digital signals** and picks the right decoder by itself; see the table below. While the page with the messages is open, it looks for nothing else.
@@ -43,7 +43,7 @@ Names come from the band plan for Europe (ITU Region 1), so they say what a freq
 | Landing beams (ILS) | Which side of the runway line you are on | Generated signals |
 | DCF77 clock | Time and date, added up over several minutes when it is weak | Generated signals |
 | Navy transmitters on very long waves | Whether it really is one. The messages are encrypted. | On the air |
-| Wireless thermometers at 433.92 MHz | Temperature, humidity | Generated signals. Needs a frequency converter, because the Airspy HF+ stops at 260 MHz. |
+| Wireless thermometers at 433.92 MHz | Temperature, humidity | On the air, with an RTL-SDR. The Airspy HF+ stops at 260 MHz and would need a frequency converter. |
 
 ## What it doesn't do
 
@@ -55,7 +55,7 @@ Names come from the band plan for Europe (ITU Region 1), so they say what a freq
 ## Requirements
 
 - A Mac with Apple silicon and macOS 27
-- An Airspy HF+ with an antenna. Without one, choose Receiver > Open Demo.
+- An Airspy HF+ or an RTL-SDR with an antenna. Without one, choose Receiver > Open Demo.
 
 Only one program can use the receiver at a time, so close other radio apps first.
 
@@ -66,13 +66,21 @@ Only one program can use the receiver at a time, so close other radio apps first
 | Airspy HF+ | Yes. The app was made with one. |
 | Airspy HF+ Discovery | It should, because it uses the same driver library, but nobody has tried it. [Tell us](https://github.com/lgibelli/SDRSpy/issues) if you do. |
 | Airspy R2, Airspy Mini | No |
-| RTL-SDR dongles | No. On a Mac, use [SDR++](https://github.com/AlexandreRouma/SDRPlusPlus), [Gqrx](https://github.com/gqrx-sdr/gqrx) or [SDRangel](https://github.com/f4exb/sdrangel). |
+| RTL-SDR Blog V3 | Yes, since December 2026. It was tried with one. |
+| Other RTL-SDR dongles | Those with an R820T or R820T2 tuner should work. Other tuners, and the V4, don't. Short wave needs a dongle made for it, such as the V3. |
 
-SDR++ and SDRangel also support the Airspy HF+. You tune them yourself, and they handle many more receivers. SDRSpy goes through the whole range on its own and lists what is on the air.
+What an RTL-SDR changes:
+
+- It hears 0.5 to 14.5 MHz and everything from 24 MHz up. Of the part above 260 MHz, the app looks at the 70 cm ham band, PMR446 walkie-talkies and the gadgets around 433 and 868 MHz.
+- It misses long wave, the DCF77 clock, the navy transmitters, and 14.5 to 24 MHz with the 17 m and 15 m ham bands.
+- It takes about three minutes for the first look at everything, and is less sensitive on short wave.
+- If both receivers are plugged in, the Airspy explores and the RTL-SDR listens for wireless thermometers. You can choose another one in the Receiver menu. This has not been tried with both at once yet.
+
+For other receivers on a Mac there are [SDR++](https://github.com/AlexandreRouma/SDRPlusPlus), [Gqrx](https://github.com/gqrx-sdr/gqrx) and [SDRangel](https://github.com/f4exb/sdrangel). You tune them yourself. SDRSpy goes through the whole range on its own and lists what is on the air.
 
 ## Ham radio bands
 
-It covers 630 m, 160 m to 10 m, 4 m and 2 m, with the band limits for Europe. The receiver has a gap between 31 and 60 MHz and stops at 260 MHz, so 6 m and 70 cm are out of reach. The app only receives.
+With an Airspy HF+ it covers 630 m, 160 m to 10 m, 4 m and 2 m, with the band limits for Europe. That receiver has a gap between 31 and 60 MHz and stops at 260 MHz. An RTL-SDR adds 6 m and 70 cm, but leaves out 630 m, 17 m and 15 m. The app only receives.
 
 ## Build
 

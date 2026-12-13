@@ -111,9 +111,9 @@ struct ChatterPlan: Codable, Equatable {
         return !blocks(d.hz)
     }
     /// Receiver windows that hold any of it.
-    var windows: [Double] {
+    func windows(among all: [Double] = Scanner.windows) -> [Double] {
         let bands = BandPlan.bands.filter { b in Self.place(b).map(places.contains) == true }
-        return Scanner.windows.filter { w in bands.contains { $0.range.upperBound > w - Detector.usable && $0.range.lowerBound < w + Detector.usable } }
+        return all.filter { w in bands.contains { $0.range.upperBound > w - Detector.usable && $0.range.lowerBound < w + Detector.usable } }
     }
 }
 

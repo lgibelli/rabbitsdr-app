@@ -24,6 +24,12 @@ final class Scanner {
     /// The first window reaches below long wave, where receivers of this kind can't be centred.
     static let windows: [Double] = [160_000] + Array(stride(from: 360_000, to: 31_000_000, by: step)).filter { $0 + 300_000 <= 31_000_000 }
         + Array(stride(from: 60_300_000, to: 260_000_000, by: step)).filter { $0 + 300_000 <= 260_000_000 }
+    /// What only some receivers reach: the 6 m and 70 cm ham bands, walkie-talkies and small gadgets. Sweeping all the
+    /// gigahertz in between would take half an hour.
+    static let extraWindows: [Double] = [(50_300_000.0, 51_500_000.0), (430_300_000, 439_900_000), (446_100_000, 446_100_000), (863_300_000, 869_900_000)]
+        .flatMap { Array(stride(from: $0.0, through: $0.1, by: step)) }
+    static func windows(for source: RadioSource) -> [Double] { windows.filter(source.reaches) + (source is DemoSource ? [] : extraWindows.filter(source.reaches)) }
+    let windows: [Double]
 
     private let source: RadioSource
     private let loops: LoopStore
@@ -48,11 +54,12 @@ final class Scanner {
 
     init(source: RadioSource, loops: LoopStore, recordings: RecordingStore? = nil, known: [Signal] = [], channels: [Channel] = [], plan: ChatterPlan = .init(), skipFirstSweep: Bool = false, callbacks: Callbacks) {
         self.source = source
+        windows = Self.windows(for: source)
         self.loops = loops
         self.recordings = recordings
         self.callbacks = callbacks
         self.plan = plan
-        if skipFirstSweep { swept = Self.windows.count }
+        if skipFirstSweep { swept = windows.count }
         for s in known { signals[s.id] = s }
         for c in channels { self.channels[c.id] = c }
     }
@@ -93,7 +100,7 @@ final class Scanner {
             } else if paused {
                 callbacks.activity(.paused, nil)
                 ok = source.read() != nil
-            } else if swept < Self.windows.count {
+            } else if swept < windows.count {
                 ok = sweepNext()          // the first pass over everything comes before any recording
             } else {
                 ok = oneRound()
@@ -134,15 +141,15 @@ final class Scanner {
 
     private func sweepNext() -> Bool {
         // Places the patrol looks at all the time need no sweeping.
-        let seen = swept < Self.windows.count || !currentPlan.isOn ? [] : Set(currentPlan.windows)
-        while seen.contains(Self.windows[next]), seen.count < Self.windows.count { next = (next + 1) % Self.windows.count }
-        let centre = Self.windows[next]
-        next = (next + 1) % Self.windows.count
-        callbacks.activity(.sweeping(centre), swept < Self.windows.count ? Double(swept) / Double(Self.windows.count) : nil)
+        let seen = swept < windows.count || !currentPlan.isOn ? [] : Set(currentPlan.windows(among: windows))
+        while seen.contains(windows[next]), seen.count < windows.count { next = (next + 1) % windows.count }
+        let centre = windows[next]
+        next = (next + 1) % windows.count
+        callbacks.activity(.sweeping(centre), swept < windows.count ? Double(swept) / Double(windows.count) : nil)
         source.tune(centre)
         guard let x = collect(blocks: 20) else { return false }   // 0.2 s
         examine(fft.power(x), at: centre)
-        swept = min(swept + 1, Self.windows.count)
+        swept = min(swept + 1, windows.count)
         return true
     }
 
@@ -237,7 +244,10 @@ final class Scanner {
         case .guidance(.landing(let side)): s.text = abs(side) < 0.1 ? "You are on the runway line" : "You are to the \(side < 0 ? "left" : "right") of the runway line"; s.name = "Landing beam (ILS)"
         case .clock(let t): s.text = "Sent the time: " + t.formatted(date: .abbreviated, time: .shortened); prove()
         case .navy: s.text = "Recognised by its rhythm, 200 bits a second. The content is encrypted."; prove()
-        case .ticking: return
+        case .ticking(let t):
+            // At this spot, something with a beat once a second and a mark once a minute is the clock.
+            guard t.ticks > 8, t.second != nil, s.station == nil else { return }
+            prove()
         case .beacon(let call, let h):
             s.text = "\(call), \(BeaconProject.stations.first { $0.call == call }?.country ?? "")"
             s.snr = h.snr
@@ -286,14 +296,14 @@ final class Scanner {
 
     // MARK: Recording visits
 
-    private func worthRecording(_ s: Signal) -> Bool { s.playable && !s.bare && s.mode != .lrpt && Date().timeIntervalSince(s.lastSeen) < 1_800 }
+    private func worthRecording(_ s: Signal) -> Bool { s.playable && !s.bare && s.mode != .lrpt && source.covers(s.hz) && Date().timeIntervalSince(s.lastSeen) < 1_800 }
 
     /// What there is to hear, by the place to hear it from.
     private func audible() -> [Double: [Signal]] {
         let plan = currentPlan
         func elsewhere(_ s: Signal) -> Bool { plan.isOn && BandPlan.band(at: s.hz).flatMap(ChatterPlan.place).map(plan.places.contains) == true }
         return Dictionary(grouping: signals.values.filter { worthRecording($0) && !elsewhere($0) && $0.category != .digital }) { s in
-            Self.windows.min { abs($0 - s.hz) < abs($1 - s.hz) }!
+            windows.min { abs($0 - s.hz) < abs($1 - s.hz) }!
         }
     }
 
@@ -395,6 +405,7 @@ final class Scanner {
     /// Once an hour: is the clock on the air, and which navies? Proving it takes more than a minute.
     private func longWaveVisit() -> Bool {
         let now = Date(), centre = Self.windows[0]
+        guard source.reaches(centre) else { return true }
         callbacks.activity(.decoding(centre, "very long waves"), nil)
         source.tune(centre)
         guard let x = collect(blocks: 20) else { return false }
@@ -418,7 +429,9 @@ final class Scanner {
 
     /// Three minutes on one of the five frequencies, so that each of the eighteen beacons has its turn once.
     private func projectVisit() -> Bool {
-        let order = [0, 2, 1, 0, 4, 3], hz = BeaconProject.bands[order[projectNext % order.count]], centre = hz + 100_000, now = Date()
+        let order = [0, 2, 1, 0, 4, 3].map { BeaconProject.bands[$0] }.filter { source.reaches($0 + 100_000) }
+        guard !order.isEmpty else { return true }
+        let hz = order[projectNext % order.count], centre = hz + 100_000, now = Date()
         projectNext += 1
         callbacks.activity(.decoding(hz, "international beacons"), nil)
         source.tune(centre)
@@ -443,7 +456,7 @@ final class Scanner {
     private func beaconVisit() -> Bool {
         let now = Date()
         func nameless(_ s: Signal) -> Bool {
-            s.category == .beacon && s.mode == .am && s.station == nil && s.snr > 12 && now.timeIntervalSince(s.lastSeen) < 3_600 && now.timeIntervalSince(beaconsAsked[s.id] ?? .distantPast) > 6 * 3_600
+            s.category == .beacon && s.mode == .am && source.reaches(s.hz + 100_000) && s.station == nil && s.snr > 12 && now.timeIntervalSince(s.lastSeen) < 3_600 && now.timeIntervalSince(beaconsAsked[s.id] ?? .distantPast) > 6 * 3_600
         }
         guard !interrupted, let first = signals.values.filter(nameless).max(by: { $0.snr < $1.snr }) else { return true }
         let centre = first.hz + 100_000
@@ -480,7 +493,7 @@ final class Scanner {
         let now = Date()
         func heard(_ p: Double) -> Bool { signals.values.contains { $0.category == .digital && abs($0.hz - p) < Detector.usable && now.timeIntervalSince($0.lastSeen) < 1_800 } }
         let weights = Dictionary(uniqueKeysWithValues: Self.digitalPlaces.map { ($0.centre, digitalLuck[$0.centre, default: 0] > 0 ? 5.0 : heard($0.centre) ? 3 : 1) })
-        let place = Self.digitalPlaces.max { a, b in
+        let place = Self.digitalPlaces.filter { source.reaches($0.centre) }.max { a, b in
             func due(_ p: Double) -> Double { now.timeIntervalSince(digitalVisits[p] ?? began) * weights[p]! }
             return due(a.centre) < due(b.centre)
         }!
@@ -528,7 +541,7 @@ final class Scanner {
         var turn = 0
         while Date() < end, !interrupted, !digitalOnly {
             guard satelliteLook() else { return false }
-            let plan = currentPlan, windows = plan.windows
+            let plan = currentPlan, windows = plan.windows(among: self.windows)
             guard plan.isOn, !windows.isEmpty else { return true }
             // Every other look goes to a place where people talked within the last day.
             let lately = channels.values.filter { $0.lastVoice.map { Date().timeIntervalSince($0) < 86_400 } == true && !plan.blocks($0.hz) }.sorted { $0.lastVoice! > $1.lastVoice! }
@@ -701,7 +714,7 @@ final class Scanner {
         // Keep the signal away from the centre, where receivers of this kind have a small blemish.
         var centre = hz + 100_000
         if mode == .lrpt { centre = hz + 150_000 }
-        if !AirspySource.covers(centre + 300_000) { centre = hz - 100_000 }
+        if !source.covers(centre + 300_000) { centre = hz - 100_000 }
         callbacks.activity(.listening(hz), nil)
         source.tune(centre)
         busyCore.on = mode == .lrpt && source is AirspySource && BusyCore.pluggedIn

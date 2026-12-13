@@ -1,8 +1,10 @@
-SDRSpy includes two libraries and a neural network made by others:
+SDRSpy includes three libraries and a neural network made by others:
 
   1. libairspyhf 1.6.8, https://github.com/airspy/airspyhf
   2. ft8_lib (its decoder, without the Fourier transform), https://github.com/kgoba/ft8_lib
   3. DPDFNet (the trained network dpdfnet8_8khz), https://github.com/ceva-ip/DPDFNet
+  4. The RTL-SDR driver of webrtlsdr, https://github.com/jtarrio/webrtlsdr, which continues the one of
+     Radio Receiver, https://github.com/google/radioreceiver. It was translated to Swift and changed.
 
 They are covered by the notices below, not by the licence of SDRSpy.
 
@@ -298,3 +300,13 @@ By Ceva. The file dpdfnet8_8khz.onnx is included as published, unchanged.
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+
+========================================================================
+4. The RTL-SDR driver of webrtlsdr and Radio Receiver
+========================================================================
+
+Copyright 2024 Jacobo Tarrio Barreiro. All rights reserved.
+Copyright 2013 Google Inc. All rights reserved.
+
+Licensed under the Apache License, Version 2.0, whose text is above under
+3. DPDFNet. The translation, with changes, is in Core/RTLSDR.swift.

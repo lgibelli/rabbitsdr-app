@@ -3,6 +3,8 @@ import AVFoundation
 /// Delivers samples at `Rate.radio` around a chosen frequency.
 protocol RadioSource: AnyObject {
     var title: String { get }
+    /// What it can really hear.
+    var coverage: [ClosedRange<Double>] { get }
     /// Retunes and throws away samples that belong to the previous frequency.
     func tune(_ hz: Double)
     /// The next `Rate.block` samples, or nil once the radio is gone.
@@ -13,12 +15,32 @@ protocol RadioSource: AnyObject {
     func tuneToSensors(converted: Double?) -> Bool
 }
 
+extension RadioSource {
+    func covers(_ hz: Double) -> Bool { coverage.contains { $0.contains(hz) } }
+    /// Whether everything around this centre arrives. The lowest window reaches below what any receiver hears.
+    func reaches(_ centre: Double) -> Bool { covers(centre) && covers(centre + Detector.usable) && (centre < 2 * Detector.usable || covers(centre - Detector.usable)) }
+}
+
+/// The receivers this app knows.
+enum Receiver: String, CaseIterable, Identifiable {
+    case airspy = "Airspy HF+", rtlsdr = "RTL-SDR"
+    var id: String { rawValue }
+    var isConnected: Bool { self == .airspy ? AirspySource.isConnected : RTLSource.isConnected }
+    var coverage: [ClosedRange<Double>] { self == .airspy ? AirspySource.coverage : RTLSource.coverage }
+    func covers(_ hz: Double) -> Bool { coverage.contains { $0.contains(hz) } }
+    func open() throws -> RadioSource { self == .airspy ? try AirspySource() : try RTLSource() }
+
+    static var connected: [Receiver] { allCases.filter(\.isConnected) }
+    /// The one asked for if it's there, else whichever is.
+    static func choose(_ wanted: Receiver?) -> Receiver? { let all = connected; return wanted.flatMap { all.contains($0) ? $0 : nil } ?? all.first }
+}
+
 enum RadioError: LocalizedError {
     case notFound, busy
     var errorDescription: String? {
         switch self {
-        case .notFound: "No Airspy HF+ found. Plug it in, or try the demo."
-        case .busy: "Another program is using the Airspy. Quit it, and SDRSpy starts by itself."
+        case .notFound: "No receiver found. Plug in an Airspy HF+ or an RTL-SDR, or try the demo."
+        case .busy: "Another program is using the receiver. Quit it, and SDRSpy starts by itself."
         }
     }
 }
@@ -35,6 +57,7 @@ final class AirspySource: RadioSource {
     /// What the receiver can really hear. Outside this it reports success but stays where it was.
     static let coverage = [9_000.0...31_000_000.0, 60_000_000.0...260_000_000.0]
     static func covers(_ hz: Double) -> Bool { coverage.contains { $0.contains(hz) } }
+    var coverage: [ClosedRange<Double>] { Self.coverage }
 
     func tuneToSensors(converted: Double?) -> Bool {
         guard let converted, Self.reachesSensors(converted: converted) else { return false }
@@ -175,6 +198,7 @@ final class DemoSource: RadioSource {
 
     func tune(_ hz: Double) { centre = hz; started = Date(); delivered = 0 }
     func tuneToSensors(converted: Double?) -> Bool { tune(433.92e6 + PulseCatcher.offset); return true }
+    var coverage: [ClosedRange<Double>] { AirspySource.coverage }
 
     private struct DemoSensor { var every: Double, level: Float, offset: Double; var pulses: (Double) -> [Pulse] }
     private static let sensors: [DemoSensor] = [

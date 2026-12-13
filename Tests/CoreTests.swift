@@ -153,6 +153,10 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(b.first.flatMap(Sensors.read))
         XCTAssertEqual(b.first.flatMap(Sensors.describe)?.bits, "20 bits: " + bits.map(String.init).joined())
     }
+    func testInterferenceIsNoUnknownSensor() {
+        let spikes = (0..<40).map { _ in Pulse(on: 45, off: 800) }
+        XCTAssertNil(Sensors.describe(Burst(pulses: spikes, time: Date(), snr: 7, offset: 0)))
+    }
 
     func testDemoHasThreeThermometers() {
         let radio = DemoSource(realtime: false), catcher = PulseCatcher()
@@ -261,6 +265,31 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(Detector(spectrum: flat, centre: 200_100_000).find().isEmpty)
     }
 
+    /// Every frequency the tuner is asked for has to come out right, also where its oscillator changes gear.
+    func testRTLTunerIsSetToTheRightFrequency() {
+        for hz in stride(from: 24.0e6, through: 1_766e6, by: 1.7e6) {
+            guard let n = RTLChips.oscillator(hz + 3.57e6) else { XCTFail("\(hz)"); continue }
+            let got = 57.6e6 * (Double(n.whole) + Double(n.fraction) / 65_536) / Double(2 << n.halvings)
+            XCTAssertEqual(got, hz + 3.57e6, accuracy: 450, "\(hz)")
+        }
+        XCTAssertNil(RTLChips.oscillator(2_000e6))
+    }
+    private final class Pretend: RadioSource {
+        let title = "", coverage: [ClosedRange<Double>]
+        var tuned: [Double] = []
+        init(_ c: [ClosedRange<Double>]) { coverage = c }
+        func tune(_ hz: Double) { tuned.append(hz) }
+        func read() -> IQ? { nil }
+        func close() {}
+        func tuneToSensors(converted: Double?) -> Bool { false }
+    }
+    func testEachReceiverSweepsOnlyWhatItHears() {
+        XCTAssertEqual(Scanner.windows(for: Pretend(AirspySource.coverage)), Scanner.windows)
+        let rtl = Pretend(RTLSource.coverage), windows = Scanner.windows(for: rtl)
+        for w in windows { XCTAssertTrue(rtl.covers(w - 300_000) && rtl.covers(w + 300_000), "\(w)") }
+        for hz in [7.1e6, 14.2e6, 50.1e6, 100e6, 137.9e6, 145.5e6, 433.5e6, 446.1e6, 868.3e6] { XCTAssertTrue(windows.contains { abs($0 - hz) <= 300_000 }, "\(hz)") }
+        for hz in [0.1e6, 18.1e6, 21.2e6, 300e6] { XCTAssertFalse(windows.contains { abs($0 - hz) <= 300_000 }, "\(hz)") }
+    }
     func testWindowsCoverEverythingTheAirspyCanHear() {
         // The lowest window reaches down past zero, because the receiver can't be centred any lower.
         for w in Scanner.windows.dropFirst() { XCTAssertTrue(AirspySource.covers(w - 300_000) && AirspySource.covers(w + 300_000), "\(w)") }

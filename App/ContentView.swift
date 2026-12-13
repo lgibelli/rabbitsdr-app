@@ -60,7 +60,7 @@ struct ContentView: View {
         case .messages: MessagesPage()
         case .sensors: SensorsView()
         case .signals(.digital):
-            MapView().frame(height: 210).padding([.horizontal, .top], 16)
+            MapView().padding([.horizontal, .top], 16)
             DigitalOnly().padding(.horizontal, 16)
             // Here the content matters more than the signals that carry it. While one of them plays, its own display says the same.
             if model.playing == .live, let s = model.current, DecodedPanel.suits(s, model) { SignalList() } else {
@@ -70,11 +70,11 @@ struct ContentView: View {
             }
         case .signals(.beacon): BeaconPage()
         case .signals(.satellite):
-            MapView().frame(height: 210).padding([.horizontal, .top], 16)
+            MapView().padding([.horizontal, .top], 16)
             SatellitePictures()
             SignalList()
         default:
-            MapView().frame(height: 210).padding([.horizontal, .top], 16)
+            MapView().padding([.horizontal, .top], 16)
             SignalList()
         }
     }
@@ -112,7 +112,7 @@ struct ContentView: View {
 
     private var welcome: some View {
         ContentUnavailableView {
-            Label("Plug in your Airspy HF+", systemImage: "antenna.radiowaves.left.and.right")
+            Label("Plug in your Airspy HF+ or RTL-SDR", systemImage: "antenna.radiowaves.left.and.right")
         } description: {
             if case .stopped(let why) = model.activity, !why.isEmpty { Text(why) }
             Text("It starts by itself and needs about two minutes to look at everything it can receive.")
@@ -128,7 +128,7 @@ struct DemoBar: View {
             Image(systemName: "theatermasks.fill")
             Text("Demo: everything here is invented. Nothing comes from an antenna.").fontWeight(.semibold)
             Spacer()
-            Button("Use My Airspy") { model.start() }
+            Button("Use My Receiver") { model.start() }
         }
         .foregroundStyle(.black).padding(.horizontal, 16).padding(.vertical, 10).background(.orange)
     }
@@ -144,15 +144,17 @@ struct DigitalOnly: View {
     }
 }
 
-/// The map: both halves of the receiver's range, with every known signal at its frequency.
+/// The map: the receiver's range in two or three parts, with every known signal at its frequency.
 struct MapView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         VStack(spacing: 10) {
             StripView(strip: model.hf, marks: [5, 10, 15, 20, 25, 30])
-            StripView(strip: model.vhf, marks: [80, 100, 120, 140, 160, 180, 200, 220, 240, 260])
+            StripView(strip: model.vhf, marks: (model.uhf == nil ? [] : [60]) + [80, 100, 120, 140, 160, 180, 200, 220, 240, 260])
+            if let uhf = model.uhf { StripView(strip: uhf, marks: [432, 434, 436, 438, 440, 442, 444, 446, 448, 450]) }
         }
+        .frame(height: model.uhf == nil ? 210 : 300)
     }
 }
 
@@ -387,7 +389,7 @@ struct PlayerView: View {
                     }
                     if s.mode == .wfm, let about = s.about, let line = about.line(at: Date()) {
                         let urgent = [.alarm, .traffic].contains(about.current(at: Date()))
-                        Text(line).font(.callout).foregroundStyle(urgent ? .primary : .secondary).fontWeight(urgent ? .semibold : .regular).lineLimit(1).help(line)
+                        Text(line).font(.callout).foregroundStyle(urgent ? .primary : .secondary).fontWeight(urgent ? .semibold : .regular).lineLimit(2).help(line)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }

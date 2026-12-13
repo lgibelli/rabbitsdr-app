@@ -20,8 +20,9 @@ struct SensorsView: View {
         HStack(alignment: .top, spacing: 16) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Wireless thermometers and weather sensors send short messages at 433.92 MHz.")
-                if !model.isDemo {
-                    Text("The Airspy HF+ can’t tune there by itself. It needs a converter between the antenna and the receiver.").foregroundStyle(.secondary)
+                if model.hasSensorReceiver { Text("Your RTL-SDR listens for them all the time, while the Airspy does the rest.").foregroundStyle(.secondary) }
+                else if !model.isDemo, model.receiver == .airspy {
+                    Text("The Airspy HF+ can’t tune there by itself. It needs an RTL-SDR beside it, or a converter between the antenna and the receiver.").foregroundStyle(.secondary)
                     HStack {
                         Text("My converter moves 433.92 MHz to")
                         TextField("MHz", value: $model.converted, format: .number.precision(.fractionLength(0...4)).grouping(.never))
@@ -32,7 +33,8 @@ struct SensorsView: View {
                 }
             }
             Spacer()
-            if model.listeningForSensors { Button("Stop Listening") { model.stopSensors() } }
+            if model.hasSensorReceiver { EmptyView() }
+            else if model.listeningForSensors { Button("Stop Listening") { model.stopSensors() } }
             else { Button("Listen") { model.startSensors() }.buttonStyle(.borderedProminent).disabled(!model.running || !model.canReachSensors) }
         }
     }

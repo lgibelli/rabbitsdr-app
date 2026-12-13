@@ -21,6 +21,10 @@ struct SDRSpyApp: App {
                 Button(model.paused ? "Resume Exploring" : "Pause Exploring") { model.togglePause() }.disabled(!model.running)
                 Button("Stop Playing") { model.stopPlaying() }.keyboardShortcut(".").disabled(model.playing == nil)
                 Divider()
+                Picker("Use", selection: $model.preferredReceiver) {
+                    Text("Whichever Is Plugged In").tag(Receiver?.none)
+                    ForEach(Receiver.allCases) { Text($0.rawValue).tag(Receiver?.some($0)) }
+                }
                 Button("Open Demo") { model.start(demo: true) }
             }
         }

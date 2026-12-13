@@ -79,6 +79,24 @@ final class PulseCatcher {
     private func clear() { pulses = []; top = 0; sum = 0; count = 0; turn = (0, 0) }
 }
 
+/// Listens for thermometers all the time, on a second receiver, while the first one explores.
+final class SensorWatch {
+    private let source: RadioSource, lock = NSLock()
+    private var isStopped = false
+    init(_ source: RadioSource, burst: @escaping (Burst) -> Void) {
+        self.source = source
+        let t = Thread { [self] in
+            defer { source.close() }
+            guard source.tuneToSensors(converted: nil) else { return }
+            let catcher = PulseCatcher()
+            while !lock.withLock({ isStopped }), let x = source.read() { catcher.process(x).forEach(burst) }
+        }
+        t.qualityOfService = .utility
+        t.start()
+    }
+    func stop() { lock.withLock { isStopped = true } }
+}
+
 /// What a sensor says.
 struct Reading: Equatable {
     var model: String
@@ -257,7 +275,8 @@ enum Sensors {
             return groups.map { ($0[$0.count / 2], Double($0.count) / Double(v.count)) }.filter { $0.share > 0.15 }
         }
         let on = lengths(b.pulses.map(\.on)), off = lengths(b.pulses.dropLast().map(\.off))
-        guard (1...2).contains(on.count), (1...3).contains(off.count) else { return nil }
+        // Interference gets through as pulses as short as can be measured. No sensor of this kind sends those.
+        guard (1...2).contains(on.count), (1...3).contains(off.count), on[0].typical > 90 else { return nil }
         func text(_ v: [Length]) -> String { v.map { String(Int(($0.typical / 50).rounded() * 50)) }.joined(separator: "/") }
         var rows: [Bits] = []
         if on.count == 2 { rows = byLength(b.pulses, zero: on[0].typical, one: on[1].typical) }

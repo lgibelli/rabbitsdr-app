@@ -9,7 +9,7 @@ settings:
     GCC_OPTIMIZATION_LEVEL: "2"
     OTHER_SWIFT_FLAGS: [$(inherited), -Xcc, -DACCELERATE_NEW_LAPACK]   # the current interface of Apple's matrix library
     SWIFT_OBJC_BRIDGING_HEADER: USB/Bridging.h
-    HEADER_SEARCH_PATHS: [$(SRCROOT)/Vendor/airspyhf/include, $(SRCROOT)/Vendor/ft8_lib]
+    HEADER_SEARCH_PATHS: [$(SRCROOT)/Vendor/airspyhf/include, $(SRCROOT)/Vendor/ft8_lib, $(SRCROOT)/USB]
     LIBRARY_SEARCH_PATHS: $(SRCROOT)/Vendor/airspyhf
     OTHER_LDFLAGS: [-lairspyhf, -framework, IOKit]
     ARCHS: arm64

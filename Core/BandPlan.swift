@@ -83,6 +83,8 @@ enum BandPlan {
         b(26.96, 27.41, "CB radio", .other, .nfm, 10_000, 5_000),
         b(28.0, 29.2, "10 m ham band", .ham, .usb),
         b(29.2, 29.7, "10 m ham band, FM", .ham, .nfm, 10_000),
+        b(50.0, 50.5, "6 m ham band", .ham, .usb),
+        b(50.5, 52.0, "6 m ham band, FM", .ham, .nfm, 10_000),
         b(70.0, 70.5, "4 m ham band", .ham, .nfm, 12_500),
         b(87.5, 108.0, "FM radio", .radio, .wfm, 100_000),
         b(108.0, 117.975, "Aircraft navigation", .beacon, .am, 50_000),
@@ -100,6 +102,13 @@ enum BandPlan {
         b(162.05, 174.0, "VHF services", .other, .nfm, 12_500),
         b(174.0, 230.0, "DAB digital radio", .radio, .none),
         b(230.0, 260.0, "Military airband", .aircraft, .am, 25_000),
+        b(430.0, 432.0, "70 cm ham band", .ham, .nfm, 12_500),
+        b(432.0, 432.5, "70 cm ham band, SSB", .ham, .usb),
+        b(432.5, 433.05, "70 cm ham band", .ham, .nfm, 12_500),
+        b(433.05, 434.79, "Wireless gadgets", .other, .nfm, 25_000),
+        b(434.79, 440.0, "70 cm ham band", .ham, .nfm, 12_500),
+        b(446.0, 446.2, "PMR446 walkie-talkies", .other, .nfm, 12_500, 6_250),
+        b(863.0, 870.0, "Wireless gadgets", .other, .nfm),
     ]
 
     private static func b(_ lo: Double, _ hi: Double, _ name: String, _ c: Category, _ m: Mode,
