@@ -52,6 +52,16 @@ struct Traffic {
     private(set) var links: [Link] = []
     /// Stations that took part but never said where they are.
     private(set) var unplaced = 0
+    /// Everybody a station exchanged messages with, also those without a known place.
+    private(set) var contacts: [String: Set<String>] = [:]
+
+    /// One message on its way across the map. Without `to` it's for everybody, or nobody knows where the other one is.
+    struct Flight: Identifiable, Equatable {
+        var id: UUID
+        var from: String
+        var to: String?
+        var text: String
+    }
 
     /// Takes messages newest first. Places are learned from all of them, also from those before `start`.
     init(_ messages: [Message], since start: Date = .distantPast, where wanted: (Message) -> Bool = { _ in true }) {
@@ -72,12 +82,24 @@ struct Traffic {
             add(e.from, m)
             guard let to = e.to else { continue }
             add(to, nil)
+            if e.from != to { contacts[e.from, default: []].insert(to); contacts[to, default: []].insert(e.from) }
             guard places[e.from] != nil, places[to] != nil, e.from != to else { continue }
             let pair = [e.from, to].sorted(), key = pair.joined(separator: " ")
             if found[key] == nil { found[key] = Link(a: pair[0], b: pair[1], last: m.time) } else { found[key]!.messages += 1 }
         }
         links = found.values.sorted { $0.last > $1.last }
         unplaced = lost.count
+    }
+
+    /// The messages that can be shown flying, oldest first. `messages` come newest first.
+    func flights(_ messages: some Sequence<Message>) -> [Flight] {
+        messages.compactMap { m in
+            if m.kind == .aprs, let from = m.from, stations[from] != nil { return Flight(id: m.id, from: from, text: from) }
+            guard let e = m.exchange, stations[e.from] != nil else { return nil }
+            // What is left of the message without the two call signs.
+            let words = m.text.split(separator: " ").map(String.init), said = words.first == "CQ" ? "CQ" : words.dropFirst(2).joined(separator: " ")
+            return Flight(id: m.id, from: e.from, to: e.to.flatMap { stations[$0] == nil ? nil : $0 }, text: said.isEmpty ? "Call" : said)
+        }.reversed()
     }
 
     func partners(of call: String) -> [String] { links.compactMap { $0.a == call ? $0.b : $0.b == call ? $0.a : nil } }

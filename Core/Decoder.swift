@@ -58,6 +58,8 @@ enum Decoded {
     case navy
     /// The time sent, at the moment it became valid.
     case clock(Date)
+    /// What a time signal looks like, whether or not it can be read.
+    case ticking(TimeSignal.State)
 }
 
 /// Turns one kind of transmission into something readable. Fed with every 10 ms block of a signal.
@@ -91,7 +93,8 @@ enum Decoders {
             return []
         case .cw:
             if mark?.isNavy == true { return [NavyRhythm(emit: emit)] }
-            return abs(s.hz - 77_500) < 200 ? [TimeSignal(emit: emit)] : []
+            if abs(s.hz - 77_500) < 200 { return [TimeSignal(emit: emit)] }
+            return mark?.isClock == true ? [TimeSignal(coded: false, emit: emit)] : []
         case .lrpt: return [WeatherSatellite(emit: emit)]
         case .wfm, .none: return []
         }

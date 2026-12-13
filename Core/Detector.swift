@@ -23,6 +23,8 @@ struct Signal: Identifiable, Codable, Equatable {
     /// FM only: names received so far. Some stations scroll messages through the name field,
     /// so the name is the one that keeps coming back.
     var names: [String: Int]?
+    /// FM only: kind of programme, traffic news, other frequencies.
+    var about: StationInfo?
 
     mutating func heard(names new: [String: Int]) {
         guard !new.isEmpty else { return }

@@ -86,7 +86,7 @@ final class LoopTap {
     /// `noise` is the power one hertz of empty spectrum carries.
     func process(_ x: IQ, noise: Float, at time: Date = Date()) -> [Float] {
         let y = demodulator.process(x)
-        rds?.process(demodulator.multiplex)
+        rds?.process(demodulator.multiplex, at: time)
         for d in decoders { d.process(demodulator, at: time) }
         let quiet = noise * Float(signal.mode == .wfm ? 190_000 : signal.mode.width)
         guard signal.mode != .lrpt else { open = true; return y }       // nothing to hear

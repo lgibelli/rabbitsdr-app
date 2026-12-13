@@ -384,6 +384,11 @@ struct PlayerView: View {
                         Text(text).font(s.mode == .cw ? .body.monospaced() : .body).lineLimit(1).truncationMode(s.mode == .cw ? .head : .tail)
                             .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    if s.mode == .wfm, let about = s.about, let line = about.line(at: Date()) {
+                        let urgent = [.alarm, .traffic].contains(about.current(at: Date()))
+                        Text(line).font(.callout).foregroundStyle(urgent ? .primary : .secondary).fontWeight(urgent ? .semibold : .regular).lineLimit(1).help(line)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
                 VStack(alignment: .trailing, spacing: 10) {
                     if let r = model.playingRecording {

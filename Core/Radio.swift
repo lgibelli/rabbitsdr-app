@@ -139,6 +139,7 @@ final class DemoSource: RadioSource {
         /// Spoken instead of the tone.
         var speech = ""
         var data: DemoData?
+        var about = StationInfo()
     }
 
     let title = "Demo"
@@ -148,8 +149,8 @@ final class DemoSource: RadioSource {
         .init(hz: 7_125_000, mode: .lsb, level: -65, tone: 900, every: 20, lasts: 12), .init(hz: 9_420_000, mode: .am, level: -55, tone: 392),
         .init(hz: 14_250_000, mode: .usb, level: -68, tone: 800, every: 15, lasts: 10), .init(hz: 14_074_000, mode: .usb, level: -72, tone: 0, data: .ft8),
         .init(hz: 14_230_000, mode: .usb, level: -70, tone: 0, data: .picture), .init(hz: 144_800_000, mode: .nfm, level: -68, tone: 0, data: .packet), .init(hz: 77_500, mode: .cw, level: -60, tone: 0, data: .clock),
-        .init(hz: 88_500_000, mode: .wfm, level: -48, tone: 440, name: "DEMO ONE", text: "This station is made up"), .init(hz: 91_200_000, mode: .wfm, level: -55, tone: 587, name: "Atlas FM", text: "Still not a real station"),
-        .init(hz: 99_800_000, mode: .wfm, level: -40, tone: 659, name: "Fake Hit", text: "Now playing: a sine wave"), .init(hz: 104_400_000, mode: .wfm, level: -52, tone: 494, name: "NoRadio"),
+        .init(hz: 88_500_000, mode: .wfm, level: -48, tone: 440, name: "DEMO ONE", text: "This station is made up", about: .init(type: 1, elsewhere: [91.8e6, 95.3e6, 101.7e6])), .init(hz: 91_200_000, mode: .wfm, level: -55, tone: 587, name: "Atlas FM", text: "Still not a real station", about: .init(type: 24)),
+        .init(hz: 99_800_000, mode: .wfm, level: -40, tone: 659, name: "Fake Hit", text: "Now playing: a sine wave", about: .init(type: 10, elsewhere: [89.4e6])), .init(hz: 104_400_000, mode: .wfm, level: -52, tone: 494, name: "NoRadio", about: .init(type: 9, traffic: .distantPast)),
         .init(hz: 14_030_000, mode: .cw, level: -70, tone: 0, text: "CQ CQ DE DEMO DEMO K   "),
         .init(hz: 113_400_000, mode: .am, level: -60, tone: 1_020, text: "DMO       ", data: .beacon(bearing: 63)),
         .init(hz: 124_350_000, mode: .am, level: -70, tone: 700, every: 25, lasts: 8, speech: "This is a demonstration. Nobody is flying anywhere, and this tower does not exist."),
@@ -161,7 +162,7 @@ final class DemoSource: RadioSource {
     private var centre = 100e6
     private var clock = 0.0
     private var phases = [Double](repeating: 0, count: stations.count)
-    private static let rds = stations.map { $0.name.isEmpty ? [] : RDS.transmission(programme: 0xF000, name: $0.name, text: $0.text) }
+    private static let rds = stations.map { $0.name.isEmpty ? [] : RDS.transmission(programme: 0xF000, name: $0.name, text: $0.text, info: $0.about) }
     private static let keying = stations.map { $0.text.isEmpty || $0.mode == .wfm ? [] : Morse.keying($0.text) }
     private static let noise: [Float] = (0..<400_000).map { _ in .random(in: -6e-5...6e-5) + .random(in: -6e-5...6e-5) }
     private let realtime: Bool

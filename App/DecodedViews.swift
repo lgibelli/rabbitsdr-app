@@ -6,10 +6,13 @@ struct MessagesView: View {
     var messages: [Message]
     var waiting = "Nothing read yet"
     var detail = "The receiver visits the digital frequencies in turn. Click one to stay there."
+    /// What a click on a message does, if anything.
+    var pick: ((Message) -> Void)?
+    @State private var selected: UUID?
 
     var body: some View {
         if messages.isEmpty { ContentUnavailableView(waiting, systemImage: "text.bubble", description: Text(detail)) } else {
-            Table(messages) {
+            Table(messages, selection: $selected) {
                 TableColumn("Time") { m in
                     Text(m.time, format: Calendar.current.isDateInToday(m.time) ? .dateTime.hour().minute().second() : .dateTime.day().month(.abbreviated).hour().minute()).monospacedDigit().lineLimit(1)
                 }.width(min: 66, ideal: 90, max: 120)
@@ -19,6 +22,7 @@ struct MessagesView: View {
                 TableColumn("What it means") { m in Text(m.meaning).foregroundStyle(.secondary).lineLimit(1).help(m.meaning) }
                 TableColumn("Strength") { m in Text(m.snr.map { "\(Int($0)) dB" } ?? "").monospacedDigit() }.width(58)
             }
+            .onChange(of: selected) { if let pick, let m = messages.first(where: { $0.id == selected }) { pick(m) } }
         }
     }
 }
@@ -40,7 +44,7 @@ struct DecodedPanel: View {
             Group {
                 if let p = model.picture, p.signal == s.id { PictureView(picture: p.picture) }
                 else if let g = model.guidance[s.id] { GuidanceView(guidance: g, station: s.station) }
-                else if abs(s.hz - 77_500) < 200 { ClockView() }
+                else if BandPlan.landmark(near: s.hz)?.isClock == true { ClockView(signal: s) }
                 else if s.mode == .cw { MorseView(signal: s) }
                 else if s.mode == .lrpt { SatelliteWaitView(state: model.satellite.flatMap { $0.signal == s.id && Date().timeIntervalSince($0.at) < 30 ? $0.state : nil }) }
                 else { MessagesView(messages: model.currentMessages, waiting: "Waiting for a message", detail: waiting(s)) }
@@ -152,19 +156,62 @@ private struct PictureView: View {
     }
 }
 
+/// The last minute of a time signal, as it came in: one column for each second, from its beginning at the top to its end.
 private struct ClockView: View {
     @Environment(AppModel.self) private var model
+    let signal: Signal
+    private var isCoded: Bool { abs(signal.hz - 77_500) < 200 }
+
     var body: some View {
-        if let c = model.clock {
-            TimelineView(.periodic(from: .now, by: 1)) { t in
-                VStack(spacing: 6) {
-                    Text(t.date, format: .dateTime.hour().minute().second()).font(.system(size: 64, weight: .semibold)).monospacedDigit()
-                    Text(c.time, format: .dateTime.weekday(.wide).day().month(.wide).year()).font(.title3)
-                    Text(abs(c.ahead) < 2 ? "The transmitter and this Mac agree. Last read at \(c.time.formatted(date: .omitted, time: .shortened))." : "The transmitter sent \(c.time.formatted(date: .omitted, time: .shortened)); this Mac is \(Int(abs(c.ahead))) s \(c.ahead > 0 ? "ahead" : "behind").")
-                        .foregroundStyle(.secondary)
+        if let t = model.ticking[signal.id], !t.state.rows.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(title(t.state)).font(.headline).monospacedDigit()
+                    Text(detail(t.state)).foregroundStyle(.secondary).lineLimit(1)
+                    Spacer()
+                    if Date().timeIntervalSince(t.at) > 5 { Text("Received \(ago(t.at))").foregroundStyle(.secondary) }
                 }
+                Canvas { draw(t.state, $0, $1) }
+                    .accessibilityLabel("The last minute, one column for each second").accessibilityValue(title(t.state))
+                if isCoded { Canvas { name(t.state, $0, $1) }.frame(height: 16).accessibilityHidden(true) }
             }
-        } else { ContentUnavailableView("Reading the time", systemImage: "clock", description: Text("The whole message takes a minute. It appears after one or two minutes of steady reception.")) }
+            .padding(.horizontal, 16).padding(.vertical, 10)
+        } else { ContentUnavailableView("Listening for the seconds", systemImage: "clock", description: Text("The first ones appear after five seconds.")) }
+    }
+
+    private func title(_ s: TimeSignal.State) -> String {
+        if let t = s.time { return t.formatted(.dateTime.weekday(.wide).day().month(.wide).year().hour().minute()) }
+        return s.ticks > 6 ? "It ticks once a second" : "No ticking yet"
+    }
+    private func detail(_ s: TimeSignal.State) -> String {
+        if s.time != nil, let c = model.clock { return abs(c.ahead) < 2 ? "This Mac agrees." : "This Mac is \(Int(abs(c.ahead))) s \(c.ahead > 0 ? "ahead" : "behind")." }
+        if s.ticks <= 6 { return s.heard < 60 ? "Listening for \(s.heard) s." : "Nothing regular in \(s.heard / 60) min. It may be too weak here." }
+        guard isCoded else { return "Each column is one second." }
+        return s.second == nil ? "Looking for the start of a minute." : "The minute is found. The time follows when enough bits are certain."
+    }
+
+    /// Once it's known which second is which, each has its fixed place, and new ones replace those of a minute ago.
+    private func draw(_ s: TimeSignal.State, _ g: GraphicsContext, _ size: CGSize) {
+        let wide = size.width / 60
+        for (i, row) in s.rows.enumerated() {
+            let back = s.rows.count - 1 - i, column = s.second.map { ($0 - back + 120) % 60 } ?? 59 - back
+            let high = size.height / CGFloat(row.count)
+            for (k, v) in row.enumerated() {
+                g.fill(Path(CGRect(x: CGFloat(column) * wide, y: CGFloat(k) * high, width: wide - 1, height: high + 0.5)), with: .color(.accentColor.opacity(0.06 + 0.94 * Double(v))))
+            }
+        }
+        if let now = s.second { g.fill(Path(CGRect(x: CGFloat(now + 1) * wide - 1.5, y: 0, width: 2, height: size.height)), with: .color(.primary)) }
+    }
+    /// What the bits mean, below the seconds that carry them.
+    private func name(_ s: TimeSignal.State, _ g: GraphicsContext, _ size: CGSize) {
+        guard s.second != nil else { return }
+        let wide = size.width / 60
+        func part(_ from: Int, _ to: Int, _ text: String) {
+            let x = CGFloat(from) * wide, w = CGFloat(to - from + 1) * wide
+            g.fill(Path(CGRect(x: x, y: 0, width: w - 1, height: 1)), with: .color(.secondary))
+            g.draw(Text(text).font(.caption).foregroundStyle(.secondary), at: CGPoint(x: x + w / 2, y: 9))
+        }
+        for (from, to, text) in [(1, 14, "Weather, warnings"), (21, 28, "Minute"), (29, 35, "Hour"), (36, 41, "Day"), (42, 44, "Wkd"), (45, 49, "Month"), (50, 58, "Year")] { part(from, to, text) }
     }
 }
 

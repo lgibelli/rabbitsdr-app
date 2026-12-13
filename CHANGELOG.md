@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Shows what an FM station says about itself: the kind of programme, whether traffic news or an alarm is on the air, its other frequencies, and how its clock compares with the Mac's.
+- Reads DCF77 when it is weak. It used to need one perfect minute; now it adds up several.
+- The map of FT8 and packet radio stations zooms out to the whole world, and messages fly across it as they arrive. Replay shows the last ones again.
+- A click on a station, or on one of its messages, leaves only that station on the map and those it talked to.
+- Shows the last minute of a time signal, second by second, also for MSF and RWM.
+
 ## [0.1.0] - 2026-12-13
 
 The first version to download.

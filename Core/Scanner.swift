@@ -236,6 +236,7 @@ final class Scanner {
         case .guidance(.landing(let side)): s.text = abs(side) < 0.1 ? "You are on the runway line" : "You are to the \(side < 0 ? "left" : "right") of the runway line"; s.name = "Landing beam (ILS)"
         case .clock(let t): s.text = "Sent the time: " + t.formatted(date: .abbreviated, time: .shortened); prove()
         case .navy: s.text = "Recognised by its rhythm, 200 bits a second. The content is encrypted."; prove()
+        case .ticking: return
         }
         func prove() {
             guard let mark = BandPlan.landmark(near: s.hz) else { return }
@@ -250,7 +251,10 @@ final class Scanner {
 
     private func learn(_ tap: LoopTap) {
         let (station, text) = tap.decoded()
-        if let rds = tap.rds { signals[tap.signal.id]?.heard(names: rds.takeNames()) }
+        if let rds = tap.rds {
+            signals[tap.signal.id]?.heard(names: rds.takeNames())
+            if let new = rds.info, var s = signals[tap.signal.id] { s.about = s.about ?? StationInfo(); s.about!.learn(new); signals[s.id] = s }
+        }
         else if let station { signals[tap.signal.id]?.station = station; signals[tap.signal.id]?.category = .beacon }
         if let text { signals[tap.signal.id]?.text = text }
     }

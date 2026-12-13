@@ -46,6 +46,78 @@ final class DecoderTests: XCTestCase {
         XCTAssertTrue(got.first?.text.contains("THIS FLIGHT DOES NOT EXIST") == true)
     }
 
+    // MARK: What FM stations say about themselves
+
+    /// Sends coded bits the way a station does, in blocks of 10 ms, with noise. `time` runs along with them.
+    private func send(_ bits: [UInt8], to r: RDS, from start: Date = Date(), noise: Float = 0.02) {
+        let n = Int(Double(bits.count) / RDS.bitRate * RDS.input) + 4_000
+        for at in stride(from: 0, to: n, by: 1_920) {
+            r.process((at..<at + 1_920).map { i in
+                let t = Double(i) / RDS.input, bit = t * RDS.bitRate, k = Int(bit)
+                guard k < bits.count else { return noise * gauss() }
+                return Float((bits[k] == 1 ? 0.05 : -0.05) * sin(2 * .pi * (bit - Double(k))) * sin(2 * .pi * 57_000 * t)) + noise * gauss()
+            }, at: start.addingTimeInterval(Double(at + 1_920) / RDS.input))
+        }
+    }
+
+    func testStationsSayWhatTheySendAndWhere() throws {
+        let r = RDS(), sent = StationInfo(type: 10, elsewhere: [89.4e6, 95.3e6, 107.9e6]), bits = RDS.transmission(programme: 0xF001, name: "TEST FM", text: "", info: sent)
+        send(bits + bits, to: r)
+        let got = try XCTUnwrap(r.info)
+        XCTAssertEqual(got.kind, "Pop music")
+        XCTAssertEqual(got.elsewhere, sent.elsewhere)
+        XCTAssertNotNil(got.heard)
+        XCTAssertNil(got.traffic); XCTAssertNil(got.alarm); XCTAssertNil(got.news)
+    }
+    func testTrafficNewsAndAlarmsBeginAndEnd() throws {
+        func about(_ i: StationInfo) -> StationInfo { let r = RDS(), b = RDS.transmission(programme: 0xF001, name: "TEST FM", text: "", info: i); send(b + b, to: r); return r.info ?? .init() }
+        let music = about(.init(type: 10)), traffic = about(.init(type: 10, traffic: Date())), alarm = about(.init(type: 31)), news = about(.init(type: 1))
+        XCTAssertEqual(traffic.began(since: music), [.traffic])
+        XCTAssertEqual(alarm.began(since: music), [.alarm])
+        XCTAssertEqual(alarm.began(since: nil), [.alarm])
+        XCTAssertEqual(news.began(since: music), [.news])
+        XCTAssertEqual(news.began(since: nil), [])            // it may be a station that has nothing else
+        var s = traffic
+        s.learn(.init())                                      // a visit too short to hear anything
+        XCTAssertNotNil(s.traffic)
+        s.learn(music)
+        XCTAssertNil(s.traffic)
+    }
+    /// The flag alone means that another station of the same network has traffic news.
+    func testStationIsDescribedInOneLine() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var i = StationInfo(type: 10, traffic: now - 30, elsewhere: [89.4e6, 95.1e6], heard: now - 5)
+        XCTAssertEqual(i.line(at: now), "Traffic news on air now, Pop music, also on 89.4, 95.1 MHz")
+        XCTAssertEqual(i.line(at: now + 300), "Pop music, also on 89.4, 95.1 MHz")       // long over, perhaps
+        i.ahead = 12
+        XCTAssertEqual(i.line(at: now + 300), "Pop music, also on 89.4, 95.1 MHz, its clock is 12 s behind this Mac’s")
+        XCTAssertNil(StationInfo().line(at: now))
+    }
+    func testTrafficNewsElsewhereDoesNotCount() {
+        let r = RDS(), name = Array("TEST FM ".utf8)
+        let groups = (0..<24).map { k -> [UInt16] in [0xF001, UInt16(10 << 5 | 0x10 | k % 4), 0xE0CD, UInt16(name[k % 4 * 2]) << 8 | UInt16(name[k % 4 * 2 + 1])] }
+        send(RDS.coded(RDS.bits(groups)), to: r)
+        XCTAssertNotNil(r.info?.heard)
+        XCTAssertNil(r.info?.traffic)
+    }
+    func testStationClockIsCompared() throws {
+        for minute in [1_800_000_000.0, 1_772_323_200, 1_798_761_540].map(Date.init(timeIntervalSince1970:)) {     // among them midnight and the last minute of a year
+            let g = RDS.clock(programme: 0xF001, minute)
+            XCTAssertEqual(RDS.time(g[1], g[2], g[3]), minute)
+        }
+        // The Mac is 2.5 s ahead here: the group is sent so that it ends as the minute begins.
+        let minute = Date(timeIntervalSince1970: 1_800_000_000), before = RDS.transmission(programme: 0xF001, name: "TEST FM", text: "").count / 2
+        let groups = RDS.bits(Array(repeating: [0xF001, 0x2000, 0x2020, 0x2020], count: before / 104) + [RDS.clock(programme: 0xF001, minute)])
+        let r = RDS()
+        send(RDS.coded(groups), to: r, from: minute.addingTimeInterval(2.5 - Double(groups.count) / RDS.bitRate))
+        XCTAssertEqual(try XCTUnwrap(r.info?.ahead), 2.5, accuracy: 0.05)
+    }
+    func testNoiseSaysNothing() {
+        let r = RDS()
+        for _ in 0..<3_000 { r.process((0..<1_920).map { _ in gauss() }) }     // half a minute
+        XCTAssertNil(r.info?.heard); XCTAssertNil(r.info?.alarm); XCTAssertNil(r.info?.traffic); XCTAssertNil(r.info?.ahead)
+    }
+
     // MARK: Pictures
 
     func testPicturesOfEveryFamilyAreReceived() {
@@ -92,17 +164,52 @@ final class DecoderTests: XCTestCase {
         }
     }
 
+    /// Sends `minutes` of DCF77 the way it arrives: `snr` is the carrier's strength over the noise in one hertz, dB.
+    private func clock(_ c: TimeSignal, from start: Double, minutes: Double, snr: Float, off hz: Double = 0.07, clicks: Bool = false) {
+        // One sample is the mean of 10 ms, so its noise covers 100 Hz.
+        let sigma = (100 / pow(10, snr / 10) / 2).squareRoot()
+        for i in 0..<Int(minutes * 6_000) {
+            let utc = start + Double(i) / 100 + 0.001, second = Int(utc) % 60, part = utc - utc.rounded(.down)
+            let low = second < 59 && part < (TimeSignal.bits(for: Int(utc / 60) + 1)[second] == 1 ? 0.2 : 0.1)
+            let angle = 2 * .pi * hz * Double(i) / 100 + 1, size: Float = low ? 0.15 : 1
+            if clicks, .random(in: 0..<50) == 0 { c.feed(.random(in: -60...60), .random(in: -60...60)); continue }
+            c.feed(size * Float(cos(angle)) + sigma * gauss(), size * Float(sin(angle)) + sigma * gauss())
+        }
+    }
     func testClockIsRead() {
-        for start in [1_800_000_000.0, 1_814_400_000] {     // one in winter, one in summer
-            let c = TimeSignal { _ in }
-            var got: [(Date, Double)] = []
-            for i in 0..<14_000 {
-                let utc = start + 23.37 + Double(i) / 100, second = Int(utc) % 60, part = utc - utc.rounded(.down)
-                let low = second < 59 && part < (TimeSignal.bits(for: Int(utc / 60) + 1)[second] == 1 ? 0.2 : 0.1)
-                if let t = c.feed(abs((low ? 0.15 : 1) + 0.1 * gauss())) { got.append((t, utc)) }
-            }
-            XCTAssertGreaterThanOrEqual(got.count, 1)
-            for (t, utc) in got { XCTAssertEqual(t.timeIntervalSince1970, (utc / 60).rounded(.down) * 60, accuracy: 0.5) }
+        // Winter, summer, midnight on New Year's Eve, and the end of a February.
+        for start in [1_800_000_000.0, 1_814_400_000, 1_798_757_940, 1_835_387_940] {
+            var got: [Date] = []
+            let c = TimeSignal { if case .clock(let t) = $0 { got.append(t) } }
+            clock(c, from: start + 23.37, minutes: 4, snr: 45)
+            XCTAssertGreaterThanOrEqual(got.count, 2)
+            for t in got { XCTAssertEqual(t.timeIntervalSince1970.truncatingRemainder(dividingBy: 60), 0); XCTAssertTrue((start...start + 300).contains(t.timeIntervalSince1970), "\(t)") }
+            XCTAssertEqual(got.last.map { $0.timeIntervalSince1970 }, ((start + 23.37 + 240) / 60).rounded(.down) * 60)
+        }
+    }
+    /// The whole point of adding up: here about one bit in ten is wrong, so hardly any minute is free of mistakes.
+    func testWeakClockIsReadAfterSomeMinutes() {
+        var got: [Date] = [], state = TimeSignal.State()
+        let start = 1_800_000_000.0, c = TimeSignal { if case .clock(let t) = $0 { got.append(t) }; if case .ticking(let s) = $0 { state = s } }
+        clock(c, from: start + 41.2, minutes: 9, snr: 21)
+        XCTAssertEqual(got.last.map { $0.timeIntervalSince1970 }, ((start + 41.2 + 540) / 60).rounded(.down) * 60)
+        XCTAssertGreaterThan(state.ticks, 6)
+        XCTAssertEqual(state.rows.count, 60)
+    }
+    /// Two clicks a second, each far stronger than the transmitter.
+    func testClockIsReadThroughClicks() {
+        var got: [Date] = []
+        let start = 1_800_000_000.0, c = TimeSignal { if case .clock(let t) = $0 { got.append(t) } }
+        clock(c, from: start + 5.5, minutes: 5, snr: 35, clicks: true)
+        XCTAssertEqual(got.last.map { $0.timeIntervalSince1970 }, ((start + 5.5 + 300) / 60).rounded(.down) * 60)
+    }
+    func testNothingIsReadFromNoise() {
+        for coded in [true, false] {
+            var times = 0, most: Float = 0
+            let c = TimeSignal(coded: coded) { if case .clock = $0 { times += 1 }; if case .ticking(let s) = $0 { most = max(most, s.ticks) } }
+            for i in 0..<60_000 { let a = 2 * .pi * 1.3 * Double(i) / 100; c.feed(gauss() + 0.2 * Float(cos(a)), gauss() + 0.2 * Float(sin(a))) }     // ten minutes, with a steady tone in it
+            XCTAssertEqual(times, 0)
+            XCTAssertLessThan(most, 6)
         }
     }
 

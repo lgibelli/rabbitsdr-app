@@ -38,6 +38,8 @@ final class AppModel {
     private(set) var guidance: [String: Guidance] = [:]
     /// The time a time signal sent, and how far this Mac's clock was ahead of it.
     private(set) var clock: (time: Date, ahead: Double)?
+    /// What each time signal looked like when it was last received.
+    private(set) var ticking: [String: (state: TimeSignal.State, at: Date)] = [:]
 
     // MARK: Recordings
 
@@ -120,7 +122,7 @@ final class AppModel {
         for i in signals.indices where signals[i].category == .beacon && signals[i].station?.count == 1 { signals[i].station = nil }   // misread by an earlier version
         channels = demo ? [] : ((try? JSONDecoder().decode([Channel].self, from: Data(contentsOf: savedChannels))) ?? [])
         recordings = store.recordings
-        messages = mail.newest(Self.messagesShown); picture = nil; satellite = nil; guidance = [:]; clock = nil
+        messages = mail.newest(Self.messagesShown); picture = nil; satellite = nil; guidance = [:]; clock = nil; ticking = [:]
         for i in signals.indices where signals[i].isOnlyText { signals[i].loop = nil }      // kept by an earlier version
         loops.removeAll(except: Set(signals.filter { !$0.isOnlyText }.map(\.id)))
         hf.clear(); vhf.clear()
@@ -333,6 +335,7 @@ final class AppModel {
         case .guidance(let g): guidance[s.id] = g
         case .clock(let t): clock = (t, Date().timeIntervalSince(t))
         case .navy: break
+        case .ticking(let t): ticking[s.id] = (t, Date())
         case .satellite(let t): satellite = (s.id, t, Date())
         }
     }

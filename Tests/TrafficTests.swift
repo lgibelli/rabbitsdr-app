@@ -36,6 +36,39 @@ final class TrafficTests: XCTestCase {
         XCTAssertEqual(t.partners(of: "Q2XYZ"), ["Q1ABC"])
         XCTAssertTrue(Traffic(messages, where: { $0.hz < 10e6 }).stations.isEmpty)
     }
+    func testContactsAndFlights() {
+        let messages = [ft8("Q1ABC Q2XYZ RR73"), ft8("Q1ABC Q3NIL -01", ago: 20), ft8("Q3NIL Q1ABC R-03", ago: 25), ft8("Q1ABC Q2XYZ JO62", ago: 30), ft8("CQ Q1ABC JJ00", ago: 45), ft8("TNX BOB 73 GL", ago: 50)]
+        let t = Traffic(messages)
+        XCTAssertEqual(t.contacts["Q1ABC"], ["Q2XYZ", "Q3NIL"])         // also the one that never said where it is
+        XCTAssertEqual(t.contacts["Q2XYZ"], ["Q1ABC"])
+        // Oldest first. Q3NIL's own message can't fly, because it would start nowhere.
+        XCTAssertEqual(t.flights(messages).map { "\($0.from)>\($0.to ?? "") \($0.text)" }, ["Q1ABC> CQ", "Q2XYZ>Q1ABC JO62", "Q1ABC> R-03", "Q2XYZ>Q1ABC RR73"])
+    }
+    func testMapShowsTheWholeWorldInALowWindow() {
+        var w = MapWindow(); w.size = .init(width: 1_500, height: 420)
+        for _ in 0..<20 { w.zoom(0.5, at: .init(x: 300, y: 100)) }
+        for (latitude, longitude) in [(71.0, -156.0), (-54.8, -68.3), (64.1, -21.9), (-46.6, 168.3), (69.0, 179.0)] { XCTAssertTrue(CGRect(origin: .zero, size: w.size).contains(w.at(MapWindow.project(latitude, longitude))), "\(latitude)") }
+        XCTAssertLessThan(w.tiles.count, 40)
+    }
+    func testMapZoomsAroundThePointerAndFits() {
+        var w = MapWindow(); w.size = .init(width: 1_000, height: 500); w.settle()
+        let p = CGPoint(x: 400, y: 200), before = w.world(p)
+        w.zoom(3, at: p)
+        XCTAssertEqual(w.world(p).x, before.x, accuracy: 1e-9); XCTAssertEqual(w.world(p).y, before.y, accuracy: 1e-9)
+        w.zoom(1e9, at: p); XCTAssertEqual(w.scale, MapWindow.most)
+        let cities = [(52.5, 13.4), (40.7, -74.0), (-33.9, 18.4)].map { MapWindow.project($0.0, $0.1) }
+        w.fit(cities)
+        XCTAssertTrue(cities.allSatisfy(w.shows))
+        // The pictures cover the window without a gap.
+        let covered = w.tiles.reduce(0.0) { $0 + Double($1.place.intersection(CGRect(origin: .zero, size: w.size)).width * $1.place.intersection(CGRect(origin: .zero, size: w.size)).height) }
+        XCTAssertEqual(covered, 500_000, accuracy: 1)
+    }
+    func testWaysCrossTheDateLine() {
+        let way = MapWindow.way((35.7, 139.7), (37.8, -122.4))          // Tokyo to San Francisco
+        XCTAssertGreaterThan(way.last!.x, 1)
+        XCTAssertTrue(zip(way, way.dropFirst()).allSatisfy { abs($0.x - $1.x) < 0.1 })
+        XCTAssertLessThan(way.map(\.y).min()!, MapWindow.project(45, 0).y)       // the short way leads far north
+    }
     func testStationsOfOneSquareDoNotHideEachOther() {
         let a = Traffic.point("Q1ABC", in: "JO62")!, b = Traffic.point("Q2XYZ", in: "JO62")!
         XCTAssertTrue((52...53).contains(a.latitude) && (12...14).contains(a.longitude))
