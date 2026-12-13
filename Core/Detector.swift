@@ -39,6 +39,15 @@ struct Signal: Identifiable, Codable, Equatable {
 
     struct Loop: Codable, Equatable { var recorded: Date; var seconds: Double }
     var playable: Bool { mode != .none }
+    /// There is something to hear or to read, or at least it is known what it is. The rest is mostly interference.
+    var hasContent: Bool { loop != nil || text != nil || station != nil || !bare && !name.isEmpty && name != band }
+    /// On the air now, and found more than once. It may still get its recording.
+    func isHere(now: Date = Date()) -> Bool { !bare && times > 1 && now.timeIntervalSince(lastSeen) < 600 }
+    /// Being in a satellite band doesn't make something a satellite.
+    var title: String {
+        guard category == .satellite, name == band, station == nil, text == nil else { return name }
+        return "Unknown, in the \(band.prefix(1).lowercased())\(band.dropFirst(1)) band".replacingOccurrences(of: "satellites band", with: "satellite band")
+    }
     /// Nothing but short texts that the app reads: FT8, FT4, packet radio and ACARS. Their sound isn't worth keeping.
     var isOnlyText: Bool { BandPlan.landmark(near: hz).map { $0.isText && $0.mode == mode } ?? false }
 }

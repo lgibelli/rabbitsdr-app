@@ -41,7 +41,7 @@ final class AppModel {
 
     // MARK: Recordings
 
-    private(set) var recordings: [Recording] = []
+    private(set) var recordings: [Recording] = [] { didSet { recorded = Set(recordings.map(Self.id)) } }
     private(set) var channels: [Channel] = []
     var plan = ChatterPlan() { didSet { if plan != oldValue { UserDefaults.standard.set(try? JSONEncoder().encode(plan), forKey: "plan"); scanner?.follow(plan) } } }
     /// Days until recordings outside the library are deleted.
@@ -82,6 +82,9 @@ final class AppModel {
         store = RecordingStore(folder: home)
         mail = MessageStore(folder: home)
         if let data = UserDefaults.standard.data(forKey: "plan"), let p = try? JSONDecoder().decode(ChatterPlan.self, from: data) { plan = p }
+        scribe.recordings = { [unowned self] in recordings.map { ($0, store.url($0)) } }
+        scribe.finished = { [unowned self] r, words in store.write(words, for: r.id) }
+        scribe.start()
         if let data = try? Data(contentsOf: savedHabits), let h = try? JSONDecoder().decode(Habits.self, from: data) { habits = h }
         speaker.volume = volume
         speaker.finished = { [unowned self] in MainActor.assumeIsolated { self.playNext() } }
@@ -126,7 +129,7 @@ final class AppModel {
         let id = session, speaker = speaker
         // Everything from the scanner's thread is handed to the main thread, and ignored once a newer session began.
         func main(_ work: @escaping @MainActor () -> Void) { DispatchQueue.main.async { if id == self.session { work() } } }
-        store.changed = { all in main { self.recordings = all } }
+        store.changed = { all in main { self.recordings = all; self.scribe.wake() } }
         store.tidy()
         scanner = Scanner(source: source, loops: loops, recordings: store, known: signals, channels: channels, plan: plan, callbacks: .init(
             activity: { a, p in main { self.activity = a; self.firstSweep = p; if case .stopped = a { self.ended() } } },
@@ -269,7 +272,7 @@ final class AppModel {
 
     private func matching(_ list: [Recording]) -> [Recording] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        return q.isEmpty ? list : list.filter { r in [r.name, r.station, r.band, r.note, r.text, megahertz(r.hz)].contains { $0?.lowercased().contains(q) == true } }
+        return q.isEmpty ? list : list.filter { r in [r.name, r.station, r.band, r.note, r.text, r.words?.text, megahertz(r.hz)].contains { $0?.lowercased().contains(q) == true } }
     }
 
     func block(_ hz: Double, _ name: String) { if !plan.blocks(hz) { plan.blocked.append(.init(hz: hz, name: name, since: Date())) }; plan.wanted.removeAll { abs($0 - hz) < ChatterPlan.width } }
@@ -292,6 +295,9 @@ final class AppModel {
     private func applySound() { speaker.filtersVoice = isFiltering; speaker.strength = strengthHere; speaker.volume = volumeHere }
 
     // MARK: What was set by hand for one frequency
+
+    /// Turns recorded voices into text.
+    let scribe = Scribe()
 
     private(set) var habits = Habits() { didSet { if habits != oldValue { applySound(); saveHabits() } } }
     var habit: Habit? { current.flatMap { habits.at($0.hz, $0.mode) } }
@@ -380,14 +386,29 @@ final class AppModel {
 
     // MARK: What to show
 
-    func count(_ c: Category?) -> Int { c == nil ? signals.count : signals.count { $0.category == c } }
+    /// Also signals without anything to hear or read.
+    var showsAll = false
+    /// Signals with a recording that isn't their last minute.
+    private var recorded: Set<String> = []
+    private static func id(_ r: Recording) -> String { "\(Int((r.hz / 100).rounded()))-\(r.mode.rawValue)" }
 
-    var shown: [Signal] {
+    /// During the first look around nothing has a recording yet.
+    private func isWorthListing(_ s: Signal) -> Bool { s.hasContent || recorded.contains(s.id) || s.isHere() || firstSweep != nil || s.id == current?.id }
+    func count(_ c: Category?) -> Int { signals.count { (c == nil || $0.category == c) && (showsAll || isWorthListing($0)) } }
+    /// What the map shows.
+    var listed: [Signal] { showsAll ? signals : signals.filter(isWorthListing) }
+    /// How many the list leaves out.
+    var unlisted: Int { found.count { !isWorthListing($0) } }
+
+    private var found: [Signal] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        let list = signals.filter { s in
+        return signals.filter { s in
             (category == nil || s.category == category)
-                && (q.isEmpty || s.name.lowercased().contains(q) || s.station?.lowercased().contains(q) == true || s.text?.lowercased().contains(q) == true || s.band.lowercased().contains(q) || megahertz(s.hz).contains(q))
+                && (q.isEmpty || s.title.lowercased().contains(q) || s.station?.lowercased().contains(q) == true || s.text?.lowercased().contains(q) == true || s.band.lowercased().contains(q) || megahertz(s.hz).contains(q))
         }
+    }
+    var shown: [Signal] {
+        let list = showsAll ? found : found.filter(isWorthListing)
         switch sort {
         case .strength: return list.sorted { ($0.bare ? 0 : 1, $0.snr, $0.hz) > ($1.bare ? 0 : 1, $1.snr, $1.hz) }
         case .frequency: return list.sorted { $0.hz < $1.hz }

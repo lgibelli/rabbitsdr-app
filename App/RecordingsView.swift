@@ -12,6 +12,7 @@ struct RecordingsView: View {
         let list = list
         VStack(spacing: 0) {
             header(list).padding(16)
+            if page == .chatter { SpeechModelOffer() }
             Divider()
             if list.isEmpty { empty.frame(maxWidth: .infinity, maxHeight: .infinity) } else {
                 List(list) { RecordingRow(recording: $0, inLibrary: page == .library).listRowInsets(.init(top: 0, leading: 8, bottom: 0, trailing: 8)) }
@@ -131,7 +132,9 @@ struct RecordingRow: View {
                         Text(megahertz(r.hz)).font(.title3).fontWeight(r.heard ? .regular : .bold).monospacedDigit()
                         Text(r.note ?? r.title).font(.callout).fontWeight(r.heard ? .regular : .semibold).foregroundStyle(r.heard ? .secondary : .primary).lineLimit(1)
                     }
-                    if let t = r.text, r.kind != .chatter { Text(t).font(.callout).foregroundStyle(.secondary).lineLimit(1).padding(.leading, 12).help(t) }
+                    if let w = r.words, !w.text.isEmpty {
+                        Text(w.text).font(.callout).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading).padding(.leading, 12).help("\(w.text)\n\nWritten down by the Mac, so expect mistakes.")
+                    } else if let t = r.text, r.kind != .chatter { Text(t).font(.callout).foregroundStyle(.secondary).lineLimit(1).padding(.leading, 12).help(t) }
                     Spacer(minLength: 8)
                     Text(r.kind == .picture ? "" : length(r.seconds)).fontWeight(r.heard ? .regular : .semibold).monospacedDigit().frame(width: 72, alignment: .trailing)
                     VStack(alignment: .trailing, spacing: 2) {

@@ -179,6 +179,19 @@ final class CoreTests: XCTestCase {
         XCTAssertLessThan(patience(times: 10), patience(times: 1, station: "Radio X"))
     }
 
+    func testOnlySignalsWithContentAreListed() {
+        var s = Signal(id: "x", hz: 137.4e6, mode: .nfm, name: "Weather satellites", band: "Weather satellites", category: .satellite, snr: 12, firstSeen: Date(), lastSeen: Date())
+        XCTAssertFalse(s.hasContent); XCTAssertFalse(s.isHere())
+        XCTAssertEqual(s.title, "Unknown, in the weather satellite band")
+        XCTAssertLessThan(Scanner.patience(s), 86_400)
+        s.times = 2
+        XCTAssertTrue(s.isHere()); XCTAssertFalse(s.isHere(now: Date().addingTimeInterval(700)))
+        s.text = "Picture, 300 lines"
+        XCTAssertTrue(s.hasContent); XCTAssertEqual(s.title, "Weather satellites"); XCTAssertEqual(Scanner.patience(s), 7 * 86_400)
+        let noise = Signal(id: "y", hz: 7.1e6, mode: .lsb, name: "40 m", band: "40 m", category: .ham, snr: 12, firstSeen: Date(), lastSeen: Date())
+        XCTAssertFalse(noise.hasContent); XCTAssertEqual(noise.title, "40 m")
+    }
+
     private func detect(_ centre: Double) -> [Detection] {
         let radio = DemoSource(realtime: false)
         radio.tune(centre)

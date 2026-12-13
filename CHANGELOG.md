@@ -12,6 +12,8 @@ The first version to download.
 - Reads RDS, Morse code, FT8, FT4, APRS, ACARS, SSTV, VOR, ILS and DCF77, and recognises navy transmitters on very long waves. The README says which of these were checked on the air.
 - Receives pictures from the Meteor-M weather satellites. So far only checked with generated signals.
 - Keeps one processor core busy while it receives a satellite, because an idle Mac can make noise on that frequency.
+- Writes down what people say in recorded conversations, with the speech recogniser of macOS. This happens on the Mac. When the speech model is missing, the app offers to download it from Apple.
+- Lists only signals with something to hear or read, or on the air right now. The others are one click away.
 - Shows when the last minute of each signal was recorded.
 - Shows the stations heard in FT8 and packet radio on a map, and who talks to whom, where their places are known. The map comes from OpenStreetMap, so the app now uses the internet, for this only.
 - Records strong new signals first. Before, every second strong broadcast station was gone before its turn to be recorded.

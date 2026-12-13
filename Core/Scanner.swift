@@ -184,7 +184,8 @@ final class Scanner {
     /// How long a signal stays in the list after it was last there. Interference turns up somewhere else all the
     /// time, and every signal has a minute of sound on disk.
     static func patience(_ s: Signal) -> Double {
-        if s.station != nil || s.category == .satellite { return 7 * 86_400 }
+        // Satellites come back after days. Interference in their bands doesn't.
+        if s.station != nil || s.category == .satellite && (s.text != nil || s.mode == .lrpt) { return 7 * 86_400 }
         return s.times <= 2 && s.text == nil ? 3 * 3_600 : 86_400
     }
     private var tidyDue = Date.distantPast

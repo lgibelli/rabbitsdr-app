@@ -27,6 +27,8 @@ struct Recording: Identifiable, Codable, Equatable {
     /// Played at least once, like an opened letter.
     var heard = false
     var note: String?
+    /// What was said in it, once the Mac has listened.
+    var words: Transcript?
 
     var title: String { station ?? name }
     var file: String { "\(id.uuidString).\(kind == .picture ? "png" : "m4a")" }
@@ -131,6 +133,14 @@ final class RecordingStore {
         queue.async { [self] in
             update { for i in $0.indices where ids.contains($0[i].id) { $0[i].heard = heard } }
             for r in recordings where r.saved && ids.contains(r.id) { try? describe(r) }
+        }
+    }
+
+    func write(_ words: Transcript, for id: UUID) {
+        queue.async { [self] in
+            guard recordings.contains(where: { $0.id == id }) else { return }       // deleted in the meantime
+            update { if let i = $0.firstIndex(where: { $0.id == id }) { $0[i].words = words } }
+            if let r = recordings.first(where: { $0.id == id }), r.saved { try? describe(r) }
         }
     }
 

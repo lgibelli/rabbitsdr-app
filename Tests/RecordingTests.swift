@@ -139,6 +139,45 @@ final class RecordingTests: XCTestCase {
     }
 }
 
+final class TranscriptTests: XCTestCase {
+    private func recording(_ c: Category, _ m: Mode = .am, _ kind: Recording.Kind = .chatter, seconds: Double = 8) -> Recording {
+        Recording(kind: kind, hz: 124.35e6, mode: m, name: "Test", band: "", category: c, start: Date(), seconds: seconds, snr: 20)
+    }
+    func testLanguagesSuitTheRecording() {
+        let all = ["en_US", "it_IT"]
+        XCTAssertEqual(Transcriber.languages(for: recording(.aircraft), from: all), ["en_US"])
+        XCTAssertEqual(Transcriber.languages(for: recording(.ham, .nfm), from: all), all)
+        XCTAssertEqual(Transcriber.languages(for: recording(.radio), from: all), [])
+        XCTAssertEqual(Transcriber.languages(for: recording(.ham, .cw), from: all), [])
+        XCTAssertEqual(Transcriber.languages(for: recording(.ham, .nfm, .visit), from: all), [])
+        XCTAssertEqual(Transcriber.languages(for: recording(.ham, .nfm, seconds: 1), from: all), [])
+    }
+    func testInstalledModelsComeFirst() {
+        let offered = ["en_AU", "en_GB", "en_NZ", "en_US", "fr_FR", "it_CH", "it_IT"]
+        XCTAssertEqual(Transcriber.usual(["en-IT", "it-IT"], installed: ["en_US"], offered: offered), ["en_US", "it_IT"])
+        XCTAssertEqual(Transcriber.usual(["en-IT", "it-IT"], installed: ["it_CH", "en_ZA", "en_US", "it_IT", "en_AU"], offered: offered), ["en_US", "it_IT"])
+        XCTAssertEqual(Transcriber.usual(["it-IT", "en-GB"], installed: [], offered: offered), ["en_GB", "it_IT"])
+        XCTAssertEqual(Transcriber.usual(["pl-PL"], installed: [], offered: offered), ["en_US"])
+    }
+    func testDoubtfulWordsAreLeftOut() {
+        let good = "good evening everybody, the weather is very nice here tonight"
+        XCTAssertTrue(Transcriber.accepts(good, confidence: 0.6, in: "en_US", jargon: false))
+        XCTAssertFalse(Transcriber.accepts(good, confidence: 0.2, in: "en_US", jargon: false))
+        XCTAssertFalse(Transcriber.accepts(good, confidence: 0.6, in: "it_IT", jargon: false))
+        XCTAssertFalse(Transcriber.accepts("okay", confidence: 0.9, in: "en_US", jargon: true))
+        XCTAssertTrue(Transcriber.accepts("Speedbird 62 alpha flight level 100", confidence: 0.5, in: "en_US", jargon: true))
+    }
+    func testWordsStayWithTheRecording() throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = RecordingStore(folder: folder), r = recording(.ham, .nfm), words = Transcript(text: "hello there", confidence: 0.7, language: "en_US", tried: ["en_US"])
+        store.add(r, samples: [Int16](repeating: 100, count: 24_000)); store.write(words, for: r.id); store.save(r, true); store.wait()
+        XCTAssertEqual(RecordingStore(folder: folder).recordings.first?.words, words)       // from the library's own description
+        store.delete(store.recordings); store.write(words, for: r.id); store.wait()
+        XCTAssertTrue(store.recordings.isEmpty)
+    }
+}
+
 final class HabitTests: XCTestCase {
     func testEachFrequencyKeepsItsOwn() throws {
         var h = Habits()

@@ -1,0 +1,156 @@
+import Speech
+import SwiftUI
+
+/// Has recordings written down, one after another, and looks after the speech models this needs.
+@MainActor @Observable final class Scribe {
+    enum Model: Equatable { case ready, missing, downloading(Double), failed(String) }
+
+    var isOn = UserDefaults.standard.object(forKey: "transcribes") as? Bool ?? true { didSet { UserDefaults.standard.set(isOn, forKey: "transcribes"); wake() } }
+    /// False on a Mac that has no speech recogniser of this kind.
+    let isAvailable = SpeechTranscriber.isAvailable
+    private(set) var languages: [String] = []
+    private static let key = "speechLanguages"
+    private(set) var models: [String: Model] = [:]
+    /// Everything that can be added.
+    private(set) var offered: [String] = []
+    private(set) var isWorking = false
+    /// Somebody said "not now" to the offer to download.
+    var isDeclined = UserDefaults.standard.bool(forKey: "declinedSpeechModel") { didSet { UserDefaults.standard.set(isDeclined, forKey: "declinedSpeechModel") } }
+
+    @ObservationIgnored var recordings: () -> [(Recording, URL)] = { [] }
+    @ObservationIgnored var finished: (Recording, Transcript) -> Void = { _, _ in }
+    /// What was tried since the start, because the list of recordings follows a little later, and because of damaged files.
+    @ObservationIgnored private var tried: [UUID: Set<String>] = [:]
+
+    var missing: [String] { languages.filter { models[$0] != nil && models[$0] != .ready } }
+
+    func start() {
+        guard isAvailable else { return }
+        Task {
+            offered = await SpeechTranscriber.supportedLocales.map(\.identifier).sorted { Self.name($0) < Self.name($1) }
+            let chosen = UserDefaults.standard.stringArray(forKey: Self.key) ?? []
+            languages = chosen.isEmpty ? Transcriber.usual(Locale.preferredLanguages, installed: await SpeechTranscriber.installedLocales.map(\.identifier), offered: offered) : chosen
+            await look()
+            wake()
+        }
+    }
+    /// Only what was chosen by hand is kept, so the usual choice follows the Mac.
+    private func keep() { UserDefaults.standard.set(languages, forKey: Self.key) }
+    static func name(_ l: String) -> String { Locale.current.localizedString(forIdentifier: l) ?? l }
+
+    private func look() async {
+        // The state of a model is "installed" only for apps that reserved its language, even if it has long been on this Mac.
+        let here = Set(await SpeechTranscriber.installedLocales.map(\.identifier)), reserved = Set(await AssetInventory.reservedLocales.map(\.identifier))
+        for l in languages {
+            if case .downloading = models[l] { continue }
+            if here.contains(l), !reserved.contains(l) { _ = try? await AssetInventory.reserve(locale: Locale(identifier: l)) }    // so macOS doesn't clear it away
+            let state = await AssetInventory.status(forModules: [Transcriber.module(l)])
+            models[l] = here.contains(l) || state == .installed ? .ready : .missing
+        }
+    }
+
+    /// macOS lets an app use only a few languages at a time.
+    var canAdd: Bool { languages.count < AssetInventory.maximumReservedLocales }
+    func add(_ l: String) { guard canAdd, !languages.contains(l) else { return }; languages.append(l); keep(); Task { await look(); if models[l] == .ready { wake() } else { download(l) } } }
+    func remove(_ l: String) { languages.removeAll { $0 == l }; models[l] = nil; keep(); Task { await AssetInventory.release(reservedLocale: Locale(identifier: l)) } }
+
+    func download(_ l: String) {
+        if case .downloading = models[l] { return }
+        models[l] = .downloading(0)
+        Task {
+            do {
+                if let request = try await AssetInventory.assetInstallationRequest(supporting: [Transcriber.module(l)]) {
+                    let watch = Task { while !Task.isCancelled { models[l] = .downloading(request.progress.fractionCompleted); try? await Task.sleep(for: .milliseconds(300)) } }
+                    defer { watch.cancel() }
+                    try await request.downloadAndInstall()
+                }
+                models[l] = .missing          // unless it is there now
+                await look()
+                wake()
+            } catch { models[l] = .failed(error.localizedDescription) }
+        }
+    }
+
+    /// Call it whenever there may be something new.
+    func wake() {
+        guard isOn, isAvailable, !isWorking, let first = next() else { return }
+        isWorking = true
+        Task(priority: .utility) {
+            var job: Job? = first
+            while let j = job {
+                tried[j.recording.id, default: []].formUnion(j.languages)
+                do { finished(j.recording, try await Transcriber.transcribe(j.file, j.recording, in: j.languages)) } catch { NSLog("Could not write down a recording: \(error.localizedDescription)") }
+                job = isOn ? next() : nil
+            }
+            isWorking = false
+        }
+    }
+    private struct Job { var recording: Recording, file: URL, languages: [String] }
+    private func next() -> Job? {
+        let ready = languages.filter { models[$0] == .ready }
+        guard !ready.isEmpty else { return nil }
+        for (r, url) in recordings() {
+            let done = Set(r.words?.tried ?? []).union(tried[r.id] ?? []), left = Transcriber.languages(for: r, from: ready).filter { !done.contains($0) }
+            if !left.isEmpty { return Job(recording: r, file: url, languages: left) }
+        }
+        return nil
+    }
+}
+
+/// Offers the download where transcripts would appear.
+struct SpeechModelOffer: View {
+    @Environment(AppModel.self) private var model
+    var body: some View {
+        let s = model.scribe
+        if s.isOn, s.isAvailable, !s.isDeclined, let l = s.missing.first(where: Transcriber.isEnglish) ?? s.missing.first {
+            HStack {
+                Image(systemName: "text.bubble")
+                Text("SDRSpy can write down what people say. For that, macOS needs Apple’s speech model for \(Scribe.name(l)).").fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                SpeechModelButton(language: l)
+                Button("Not Now") { s.isDeclined = true }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 8).background(.blue.opacity(0.12))
+        }
+    }
+}
+
+struct SpeechModelButton: View {
+    @Environment(AppModel.self) private var model
+    let language: String
+    var body: some View {
+        switch model.scribe.models[language] {
+        case .ready: Text("Ready").foregroundStyle(.secondary)
+        case .downloading(let p): ProgressView(value: p).frame(width: 100).accessibilityLabel("Downloading \(Scribe.name(language))")
+        case .missing: Button("Download") { model.scribe.download(language) }
+        case .failed(let why):
+            Text("Download failed").foregroundStyle(.red).help(why)
+            Button("Try Again") { model.scribe.download(language) }
+        case nil: ProgressView().controlSize(.small)
+        }
+    }
+}
+
+struct SpeechSettings: View {
+    @Environment(AppModel.self) private var model
+    var body: some View {
+        @Bindable var scribe = model.scribe
+        if scribe.isAvailable {
+            Toggle("Write down what people say", isOn: $scribe.isOn)
+            if scribe.isOn {
+                ForEach(scribe.languages, id: \.self) { l in
+                    LabeledContent(Scribe.name(l)) {
+                        HStack {
+                            SpeechModelButton(language: l)
+                            Button("Remove", systemImage: "minus.circle") { scribe.remove(l) }.labelStyle(.iconOnly).buttonStyle(.borderless).help("Don’t try this language").disabled(scribe.languages.count == 1)
+                        }
+                    }
+                }
+                Menu("Add Language") { ForEach(scribe.offered.filter { !scribe.languages.contains($0) }, id: \.self) { l in Button(Scribe.name(l)) { scribe.add(l) } } }.fixedSize().disabled(!scribe.canAdd)
+            }
+            Text("This happens on your Mac, with the speech recogniser of macOS. Radio is hard to understand, so expect mistakes. Aircraft are always read as English. The models come from Apple and are shared with other apps.").font(.callout).foregroundStyle(.secondary)
+        } else {
+            Text("This Mac has no speech recogniser that SDRSpy could use to write down what people say. Everything else works.").font(.callout).foregroundStyle(.secondary)
+        }
+    }
+}

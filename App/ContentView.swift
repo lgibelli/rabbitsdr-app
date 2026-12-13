@@ -24,7 +24,7 @@ struct ContentView: View {
             .navigationSplitViewColumnWidth(min: 190, ideal: 210)
         } detail: {
             VStack(spacing: 0) {
-                if model.isDemo { notice("Demo. These stations are made up.", "Use my Airspy") { model.start() } }
+                if model.isDemo { DemoBar() }
                 if !model.running, !model.signals.isEmpty { notice(offReason, "Start") { model.start() } }
                 page
                 if let s = model.current {
@@ -33,7 +33,7 @@ struct ContentView: View {
                     PlayerView()
                 }
             }
-            .navigationTitle("SDRSpy")
+            .navigationTitle(model.isDemo ? "SDRSpy Demo" : "SDRSpy")
             .navigationSubtitle(status)
             .toolbar {
                 ToolbarItem {
@@ -119,6 +119,20 @@ struct ContentView: View {
     }
 }
 
+/// Nobody should take an invented weather map for a real one.
+struct DemoBar: View {
+    @Environment(AppModel.self) private var model
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "theatermasks.fill")
+            Text("Demo: everything here is invented. Nothing comes from an antenna.").fontWeight(.semibold)
+            Spacer()
+            Button("Use My Airspy") { model.start() }
+        }
+        .foregroundStyle(.black).padding(.horizontal, 16).padding(.vertical, 10).background(.orange)
+    }
+}
+
 /// Says what the receiver leaves out while messages are on show.
 struct DigitalOnly: View {
     @Environment(AppModel.self) private var model
@@ -148,7 +162,7 @@ private struct StripView: View {
     @State private var hover: CGPoint?
 
     private var here: [Signal] {
-        model.signals.filter { strip.range.contains($0.hz) && (model.category == nil || $0.category == model.category) }
+        model.listed.filter { strip.range.contains($0.hz) && (model.category == nil || $0.category == model.category) }
     }
     private func position(_ s: Signal, _ size: CGSize) -> CGPoint {
         CGPoint(x: strip.fraction(s.hz) * size.width, y: height(s.snr, size))
@@ -181,7 +195,7 @@ private struct StripView: View {
                         let p = position(s, size)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(megahertz(s.hz)).fontWeight(.semibold)
-                            Text("\(s.station ?? s.name), \(Int(s.snr)) dB").foregroundStyle(.secondary)
+                            Text("\(s.station ?? s.title), \(Int(s.snr)) dB").foregroundStyle(.secondary)
                         }
                         .font(.callout).padding(6).background(.regularMaterial, in: .rect(cornerRadius: 6)).fixedSize()
                         .offset(x: p.x > size.width - 220 ? p.x - 210 : p.x + 12, y: min(p.y, size.height - 62)).allowsHitTesting(false)
@@ -232,7 +246,13 @@ struct SignalList: View {
         let shown = model.shown
         VStack(spacing: 0) {
             HStack {
+                let more = model.unlisted
                 Text(shown.count == 1 ? "1 signal" : "\(shown.count) signals").foregroundStyle(.secondary)
+                if more > 0 {
+                    Text(model.showsAll ? "\(more) of them with nothing to hear or read" : "\(more) more with nothing to hear or read").foregroundStyle(.secondary)
+                        .help("Somebody transmitted, or something nearby caused interference, but it was gone before it could be recorded.")
+                    Button(model.showsAll ? "Hide" : "Show") { model.showsAll.toggle() }.buttonStyle(.link)
+                }
                 Spacer()
                 Picker("Sort by", selection: $model.sort) { ForEach(AppModel.Sort.allCases, id: \.self) { Text($0.rawValue) } }.fixedSize()
             }
@@ -271,7 +291,7 @@ private struct SignalRow: View {
                         .foregroundStyle(s.category.color).frame(width: 26)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(megahertz(s.hz)).font(.title3.weight(.semibold)).monospacedDigit()
-                        Text(s.station.map { s.mode == .wfm ? $0 : "\(s.name), identifies as \($0)" } ?? (s.bare ? "\(s.name): carrier only, probably interference" : s.playable ? (s.mode == .wfm ? s.name : "\(s.name), \(s.mode.title)") : "\(s.name), too wide for this receiver to play"))
+                        Text(s.station.map { s.mode == .wfm ? $0 : "\(s.name), identifies as \($0)" } ?? (s.bare ? "\(s.title): carrier only, probably interference" : s.playable ? (s.mode == .wfm ? s.name : "\(s.title), \(s.mode.title)") : "\(s.title), too wide for this receiver to play"))
                             .font(.callout).foregroundStyle(s.station != nil && s.mode == .wfm ? .primary : .secondary).lineLimit(1)
                     }
                     if let text = s.text {
@@ -340,7 +360,7 @@ struct PlayerView: View {
             HStack(spacing: 18) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(megahertz(s.hz)).font(.largeTitle.weight(.semibold)).monospacedDigit()
-                    Text(s.station ?? s.name).foregroundStyle(.secondary).lineLimit(1)
+                    Text(s.station ?? s.title).foregroundStyle(.secondary).lineLimit(1)
                     Text(state(s)).font(.callout).lineLimit(1)
                     if model.playing == .live {
                         HStack {
@@ -358,7 +378,9 @@ struct PlayerView: View {
                 .frame(width: 270, alignment: .leading)
                 VStack(spacing: 8) {
                     if model.playing == .live { WaterfallView(signal: s) } else { LoopView() }
-                    if let text = s.text {
+                    if let w = model.playingRecording?.words, !w.text.isEmpty {
+                        Text(w.text).lineLimit(3).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).help("Written down by the Mac, so expect mistakes.")
+                    } else if let text = s.text {
                         Text(text).font(s.mode == .cw ? .body.monospaced() : .body).lineLimit(1).truncationMode(s.mode == .cw ? .head : .tail)
                             .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                     }

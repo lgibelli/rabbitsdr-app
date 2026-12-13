@@ -20,6 +20,7 @@ struct SettingsView: View {
                 }
                 Text("The receiver hears 0.6 MHz at a time. The fewer places you choose, the less it misses.").font(.callout).foregroundStyle(.secondary)
             }
+            Section("Transcripts") { SpeechSettings() }
             Section("Weather satellites") {
                 Toggle("Receive their pictures when they pass", isOn: $model.watchesSatellites)
                 Text("It looks for them every 40 seconds. During a pass, up to a quarter of an hour, nothing else is received, and one processor core is kept busy: an idle Mac can make noise on the satellites' frequency.").font(.callout).foregroundStyle(.secondary)
