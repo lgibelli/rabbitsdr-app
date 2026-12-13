@@ -21,9 +21,8 @@ extension Message {
         switch kind {
         case .ft8, .ft4:
             var w = text.split(separator: " ").map(String.init)
-            func place(_ s: String) -> String { ", from square \(s)" }
-            func isSquare(_ s: String) -> Bool { s != "RR73" && s.range(of: "^[A-R]{2}[0-9]{2}$", options: .regularExpression) != nil }
-            let square = w.last.flatMap { isSquare($0) ? $0 : nil }
+            func place(_ s: String) -> String { ", from locator \(s)" }
+            let square = w.last.flatMap { Locator.isSquare($0) ? $0 : nil }
             if square != nil { w.removeLast() }
             if w.first == "CQ" {
                 let wanted = w.count > 2 ? w[1] : ""

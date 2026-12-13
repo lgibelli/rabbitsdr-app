@@ -10,7 +10,9 @@ struct MessagesView: View {
     var body: some View {
         if messages.isEmpty { ContentUnavailableView(waiting, systemImage: "text.bubble", description: Text(detail)) } else {
             Table(messages) {
-                TableColumn("Time") { Text($0.time, format: .dateTime.hour().minute().second()).monospacedDigit() }.width(66)
+                TableColumn("Time") { m in
+                    Text(m.time, format: Calendar.current.isDateInToday(m.time) ? .dateTime.hour().minute().second() : .dateTime.day().month(.abbreviated).hour().minute()).monospacedDigit().lineLimit(1)
+                }.width(min: 66, ideal: 90, max: 120)
                 TableColumn("Mode") { Text($0.kind.rawValue) }.width(52)
                 TableColumn("Frequency") { Text(String(format: "%.3f", $0.hz / 1e6)).monospacedDigit() }.width(66)
                 TableColumn("Message") { m in Text([m.from, m.text].compactMap { $0 }.joined(separator: ": ")).fontWeight(.medium).lineLimit(1).help(m.text).textSelection(.enabled) }

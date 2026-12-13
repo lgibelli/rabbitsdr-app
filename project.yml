@@ -43,6 +43,7 @@ targets:
       properties:
         com.apple.security.app-sandbox: true
         com.apple.security.device.usb: true
+        com.apple.security.network.client: true         # map tiles
     info:
       path: App/Info.plist
       properties:

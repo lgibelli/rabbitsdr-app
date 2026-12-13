@@ -39,6 +39,8 @@ struct Signal: Identifiable, Codable, Equatable {
 
     struct Loop: Codable, Equatable { var recorded: Date; var seconds: Double }
     var playable: Bool { mode != .none }
+    /// FT8 and FT4 are nothing but short texts. Once read, their sound isn't worth keeping.
+    var isOnlyText: Bool { mode == .usb && ["FT8", "FT4"].contains(BandPlan.landmark(near: hz)?.name) }
 }
 
 struct Detection {

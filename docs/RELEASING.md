@@ -5,7 +5,7 @@ A release is two things made from the same commit:
 - **The download:** the app, signed with a Developer ID, notarized and stapled, in a disk image on a GitHub release.
 - **The App Store build:** the same app, signed for the Mac App Store and uploaded to App Store Connect, which puts it into TestFlight. Review and the store come after that.
 
-Both run in the sandbox with permission for USB only, and have the same bundle id, so they share their recordings.
+Both run in the sandbox with permission for USB and outgoing connections only, and have the same bundle id, so they share their recordings.
 
 ## Each release
 
@@ -16,7 +16,7 @@ Both run in the sandbox with permission for USB only, and have the same bundle i
 5. Read the draft on GitHub and publish it. Publishing makes the tag.
 6. In App Store Connect, the build shows up under TestFlight within the hour.
 
-The app has no network access, so it can't look for updates. TestFlight and the App Store update their own copies; whoever took the download has to come back for the next one.
+The app doesn't look for updates. TestFlight and the App Store update their own copies; whoever took the download has to come back for the next one.
 
 Check that a download was built here: `gh attestation verify SDRSpy.dmg --repo lgibelli/SDRSpy`.
 

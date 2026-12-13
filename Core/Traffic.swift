@@ -1,0 +1,91 @@
+import Foundation
+
+/// Grid locators, with which radio amateurs say where they are: JO62 is a square of two degrees by one around Berlin.
+enum Locator {
+    static func isSquare(_ s: String) -> Bool { s != "RR73" && s.range(of: "^[A-R]{2}[0-9]{2}$", options: .regularExpression) != nil }
+
+    /// The south-western corner and the size, in degrees. Two more letters, as in JO62QN, make it 24 times smaller.
+    static func area(_ s: String) -> (south: Double, west: Double, height: Double, width: Double)? {
+        let c = s.uppercased().unicodeScalars.map { Double($0.value) }
+        guard isSquare(String(s.uppercased().prefix(4))), c.count == 4 || c.count == 6 else { return nil }
+        let west = (c[0] - 65) * 20 + (c[2] - 48) * 2 - 180, south = (c[1] - 65) * 10 + (c[3] - 48) - 90
+        guard c.count == 6 else { return (south, west, 1, 2) }
+        guard (65...88).contains(c[4]), (65...88).contains(c[5]) else { return nil }
+        return (south + (c[5] - 65) / 24, west + (c[4] - 65) / 12, 1 / 24.0, 1 / 12.0)
+    }
+}
+
+extension Message {
+    /// Who speaks to whom in FT8 and FT4, and the sender's locator if the message holds it. Nil for free text.
+    var exchange: (from: String, to: String?, square: String?)? {
+        guard kind == .ft8 || kind == .ft4 else { return nil }
+        var w = text.split(separator: " ").map { $0.trimmingCharacters(in: .init(charactersIn: "<>")) }
+        func isCall(_ s: String) -> Bool { s.range(of: "^([A-Z0-9]{1,4}/)?[A-Z0-9]{1,2}[0-9]{1,3}[A-Z0-9]{0,3}[A-Z](/[A-Z0-9]{1,4})?$", options: .regularExpression) != nil }
+        let square = w.last.flatMap { Locator.isSquare($0) ? $0 : nil }
+        if square != nil { w.removeLast() }
+        if w.first == "CQ" { return w.count <= 3 && w.count > 1 && isCall(w.last!) ? (w.last!, nil, square) : nil }
+        guard w.count >= 2, w.count <= 4, isCall(w[1]) else { return nil }
+        return (w[1], isCall(w[0]) ? w[0] : nil, square)
+    }
+}
+
+/// Who was heard where, and who talked to whom, as far as their places are known.
+struct Traffic {
+    struct Station: Identifiable, Equatable {
+        var call: String
+        var latitude: Double, longitude: Double
+        /// The locator it gave. Packet radio sends exact positions instead.
+        var square: String?
+        /// Nil if it was only called by others.
+        var heard: Date?
+        var snr: Float?, hz: Double?
+        var id: String { call }
+    }
+    struct Link: Identifiable, Equatable {
+        var a: String, b: String
+        var last: Date
+        var messages = 1
+        var id: String { a + " " + b }
+    }
+    private(set) var stations: [String: Station] = [:]
+    /// Newest first.
+    private(set) var links: [Link] = []
+    /// Stations that took part but never said where they are.
+    private(set) var unplaced = 0
+
+    /// Takes messages newest first. Places are learned from all of them, also from those before `start`.
+    init(_ messages: [Message], since start: Date = .distantPast, where wanted: (Message) -> Bool = { _ in true }) {
+        var places: [String: (Double, Double, String?)] = [:], found: [String: Link] = [:], known: Set<String> = [], lost: Set<String> = []
+        let all = messages.map { ($0, $0.exchange) }
+        for (m, e) in all {
+            if let e, places[e.from] == nil, let s = e.square, let p = Self.point(e.from, in: s) { places[e.from] = (p.latitude, p.longitude, s) }
+            if m.kind == .aprs, let from = m.from, places[from] == nil, let y = m.latitude, let x = m.longitude { places[from] = (y, x, nil) }
+        }
+        func add(_ call: String, _ m: Message?) {
+            guard let p = places[call] else { lost.insert(call); return }
+            if known.insert(call).inserted { stations[call] = Station(call: call, latitude: p.0, longitude: p.1, square: p.2) }
+            if let m, stations[call]!.heard == nil { stations[call]!.heard = m.time; stations[call]!.snr = m.snr; stations[call]!.hz = m.hz }
+        }
+        for (m, e) in all where m.time >= start && wanted(m) {
+            if m.kind == .aprs, let from = m.from { if places[from] != nil { add(from, m) } }
+            guard let e else { continue }
+            add(e.from, m)
+            guard let to = e.to else { continue }
+            add(to, nil)
+            guard places[e.from] != nil, places[to] != nil, e.from != to else { continue }
+            let pair = [e.from, to].sorted(), key = pair.joined(separator: " ")
+            if found[key] == nil { found[key] = Link(a: pair[0], b: pair[1], last: m.time) } else { found[key]!.messages += 1 }
+        }
+        links = found.values.sorted { $0.last > $1.last }
+        unplaced = lost.count
+    }
+
+    func partners(of call: String) -> [String] { links.compactMap { $0.a == call ? $0.b : $0.b == call ? $0.a : nil } }
+
+    /// A locator names an area of about 100 km. Stations in the same one get different spots inside it, always the same for each.
+    static func point(_ call: String, in square: String) -> (latitude: Double, longitude: Double)? {
+        guard let a = Locator.area(square) else { return nil }
+        let h = call.utf8.reduce(UInt64(14_695_981_039_346_656_037)) { ($0 ^ UInt64($1)) &* 1_099_511_628_211 }
+        return (a.south + a.height * (0.2 + 0.6 * Double(h >> 8 & 0xFFFF) / 65_535), a.west + a.width * (0.2 + 0.6 * Double(h >> 32 & 0xFFFF) / 65_535))
+    }
+}

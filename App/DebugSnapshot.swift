@@ -12,8 +12,16 @@ enum DebugSnapshot {
                 view.cacheDisplay(in: view.bounds, to: rep)
                 let name = window.title.contains("Settings") ? "settings.png" : "window.png"
                 try? rep.representation(using: .png, properties: [:])?.write(to: URL.temporaryDirectory.appending(path: name))
+                if name == "window.png", let full = own(window) { try? NSBitmapImageRep(cgImage: full).representation(using: .png, properties: [:])?.write(to: URL.temporaryDirectory.appending(path: "screen.png")) }
             }
         }
+    }
+
+    /// Maps don't draw themselves into the picture above, so this asks the window server. An app may see its own windows without asking for permission.
+    private static func own(_ w: NSWindow) -> CGImage? {
+        typealias Take = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        guard let f = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
+        return unsafeBitCast(f, to: Take.self)(.null, 1 << 3, UInt32(w.windowNumber), 1 << 0)?.takeRetainedValue()
     }
 }
 #endif

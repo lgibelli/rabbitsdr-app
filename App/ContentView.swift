@@ -57,7 +57,7 @@ struct ContentView: View {
         case .chatter, .recordings, .library: RecordingsView(page: model.page!)
         case .famous: FamousView()
         case _ where !model.running && model.signals.isEmpty: welcome
-        case .messages: MessagesView(messages: model.messages)
+        case .messages: MessagesPage()
         case .sensors: SensorsView()
         case .signals(.digital):
             MapView().frame(height: 210).padding([.horizontal, .top], 16)
@@ -269,14 +269,14 @@ private struct SignalRow: View {
                     }
                     Spacer(minLength: 8)
                     Text("\(Int(s.snr)) dB").monospacedDigit().frame(width: 52, alignment: .trailing).help("Strength above the noise")
-                    Text(ago(s.lastSeen)).foregroundStyle(.secondary).frame(width: 92, alignment: .trailing)
+                    Text(ago(s.lastSeen)).foregroundStyle(.secondary).frame(width: 92, alignment: .trailing).help("Last on the air \(s.lastSeen.formatted(date: .abbreviated, time: .standard))")
                 }
                 .contentShape(.rect)
             }
             .buttonStyle(.plain).disabled(!s.playable || !model.running)
             .accessibilityLabel("Listen live to \(megahertz(s.hz)), \(s.station ?? s.name), \(Int(s.snr)) dB, heard \(ago(s.lastSeen))")
             .help(s.playable ? "Listen live" : "DAB blocks are 1.5 MHz wide; this receiver hears 0.77 MHz at once")
-            Group {
+            VStack(alignment: .trailing, spacing: 2) {
                 if let loop = s.loop {
                     Menu {
                         Section("Earlier recordings") {
@@ -288,11 +288,17 @@ private struct SignalRow: View {
                         Label(length(loop.seconds), systemImage: active && model.playing == .loop ? "repeat.circle.fill" : "repeat").monospacedDigit()
                     } primaryAction: { model.playLoop(s) }
                     .menuStyle(.button).fixedSize()
-                    .help("Replay the last \(Int(loop.seconds)) seconds heard, recorded \(ago(loop.recorded)). The arrow lists earlier recordings.")
-                    .accessibilityLabel("Replay \(Int(loop.seconds)) seconds of \(megahertz(s.hz))")
-                } else { Text(s.playable && !s.bare && s.category != .digital && s.mode != .lrpt ? "No recording yet" : "").font(.caption).foregroundStyle(.tertiary) }
+                    .help("Replay the last \(Int(loop.seconds)) seconds heard. They may come from several visits, the latest at \(clock(loop.recorded)). The arrow lists earlier recordings.")
+                    .accessibilityLabel("Replay \(Int(loop.seconds)) seconds of \(megahertz(s.hz)), recorded at \(clock(loop.recorded))")
+                    Text(clock(loop.recorded)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                } else if s.playable, !s.bare, s.category != .digital, s.mode != .lrpt {
+                    // Finding a signal takes a fifth of a second, recording it a visit of its own.
+                    let gone = Date().timeIntervalSince(s.lastSeen) > 1_800
+                    Text(gone ? "Not recorded" : "No recording yet").font(.caption).foregroundStyle(.tertiary)
+                        .help(gone ? "It was seen while searching, but was gone before the receiver came back to record it." : "It was seen while searching. The receiver will come back to record it, strong signals first.")
+                }
             }
-            .frame(width: 104, alignment: .trailing)
+            .frame(width: 128, alignment: .trailing)
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
         .background(active ? AnyShapeStyle(s.category.color.opacity(0.16)) : over ? AnyShapeStyle(.primary.opacity(0.05)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 8))
@@ -307,6 +313,11 @@ private struct SignalRow: View {
 func ago(_ d: Date) -> String {
     let s = Int(Date().timeIntervalSince(d))
     return s < 5 ? "now" : s < 60 ? "\(s) s ago" : s < 3_600 ? "\(s / 60) min ago" : s < 86_400 ? "\(s / 3_600) h ago" : "\(s / 86_400) d ago"
+}
+
+/// The time of day, with the date unless it was today.
+func clock(_ d: Date) -> String {
+    d.formatted(Calendar.current.isDateInToday(d) ? .dateTime.hour().minute() : .dateTime.day().month(.abbreviated).hour().minute())
 }
 
 struct PlayerView: View {
@@ -379,7 +390,7 @@ struct PlayerView: View {
 
     private func state(_ s: Signal) -> String {
         if let r = model.playingRecording { return "Recorded at \(r.start.formatted(date: Calendar.current.isDateInToday(r.start) ? .omitted : .abbreviated, time: .standard)), \(length(r.seconds))" }
-        if model.playing == .loop, let l = s.loop { return "Replaying \(Int(l.seconds)) s, recorded \(ago(l.recorded))" }
+        if model.playing == .loop, let l = s.loop { return "Replaying \(Int(l.seconds)) s, recorded until \(clock(l.recorded)), \(ago(l.recorded))" }
         let strength = "\(Int(max(0, model.level.snr))) dB above the noise"
         if !model.level.open, s.mode == .nfm || s.mode == .am { return "Quiet now. You’ll hear the next transmission." }
         return "Live, \(strength)"

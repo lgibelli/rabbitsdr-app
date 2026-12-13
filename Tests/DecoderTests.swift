@@ -148,9 +148,9 @@ final class DecoderTests: XCTestCase {
 
     func testMessagesInPlainWords() {
         func say(_ t: String) -> String { Message(time: Date(), hz: 0, kind: .ft8, text: t).meaning }
-        XCTAssertEqual(say("CQ Q1ABC JJ00"), "Q1ABC calls anyone, from square JJ00")
-        XCTAssertEqual(say("CQ DX Q1ABC JJ00"), "Q1ABC calls distant stations, from square JJ00")
-        XCTAssertEqual(say("Q1ABC Q2XYZ JJ11"), "Q2XYZ answers Q1ABC, from square JJ11")
+        XCTAssertEqual(say("CQ Q1ABC JJ00"), "Q1ABC calls anyone, from locator JJ00")
+        XCTAssertEqual(say("CQ DX Q1ABC JJ00"), "Q1ABC calls distant stations, from locator JJ00")
+        XCTAssertEqual(say("Q1ABC Q2XYZ JJ11"), "Q2XYZ answers Q1ABC, from locator JJ11")
         XCTAssertEqual(say("Q1ABC Q2XYZ R-09"), "Q2XYZ confirms; hears Q1ABC at -09 dB")
         XCTAssertEqual(say("Q1ABC Q2XYZ RR73"), "Q2XYZ confirms and says goodbye to Q1ABC")
     }

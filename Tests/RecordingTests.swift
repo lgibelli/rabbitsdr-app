@@ -108,3 +108,83 @@ final class RecordingTests: XCTestCase {
         for f in Famous.all { for p in f.places { XCTAssertTrue(AirspySource.covers(p.hz), "\(f.name) \(p.hz)") } }
     }
 }
+
+final class VisitTests: XCTestCase {
+    private func signal(_ mhz: Double, _ snr: Float, recorded: Date? = nil) -> Signal {
+        var s = Signal(id: "\(mhz)", hz: mhz * 1e6, mode: .am, name: "", band: "", category: .radio, snr: snr, firstSeen: Date(), lastSeen: Date())
+        s.loop = recorded.map { .init(recorded: $0, seconds: 60) }
+        return s
+    }
+
+    func testNewStrongStationsComeFirst() {
+        var v = Visits(); let now = Date()
+        let busy = [7.0: [signal(7.1, 40, recorded: now.addingTimeInterval(-9_000))], 15.0: [signal(15.32, 41), signal(15.35, 12)], 16.0: [signal(16.1, 9)]]
+        XCTAssertEqual(v.urgent(busy, now: now), 15)
+        XCTAssertEqual(v.go(15, busy[15]!, now: now).map(\.hz), [15.32e6, 15.35e6])
+        // Nothing came of it, or not yet: no reason to go back at once. A weak one isn't worth an extra visit.
+        XCTAssertNil(v.urgent(busy, now: now.addingTimeInterval(60)))
+        XCTAssertEqual(v.urgent(busy, now: now.addingTimeInterval(1_900)), 15)
+        XCTAssertNotEqual(v.patient(busy), 15)
+    }
+
+    func testEveryPlaceGetsItsTurn() {
+        var v = Visits(); let now = Date()
+        let busy = Dictionary(uniqueKeysWithValues: (1...5).map { (Double($0), [signal(Double($0), 30, recorded: now)]) })
+        XCTAssertNil(v.urgent(busy, now: now))
+        var seen: [Double] = []
+        for i in 0..<5 { let c = v.patient(busy)!; seen.append(c); _ = v.go(c, busy[c]!, now: now.addingTimeInterval(Double(i))) }
+        XCTAssertEqual(Set(seen).count, 5)
+        XCTAssertEqual(v.patient(busy), seen[0])
+    }
+
+    func testCrowdedPlaceIsDoneInParts() {
+        var v = Visits(); let now = Date()
+        let all = (0..<30).map { signal(9.5 + Double($0) / 100, Float(60 - $0)) }
+        let first = v.go(9.6, all, now: now), second = v.go(9.6, all, now: now.addingTimeInterval(20))
+        XCTAssertEqual(first.count, Visits.atOnce)
+        XCTAssertEqual(first[0].snr, 60)
+        XCTAssertTrue(Set(first.map(\.id)).isDisjoint(with: second.map(\.id)))
+        XCTAssertEqual(v.urgent([9.6: all], now: now.addingTimeInterval(40)), 9.6)
+    }
+}
+
+final class MessageTests: XCTestCase {
+    private var folder = URL.temporaryDirectory
+    override func setUp() { folder = URL.temporaryDirectory.appending(path: UUID().uuidString) }
+    override func tearDown() { try? FileManager.default.removeItem(at: folder) }
+
+    private let noon = Date(timeIntervalSince1970: 1_797_163_200)      // 13 December 2026, 12:00 UTC
+    private func message(_ text: String, _ t: Date) -> Message { Message(time: t, hz: 14_074_700, kind: .ft8, text: text, snr: -7) }
+
+    func testMessagesSurviveARestartAndGoAfterSomeDays() {
+        let store = MessageStore(folder: folder)
+        store.days = 2
+        store.add([message("old", noon.addingTimeInterval(-3 * 86_400))])
+        store.add([message("first", noon.addingTimeInterval(-86_400))])
+        store.add([message("strong", noon), message("weak", noon)])         // one slot, strongest first
+        XCTAssertEqual(store.newest(10).map(\.text), ["strong", "weak", "first", "old"])
+        store.tidy(now: noon)
+        let again = MessageStore(folder: folder)
+        XCTAssertEqual(store.newest(10).count, 3)
+        XCTAssertEqual(again.newest(10).map(\.text), ["strong", "weak", "first"])
+        XCTAssertEqual(again.newest(2).map(\.text), ["strong", "weak"])
+        XCTAssertEqual(again.newest(1).first?.time, noon)
+        XCTAssertEqual(again.newest(1).first?.snr, -7)
+    }
+    func testABrokenLineCostsOnlyItself() throws {
+        let store = MessageStore(folder: folder)
+        store.add([message("one", noon)])
+        XCTAssertEqual(store.newest(5).count, 1)
+        let file = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: folder.appending(path: "Messages"), includingPropertiesForKeys: nil).first)
+        try (Data(contentsOf: file) + Data("{\"time\":\n".utf8)).write(to: file)
+        store.add([message("two", noon)])
+        XCTAssertEqual(store.newest(5).map(\.text), ["two", "one"])
+    }
+    func testOnlyFT8AndFT4AreOnlyText() {
+        func signal(_ hz: Double, _ mode: Mode) -> Signal { Signal(id: "t", hz: hz, mode: mode, name: "", band: "", category: .digital, snr: 0, firstSeen: noon, lastSeen: noon) }
+        XCTAssertTrue(signal(7_074_000, .usb).isOnlyText)
+        XCTAssertTrue(signal(14_080_000, .usb).isOnlyText)
+        XCTAssertFalse(signal(144_800_000, .nfm).isOnlyText)
+        XCTAssertFalse(signal(14_230_000, .usb).isOnlyText)
+    }
+}

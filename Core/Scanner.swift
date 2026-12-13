@@ -38,7 +38,7 @@ final class Scanner {
     private var signals: [String: Signal] = [:]
     private var floors: [Double: Float] = [:]
     private var next = 0, swept = 0
-    private var visited: [Double: Date] = [:]
+    private var visits = Visits()
     /// Loops come back from another queue and are merged in by the scanner's own thread.
     private var finished: [(String, Signal.Loop)] = []
     /// Decoders may answer from other queues too.
@@ -251,6 +251,7 @@ final class Scanner {
     @discardableResult private func save(_ tap: LoopTap) -> [Int16] {
         learn(tap)
         let id = tap.signal.id, when = Date(), samples = tap.take()
+        if tap.signal.isOnlyText { return [] }
         if id != "manual" {
             loops.append(samples, to: id) { [self] seconds in
                 lock.withLock { finished.append((id, .init(recorded: when, seconds: seconds))) }
@@ -272,21 +273,29 @@ final class Scanner {
 
     private func worthRecording(_ s: Signal) -> Bool { s.playable && !s.bare && s.mode != .lrpt && Date().timeIntervalSince(s.lastSeen) < 1_800 }
 
-    /// Goes to the window, among those with something to hear, that has waited longest.
-    private func recordNext() -> Bool {
+    /// What there is to hear, by the place to hear it from.
+    private func audible() -> [Double: [Signal]] {
         let plan = currentPlan
         func elsewhere(_ s: Signal) -> Bool { plan.isOn && BandPlan.band(at: s.hz).flatMap(ChatterPlan.place).map(plan.places.contains) == true }
-        let busy = Dictionary(grouping: signals.values.filter { worthRecording($0) && !elsewhere($0) && $0.category != .digital }) { s in
+        return Dictionary(grouping: signals.values.filter { worthRecording($0) && !elsewhere($0) && $0.category != .digital }) { s in
             Self.windows.min { abs($0 - s.hz) < abs($1 - s.hz) }!
         }
-        // Among places not recorded yet, start where there is most to enjoy.
-        func appeal(_ c: Double) -> Int { busy[c]!.reduce(0) { $0 + ($1.category == .other || $1.category == .beacon ? 1 : $1.mode == .wfm ? 12 : 3) } }
-        guard let centre = busy.keys.min(by: {
-            let a = visited[$0] ?? .distantPast, b = visited[$1] ?? .distantPast
-            return a == b ? appeal($0) > appeal($1) : a < b
-        }) else { return true }
-        visited[centre] = Date()
-        let chosen = busy[centre]!.sorted { $0.loop?.recorded ?? .distantPast < $1.loop?.recorded ?? .distantPast }.prefix(12)
+    }
+
+    private func recordNext() -> Bool {
+        for _ in 0..<4 where !interrupted {
+            let busy = audible()
+            guard let centre = visits.urgent(busy) else { break }
+            guard record(centre, busy[centre]!) else { return false }
+            mergeFinishedLoops()
+        }
+        let busy = audible()
+        guard !interrupted, let centre = visits.patient(busy) else { return true }
+        return record(centre, busy[centre]!)
+    }
+
+    private func record(_ centre: Double, _ here: [Signal]) -> Bool {
+        let chosen = visits.go(centre, here)
         let taps = chosen.map { tap($0, centre) }, start = Date()
         callbacks.activity(.recording(centre, taps.count), nil)
         source.tune(centre)

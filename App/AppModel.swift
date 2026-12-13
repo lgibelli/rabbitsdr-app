@@ -46,7 +46,7 @@ final class AppModel {
     /// Nil means never asked, and that means yes.
     var watchesSatellites = UserDefaults.standard.object(forKey: "satellites") as? Bool ?? true { didSet { UserDefaults.standard.set(watchesSatellites, forKey: "satellites"); scanner?.watchSatellites(watchesSatellites) } }
     private(set) var satellite: (signal: String, state: WeatherSatellite.State, at: Date)?
-    var keepDays = max(1, UserDefaults.standard.integer(forKey: "keepDays")) { didSet { UserDefaults.standard.set(keepDays, forKey: "keepDays"); store.days = keepDays; store.tidy() } }
+    var keepDays = max(1, UserDefaults.standard.integer(forKey: "keepDays")) { didSet { UserDefaults.standard.set(keepDays, forKey: "keepDays"); store.days = keepDays; store.tidy(); mail.days = keepDays; mail.tidy() } }
     var filtering = Filtering(rawValue: UserDefaults.standard.string(forKey: "filtering") ?? "") ?? .automatic { didSet { UserDefaults.standard.set(filtering.rawValue, forKey: "filtering"); applyFilter() } }
     /// Off means: go on with the next recording. Loops of the last minute start with it on.
     var repeats = true { didSet { speaker.repeats = repeats } }
@@ -68,16 +68,19 @@ final class AppModel {
     private let home = URL.applicationSupportDirectory.appending(path: "SDRSpy")
     private var loops: LoopStore
     private var store: RecordingStore
+    private var mail: MessageStore
+    private static let messagesShown = 5_000
     private var savedChannels: URL { home.appending(path: "channels.json") }
     private var savedSignals: URL { home.appending(path: "signals.json") }
 
     init() {
         loops = LoopStore(folder: home.appending(path: "Loops"))
         store = RecordingStore(folder: home)
+        mail = MessageStore(folder: home)
         if let data = UserDefaults.standard.data(forKey: "plan"), let p = try? JSONDecoder().decode(ChatterPlan.self, from: data) { plan = p }
         speaker.volume = volume
         speaker.finished = { [unowned self] in MainActor.assumeIsolated { self.playNext() } }
-        Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { _ in MainActor.assumeIsolated { self.store.tidy() } }
+        Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { _ in MainActor.assumeIsolated { self.store.tidy(); self.mail.tidy() } }
         if CommandLine.arguments.contains("--demo") { start(demo: true) } else { start() }
         watchForReceiver()
         #if DEBUG
@@ -101,13 +104,17 @@ final class AppModel {
         if demo { try? FileManager.default.removeItem(at: place) }
         store = RecordingStore(folder: place)
         store.days = keepDays
+        mail = MessageStore(folder: place)
+        mail.days = keepDays
+        mail.tidy()
         signals = demo ? [] : ((try? JSONDecoder().decode([Signal].self, from: Data(contentsOf: savedSignals))) ?? [])
             .filter { Date().timeIntervalSince($0.lastSeen) < Scanner.patience($0) }
         for i in signals.indices where signals[i].category == .beacon && signals[i].station?.count == 1 { signals[i].station = nil }   // misread by an earlier version
         channels = demo ? [] : ((try? JSONDecoder().decode([Channel].self, from: Data(contentsOf: savedChannels))) ?? [])
         recordings = store.recordings
-        messages = []; picture = nil; satellite = nil; guidance = [:]; clock = nil
-        loops.removeAll(except: Set(signals.map(\.id)))
+        messages = mail.newest(Self.messagesShown); picture = nil; satellite = nil; guidance = [:]; clock = nil
+        for i in signals.indices where signals[i].isOnlyText { signals[i].loop = nil }      // kept by an earlier version
+        loops.removeAll(except: Set(signals.filter { !$0.isOnlyText }.map(\.id)))
         hf.clear(); vhf.clear()
         sensors = []; strangers = []
         session += 1
@@ -282,8 +289,8 @@ final class AppModel {
 
     private func received(_ d: Decoded, from s: Signal) {
         switch d {
-        case .slot(_, let m): messages.insert(contentsOf: m.sorted { ($0.snr ?? 0) > ($1.snr ?? 0) }, at: 0)
-        case .message(let m): messages.insert(m, at: 0)
+        case .slot(_, let m): add(m.sorted { ($0.snr ?? 0) > ($1.snr ?? 0) })
+        case .message(let m): add([m])
         case .picture(let p):
             picture = (s.id, s.hz, p)
             if p.progress >= 1 {
@@ -294,7 +301,11 @@ final class AppModel {
         case .navy: break
         case .satellite(let t): satellite = (s.id, t, Date())
         }
-        if messages.count > 5_000 { messages.removeLast(messages.count - 5_000) }
+    }
+    private func add(_ new: [Message]) {
+        messages.insert(contentsOf: new, at: 0)
+        if messages.count > Self.messagesShown { messages.removeLast(messages.count - Self.messagesShown) }
+        mail.add(new)
     }
     /// Messages from around the frequency being listened to.
     var currentMessages: [Message] {
