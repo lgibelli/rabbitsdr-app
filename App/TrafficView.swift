@@ -33,6 +33,7 @@ struct MessagesPage: View {
                 Toggle("Map", isOn: $showsMap).toggleStyle(.button)
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
+            DigitalOnly().padding(.horizontal, 16).padding(.bottom, 8)
             Divider()
             if showsMap {
                 VSplitView {

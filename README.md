@@ -12,12 +12,12 @@ More at [sdrspy.com](https://sdrspy.com). SDRSpy is an independent project, not 
 
 - **Scans automatically.** It starts when you plug in the receiver, and you never have to tune. It sweeps the whole range of the receiver, 9 kHz to 31 MHz and 60 to 260 MHz, in about two minutes, then keeps looking for new signals.
 - **Records conversations.** Whenever you aren't listening live, it patrols the airband, ham radio, marine, CB and other voice bands and records when somebody talks. Stations that never pause are left out by themselves, and you can block any frequency. Recordings not heard yet are shown in bold, like new mail.
-- **Keeps what you want to keep.** Recordings are deleted after a number of days you choose. One click saves one to the library for good, with its frequency, time, strength and your note. FT8 and FT4 are kept as text, without the sound.
-- **Reads digital signals** and picks the right decoder by itself; see the table below.
+- **Keeps what you want to keep.** Recordings are deleted after a number of days you choose. One click saves one to the library for good, with its frequency, time, strength and your note. FT8, FT4, packet radio and ACARS are kept as text, without the sound.
+- **Reads digital signals** and picks the right decoder by itself; see the table below. While the page with the messages is open, it looks for nothing else.
 - **Sorts what it finds** by kind: radio stations, ham radio, FT8 and digital, aircraft, satellites, beacons.
 - **Names what it can.** FM stations show their own name and the song text they send (RDS), and navigation beacons are named by the identifier they key.
 - **Plays any signal live** when you click it, with a waterfall of its surroundings. FM, narrow FM, AM, USB, LSB and CW.
-- **Cleans up voices** with a noise filter based on a small neural network, live and in recordings. Recordings are stored unfiltered.
+- **Cleans up voices** with a neural network made for speech, [DPDFNet](https://github.com/ceva-ip/DPDFNet), live and in recordings. You choose how much noise goes, and the app remembers it, and the volume, for each frequency. Recordings are stored unfiltered.
 - **Knows famous signals**, from the DCF77 clock near Frankfurt to the transmitters that reach submarines, with the times when they are on the air.
 - **Shows who talks to whom.** A map of the stations heard in FT8 and packet radio, with a line for each exchange, wherever the stations said where they are.
 - **Keeps what it hears on your Mac.** It goes online for one thing only: while the map is open, it loads map tiles from OpenStreetMap, whose servers then see your internet address and which part of the map you look at. The sandbox lets it use USB and open connections, nothing else.
@@ -95,11 +95,11 @@ Sensors of the Nexus, Rubicson, Prologue, GT-WT-02, inFactory, LaCrosse TX141 (a
 | `USB` | The USB functions libairspyhf needs, written on Apple's IOKit |
 | `Vendor/airspyhf` | libairspyhf 1.6.8, built for Apple silicon, with its header and licence |
 | `Vendor/ft8_lib` | The decoder of ft8_lib, for FT8 and FT4 |
-| `Vendor/rnnoise` | RNNoise with its small model, for the noise filter |
+| `Vendor/dpdfnet` | The trained network of the noise filter, DPDFNet for 8 kHz sound |
 | `Tests` | Tests that run without a receiver |
 
 ## Licence
 
-SDRSpy is under the [Apache License 2.0](LICENSE). It includes [libairspyhf](https://github.com/airspy/airspyhf) and [RNNoise](https://github.com/xiph/rnnoise), both under the BSD 3-Clause License, and the decoder of [ft8_lib](https://github.com/kgoba/ft8_lib), under the MIT License; see [THIRD-PARTY.txt](THIRD-PARTY.txt).
+SDRSpy is under the [Apache License 2.0](LICENSE). It includes [libairspyhf](https://github.com/airspy/airspyhf), under the BSD 3-Clause License, the decoder of [ft8_lib](https://github.com/kgoba/ft8_lib), under the MIT License, and the neural network [DPDFNet](https://github.com/ceva-ip/DPDFNet), under the Apache License 2.0; see [THIRD-PARTY.txt](THIRD-PARTY.txt).
 
 What you may listen to, record or share depends on the law where you are.

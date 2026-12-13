@@ -83,15 +83,45 @@ final class RecordingTests: XCTestCase {
 
     // MARK: Voice filter
 
-    func testVoiceFilterTakesNoiseAway() {
+    private func filtered(_ x: [Float], _ strength: VoiceFilter.Strength) -> [Float] {
         let filter = VoiceFilter()
+        filter.strength = strength
         XCTAssertTrue(filter.isReady)
-        let noise = (0..<96_000).map { _ in Float.random(in: -0.2...0.2) }
-        var out: [Float] = []
-        for i in stride(from: 0, to: noise.count, by: 800) { out += filter(Array(noise[i..<min(noise.count, i + 800)])) }
-        XCTAssertEqual(out.count, noise.count)
-        func power(_ x: ArraySlice<Float>) -> Float { x.reduce(0) { $0 + $1 * $1 } / Float(x.count) }
-        XCTAssertLessThan(dB(power(out.suffix(48_000)) / power(noise.suffix(48_000))), -10)
+        return stride(from: 0, to: x.count, by: 800).flatMap { filter(Array(x[$0..<min(x.count, $0 + 800)])) }
+    }
+    private func power(_ x: ArraySlice<Float>) -> Float { x.reduce(0) { $0 + $1 * $1 } / Float(x.count) }
+
+    func testVoiceFilterTakesNoiseAway() {
+        // The hiss of a sideband receiver: 300 to 2700 Hz.
+        let low = FIR(lowpass(cutoff: 1_200, rate: 48_000, taps: 257)), up = Mixer(shift: -1_500, rate: 48_000)
+        let noise = up(IQ(re: low((0..<240_000).map { _ in Float.random(in: -0.5...0.5) }), im: [Float](repeating: 0, count: 240_000))).re
+        for (strength, least, most) in [(VoiceFilter.Strength.little, Float(-13), Float(-11)), (.most, -26, -21), (.all, -120, -30)] {
+            let out = filtered(noise, strength)
+            XCTAssertEqual(out.count, noise.count)
+            let change = dB(power(out.suffix(48_000)) / power(noise.suffix(48_000)))
+            XCTAssertGreaterThan(change, least, strength.rawValue); XCTAssertLessThan(change, most, strength.rawValue)
+        }
+    }
+
+    /// The numbers come from ONNX Runtime 1.x, given the same input for 30 steps.
+    func testNetworkGivesTheReferenceNumbers() throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "dpdfnet8_8khz", withExtension: "onnx"))
+        let net = try Network(Data(contentsOf: url)), state = net.inputs[1]
+        let start = ["erb_norm_init", "spec_norm_init"].flatMap { net.notes[$0]!.split(separator: ",").map { Float($0)! } }
+        for (i, x) in start.enumerated() { state.data[i] = x }
+        for t in 0..<30 {
+            for k in 0..<162 { net.inputs[0].data[k] = Float(0.1 * sin(0.37 * Double(k) + 0.9 * Double(t)) * exp(-Double(k) / 60)) }
+            net.run()
+            state.data.update(from: net.outputs[1].data, count: state.count)
+        }
+        for (i, x) in [10: -39.0496, 162: -0.0888057, 500: 0.0276395, 3_000: -0.345388, 9_000: 0.179147, 20_000: 0.396887, 30_002: 0.0342986, 40_002: 0.0560459, 50_000: 0.0725519, 55_124: -0.0232728] as [Int: Float] {
+            XCTAssertEqual(state.data[i], x, accuracy: max(1e-4, abs(x) * 1e-4), "\(i)")
+        }
+    }
+
+    func testNetworkRefusesDamagedFiles() {
+        XCTAssertThrowsError(try Network(Data([58, 200, 1, 2, 3])))
+        XCTAssertThrowsError(try Network(Data((0..<1_000).map { UInt8($0 * 31 % 251) })))
     }
 
     // MARK: Famous signals
@@ -106,6 +136,21 @@ final class RecordingTests: XCTestCase {
         XCTAssertEqual(vatican.next(after: utc(14, 3, 0))?.starts, utc(14, 5, 0))
         XCTAssertTrue(vatican.onAir(DateComponents(calendar: .init(identifier: .gregorian), timeZone: .gmt, year: 2027, month: 4, day: 5, hour: 17, minute: 20).date!).isEmpty)
         for f in Famous.all { for p in f.places { XCTAssertTrue(AirspySource.covers(p.hz), "\(f.name) \(p.hz)") } }
+    }
+}
+
+final class HabitTests: XCTestCase {
+    func testEachFrequencyKeepsItsOwn() throws {
+        var h = Habits()
+        h.change(129.325e6, .am) { $0.filter = .off }
+        h.change(129.3257e6, .am) { $0.volume = 0.3 }                  // the same one, measured a little differently
+        h.change(129.3334e6, .am) { $0.strength = .little }            // the next channel, 8.33 kHz higher
+        XCTAssertEqual(h.all.count, 2)
+        XCTAssertEqual(h.at(129.3248e6, .am), Habit(hz: 129.325e6, mode: .am, filter: .off, volume: 0.3))
+        XCTAssertNil(h.at(129.325e6, .nfm)); XCTAssertNil(h.at(129.35e6, .am))
+        XCTAssertEqual(try JSONDecoder().decode(Habits.self, from: JSONEncoder().encode(h)), h)
+        h.forget(129.325e6, .am)
+        XCTAssertNil(h.at(129.325e6, .am)); XCTAssertNotNil(h.at(129.333e6, .am))
     }
 }
 
@@ -180,11 +225,15 @@ final class MessageTests: XCTestCase {
         store.add([message("two", noon)])
         XCTAssertEqual(store.newest(5).map(\.text), ["two", "one"])
     }
-    func testOnlyFT8AndFT4AreOnlyText() {
+    func testWhatIsReadAsTextKeepsNoSound() {
         func signal(_ hz: Double, _ mode: Mode) -> Signal { Signal(id: "t", hz: hz, mode: mode, name: "", band: "", category: .digital, snr: 0, firstSeen: noon, lastSeen: noon) }
         XCTAssertTrue(signal(7_074_000, .usb).isOnlyText)
         XCTAssertTrue(signal(14_080_000, .usb).isOnlyText)
-        XCTAssertFalse(signal(144_800_000, .nfm).isOnlyText)
+        XCTAssertTrue(signal(144_800_000, .nfm).isOnlyText)
+        XCTAssertTrue(signal(131_725_000, .am).isOnlyText)
+        // Pictures, voices and what is played in another mode.
+        XCTAssertFalse(signal(145_500_000, .nfm).isOnlyText)
+        XCTAssertFalse(signal(7_074_000, .lsb).isOnlyText)
         XCTAssertFalse(signal(14_230_000, .usb).isOnlyText)
     }
 }

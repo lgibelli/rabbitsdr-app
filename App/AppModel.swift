@@ -4,7 +4,6 @@ import SwiftUI
 final class AppModel {
     enum Playing: Hashable { case live, loop, recording(Recording.ID) }
     enum Page: Hashable { case signals(Category?), sensors, chatter, recordings, library, messages, famous }
-    enum Filtering: String, CaseIterable, Identifiable { case automatic = "Automatic", on = "Always", off = "Off"; var id: String { rawValue } }
     enum Sort: String, CaseIterable { case strength = "Strength", frequency = "Frequency", recent = "Last heard" }
 
     private(set) var signals: [Signal] = []
@@ -23,9 +22,12 @@ final class AppModel {
     var page: Page? = .signals(nil) {
         didSet {
             if oldValue == .sensors, page != .sensors { stopSensors() }
-            scanner?.prefer(digital: page == .messages || page == .signals(.digital))
+            scanner?.prefer(digital: showsDigital)
         }
     }
+    /// While one of these pages is open, the receiver looks only for messages.
+    var showsDigital: Bool { page == .messages || page == .signals(.digital) }
+    var missesConversations: Bool { showsDigital && running && plan.isOn && playing != .live }
     var category: Category? { if case .signals(let c) = page { c } else { nil } }
 
     // MARK: Decoded
@@ -47,7 +49,9 @@ final class AppModel {
     var watchesSatellites = UserDefaults.standard.object(forKey: "satellites") as? Bool ?? true { didSet { UserDefaults.standard.set(watchesSatellites, forKey: "satellites"); scanner?.watchSatellites(watchesSatellites) } }
     private(set) var satellite: (signal: String, state: WeatherSatellite.State, at: Date)?
     var keepDays = max(1, UserDefaults.standard.integer(forKey: "keepDays")) { didSet { UserDefaults.standard.set(keepDays, forKey: "keepDays"); store.days = keepDays; store.tidy(); mail.days = keepDays; mail.tidy() } }
-    var filtering = Filtering(rawValue: UserDefaults.standard.string(forKey: "filtering") ?? "") ?? .automatic { didSet { UserDefaults.standard.set(filtering.rawValue, forKey: "filtering"); applyFilter() } }
+    /// The general settings for the sound. A frequency can have its own, see `habits`.
+    var filtering = VoiceFilter.Use(rawValue: UserDefaults.standard.string(forKey: "filtering") ?? "") ?? .automatic { didSet { UserDefaults.standard.set(filtering.rawValue, forKey: "filtering"); applySound() } }
+    var filterStrength = VoiceFilter.Strength(rawValue: UserDefaults.standard.string(forKey: "filterStrength") ?? "") ?? .most { didSet { UserDefaults.standard.set(filterStrength.rawValue, forKey: "filterStrength"); applySound() } }
     /// Off means: go on with the next recording. Loops of the last minute start with it on.
     var repeats = true { didSet { speaker.repeats = repeats } }
 
@@ -58,7 +62,7 @@ final class AppModel {
     var query = ""
     var sort = Sort.strength
     var volume = UserDefaults.standard.object(forKey: "volume") == nil ? 0.8 : UserDefaults.standard.float(forKey: "volume") {
-        didSet { speaker.volume = volume; UserDefaults.standard.set(volume, forKey: "volume") }
+        didSet { UserDefaults.standard.set(volume, forKey: "volume"); applySound() }
     }
 
     private let speaker = Speaker()
@@ -78,6 +82,7 @@ final class AppModel {
         store = RecordingStore(folder: home)
         mail = MessageStore(folder: home)
         if let data = UserDefaults.standard.data(forKey: "plan"), let p = try? JSONDecoder().decode(ChatterPlan.self, from: data) { plan = p }
+        if let data = try? Data(contentsOf: savedHabits), let h = try? JSONDecoder().decode(Habits.self, from: data) { habits = h }
         speaker.volume = volume
         speaker.finished = { [unowned self] in MainActor.assumeIsolated { self.playNext() } }
         Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { _ in MainActor.assumeIsolated { self.store.tidy(); self.mail.tidy() } }
@@ -138,6 +143,7 @@ final class AppModel {
             channels: { c in main { self.channels = c } }))
         running = true
         scanner?.watchSatellites(watchesSatellites)
+        scanner?.prefer(digital: showsDigital)
         scanner?.start()
     }
 
@@ -194,7 +200,7 @@ final class AppModel {
         current = s
         playing = .live
         waterfall.clear()
-        applyFilter()
+        applySound()
         speaker.startLive()
         scanner?.listen(s.hz, s.mode)
     }
@@ -214,7 +220,7 @@ final class AppModel {
         scanner?.stopListening()     // the receiver goes on exploring while a recording plays
         current = s
         playing = .loop
-        applyFilter()
+        applySound()
     }
 
     // MARK: Recordings
@@ -230,7 +236,7 @@ final class AppModel {
         mark([r], heard: true)
         current = signals.first { $0.mode == r.mode && abs($0.hz - r.hz) < 50 }
             ?? Signal(id: "manual", hz: r.hz, mode: r.mode, name: r.name, band: r.band, category: r.category, snr: r.snr, firstSeen: r.start, lastSeen: r.start)
-        applyFilter()
+        applySound()
     }
     /// After one recording comes the one received next.
     func playNext(_ step: Int = 1) {
@@ -277,13 +283,35 @@ final class AppModel {
     /// Broadcasters send music, which the filter would take for noise. Digital modes and Morse aren't speech at all.
     var isFiltering: Bool {
         guard let s = current else { return false }
-        switch filtering {
+        switch filteringHere {
         case .off: return false
         case .on: return true
         case .automatic: return [.am, .nfm, .usb, .lsb].contains(s.mode) && ![.radio, .digital, .beacon].contains(s.category)
         }
     }
-    private func applyFilter() { speaker.filtersVoice = isFiltering }
+    private func applySound() { speaker.filtersVoice = isFiltering; speaker.strength = strengthHere; speaker.volume = volumeHere }
+
+    // MARK: What was set by hand for one frequency
+
+    private(set) var habits = Habits() { didSet { if habits != oldValue { applySound(); saveHabits() } } }
+    var habit: Habit? { current.flatMap { habits.at($0.hz, $0.mode) } }
+    private func change(_ how: (inout Habit) -> Void) { if let s = current { habits.change(s.hz, s.mode, how) } }
+    var filteringHere: VoiceFilter.Use { get { habit?.filter ?? filtering } set { change { $0.filter = newValue } } }
+    var strengthHere: VoiceFilter.Strength { get { habit?.strength ?? filterStrength } set { change { $0.strength = newValue } } }
+    var volumeHere: Float { get { habit?.volume ?? volume } set { change { $0.volume = newValue } } }
+    func forgetHabit() { if let s = current { habits.forget(s.hz, s.mode) } }
+    func forgetHabits() { habits = Habits() }
+    private var savedHabits: URL { home.appending(path: "habits.json") }
+    private var habitsAreDue = false
+    /// A moment later, because the volume changes many times while its slider moves.
+    private func saveHabits() {
+        guard !isDemo, !habitsAreDue else { return }
+        habitsAreDue = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [self] in
+            habitsAreDue = false
+            try? JSONEncoder().encode(habits).write(to: savedHabits, options: .atomic)
+        }
+    }
 
     // MARK: Decoded
 

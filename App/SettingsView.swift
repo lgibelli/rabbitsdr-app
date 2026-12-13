@@ -10,7 +10,7 @@ struct SettingsView: View {
             Section("Recordings") {
                 Stepper(value: $model.keepDays, in: 1...90) { Text("Delete after \(model.keepDays) \(model.keepDays == 1 ? "day" : "days")") }
                 Text("Recordings saved to the library are never deleted automatically. The library uses \(size(sizes.saved)), everything else \(size(sizes.other)).").font(.callout).foregroundStyle(.secondary)
-                Text("FT8 and FT4 are kept as text only. Text read from them and from other digital modes is deleted after the same time.").font(.callout).foregroundStyle(.secondary)
+                Text("FT8, FT4, packet radio and ACARS are kept as text only, and deleted after the same time.").font(.callout).foregroundStyle(.secondary)
                 Button("Show Library in Finder") { model.showLibrary() }
             }
             Section("Conversations") {
@@ -25,8 +25,16 @@ struct SettingsView: View {
                 Text("It looks for them every 40 seconds. During a pass, up to a quarter of an hour, nothing else is received, and one processor core is kept busy: an idle Mac can make noise on the satellites' frequency.").font(.callout).foregroundStyle(.secondary)
             }
             Section("Sound") {
-                Picker("Noise filter", selection: $model.filtering) { ForEach(AppModel.Filtering.allCases) { Text($0.rawValue).tag($0) } }
-                Text("Automatic cleans up voices and leaves music, Morse code and data alone. Recordings are stored unfiltered, so you can switch it at any time.").font(.callout).foregroundStyle(.secondary)
+                Picker("Noise filter", selection: $model.filtering) { ForEach(VoiceFilter.Use.allCases) { Text($0.rawValue).tag($0) } }
+                Picker("Noise to take away", selection: $model.filterStrength) { ForEach(VoiceFilter.Strength.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).disabled(model.filtering == .off)
+                Text("Automatic cleans up voices and leaves music, Morse code and data alone. Recordings are stored unfiltered, so you can change this at any time. With some noise left, voices sound more natural.").font(.callout).foregroundStyle(.secondary)
+                LabeledContent("Volume") { Slider(value: $model.volume, in: 0...1).frame(width: 200) }
+                let n = model.habits.all.count
+                HStack {
+                    Text(n == 0 ? "What you change in the player is remembered for that frequency." : "\(n) \(n == 1 ? "frequency has" : "frequencies have") settings of \(n == 1 ? "its" : "their") own, made in the player.").font(.callout).foregroundStyle(.secondary)
+                    Spacer()
+                    if n > 0 { Button("Forget Them") { model.forgetHabits() } }
+                }
             }
             Section("Skipped frequencies") { SkippedList() }
         }

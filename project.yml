@@ -7,8 +7,9 @@ settings:
     SWIFT_VERSION: "5.0"
     SWIFT_OPTIMIZATION_LEVEL: "-O"          # signal processing is unusably slow unoptimised
     GCC_OPTIMIZATION_LEVEL: "2"
+    OTHER_SWIFT_FLAGS: [$(inherited), -Xcc, -DACCELERATE_NEW_LAPACK]   # the current interface of Apple's matrix library
     SWIFT_OBJC_BRIDGING_HEADER: USB/Bridging.h
-    HEADER_SEARCH_PATHS: [$(SRCROOT)/Vendor/airspyhf/include, $(SRCROOT)/Vendor/ft8_lib, $(SRCROOT)/Vendor/rnnoise/include]
+    HEADER_SEARCH_PATHS: [$(SRCROOT)/Vendor/airspyhf/include, $(SRCROOT)/Vendor/ft8_lib]
     LIBRARY_SEARCH_PATHS: $(SRCROOT)/Vendor/airspyhf
     OTHER_LDFLAGS: [-lairspyhf, -framework, IOKit]
     ARCHS: arm64
@@ -19,8 +20,7 @@ targetTemplates:
   Libraries:                                  # other people's code, compiled as it is
     sources:
       - { path: Vendor/ft8_lib/ft8, compilerFlags: [-w] }
-      - { path: Vendor/rnnoise/src, compilerFlags: [-w, -DUSE_WEIGHTS_FILE] }
-      - { path: Vendor/rnnoise/weights.bin, buildPhase: resources }
+      - { path: Vendor/dpdfnet/dpdfnet8_8khz.onnx, buildPhase: resources }
 targets:
   SDRSpy:
     type: application

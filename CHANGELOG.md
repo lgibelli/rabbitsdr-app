@@ -7,7 +7,7 @@
 The first version to download.
 
 - Sweeps everything an Airspy HF+ hears, 9 kHz to 31 MHz and 60 to 260 MHz, in about two minutes, and shows what it finds on a map.
-- Plays FM, narrow FM, AM, sideband and Morse code live, and cleans up voices with a noise filter.
+- Plays FM, narrow FM, AM, sideband and Morse code live, and cleans up voices with a noise filter. How much noise it takes away is up to you. The filter and the volume are remembered for each frequency.
 - Records conversations whenever nobody listens live. Recordings are deleted after some days unless saved to the library.
 - Reads RDS, Morse code, FT8, FT4, APRS, ACARS, SSTV, VOR, ILS and DCF77, and recognises navy transmitters on very long waves. The README says which of these were checked on the air.
 - Receives pictures from the Meteor-M weather satellites. So far only checked with generated signals.
@@ -15,7 +15,8 @@ The first version to download.
 - Shows when the last minute of each signal was recorded.
 - Shows the stations heard in FT8 and packet radio on a map, and who talks to whom, where their places are known. The map comes from OpenStreetMap, so the app now uses the internet, for this only.
 - Records strong new signals first. Before, every second strong broadcast station was gone before its turn to be recorded.
-- Keeps the messages it reads, such as FT8, after it quits, for as many days as recordings. The sound of FT8 and FT4 isn't kept, only the text.
+- Looks only for messages while their page is open, and then stays long enough to hear both sides of an FT8 contact.
+- Keeps the messages it reads, such as FT8, after it quits, for as many days as recordings. Their sound isn't kept, only the text.
 - Forgets signals that don't come back, with their replay loops, so the disk doesn't fill up.
 - No longer lists a false second signal beside a transmission that just started or ended.
 - Reconnects by itself when the receiver drops off USB for a moment.

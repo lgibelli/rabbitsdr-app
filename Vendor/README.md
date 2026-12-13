@@ -4,6 +4,6 @@
 | --- | --- | --- |
 | `airspyhf` | https://github.com/airspy/airspyhf, version 1.6.8 | Nothing. Built for Apple silicon as a static library. |
 | `ft8_lib` | https://github.com/kgoba/ft8_lib, commit 9fec6ca39886edbf96f4f5e71edc76da5074e871 | Only the `ft8` folder is included. The app computes the spectrum itself. |
-| `rnnoise` | https://github.com/xiph/rnnoise, commit 70f1d256acd4b34a572f999a05c87bf00b67730d | Only what is needed to run the small model. `rnnoise_data.c` was cut down to the function that reads the weights; they are in `weights.bin`, without the duplicates in floating point. |
+| `dpdfnet` | https://huggingface.co/Ceva-IP/DPDFNet, revision dd6818d00f50c836fed43a6243ebe49116de5964, `onnx/dpdfnet8_8khz.onnx` | Nothing. It is only the trained network; `Core/Network.swift` runs it. SHA-256 c061bcc56b803fa2fa97d448a45db6d966f7d17aff1304e464455d748745ea62 |
 
 The licences are in each folder and, all together, in `THIRD-PARTY.txt`.

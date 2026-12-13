@@ -21,6 +21,7 @@ final class Speaker {
 
     var volume: Float = 0.8 { didSet { engine.mainMixerNode.outputVolume = volume } }
     var filtersVoice = false
+    var strength = VoiceFilter.Strength.most { didSet { queue.async { [self] in filter.strength = strength } } }
     /// Called on the main thread when a recording that doesn't repeat has ended.
     var finished: () -> Void = {}
 
@@ -116,6 +117,6 @@ final class Speaker {
         feeder?.cancel()
         feeder = nil
         lock.withLock { track = nil; ring = []; filling = true }
-        queue.sync { filter = VoiceFilter(); doubler = Self.newDoubler() }
+        queue.sync { filter = VoiceFilter(); filter.strength = strength; doubler = Self.newDoubler() }
     }
 }

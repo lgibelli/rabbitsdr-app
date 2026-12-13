@@ -118,6 +118,8 @@ enum BandPlan {
         /// Down here power supplies make noise everywhere, so a name counts only after the signal has proved it.
         var needsProof: Bool { hz < 100_000 }
         var isNavy: Bool { name.hasPrefix("Submarine") }
+        /// Texts that the app can read, so it needs to keep no sound.
+        var isText: Bool { ["FT8", "FT4", "APRS", "ACARS", "packet"].contains { name.contains($0) } }
         /// Machines talking to machines.
         var isData: Bool { category == .digital || ["ACARS", "AIS", "VDL2"].contains { name.contains($0) } }
     }

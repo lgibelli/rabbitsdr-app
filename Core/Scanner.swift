@@ -106,20 +106,26 @@ final class Scanner {
         }
     }
 
-    /// About two minutes, most of them spent where people talk.
+    private var digitalOnly: Bool { lock.withLock { prefersDigital } }
+    private var namesNext = false
+    /// A few minutes, most of them spent where people talk, with the digital frequencies in between.
     private func oneRound() -> Bool {
         tidy()
         guard satelliteLook() else { return false }
+        // Somebody is looking at the messages. Waiting for the next slot leaves a few seconds each time to sweep.
+        if digitalOnly { return digitalVisit() }
         if Date() > longWaveDue { longWaveDue = Date().addingTimeInterval(3_600); guard longWaveVisit() else { return false } }
         let chatter = currentPlan.isOn
-        if lock.withLock({ prefersDigital }) {
-            // Somebody is looking at the messages, so they come first for now.
-            for _ in 0..<2 { guard digitalVisit() else { return false } }
-        } else if chatter, !patrol(seconds: 45) { return false }
+        if chatter, !patrol(seconds: 45) { return false }
+        guard satelliteLook(), digitalVisit() else { return false }
         for _ in 0..<24 where !interrupted { guard sweepNext() else { return false } }
         guard satelliteLook(), digitalVisit() else { return false }
         if chatter, !patrol(seconds: 45) { return false }
-        guard satelliteLook(), beaconVisit(), satelliteLook() else { return false }
+        guard satelliteLook(), digitalVisit(), satelliteLook() else { return false }
+        if digitalOnly { return true }
+        // Names of beacons take a minute each time, so they don't delay every round.
+        namesNext.toggle()
+        if namesNext, !beaconVisit() { return false }
         return recordNext()
     }
 
@@ -283,14 +289,14 @@ final class Scanner {
     }
 
     private func recordNext() -> Bool {
-        for _ in 0..<4 where !interrupted {
+        for _ in 0..<3 where !interrupted && !digitalOnly {
             let busy = audible()
             guard let centre = visits.urgent(busy) else { break }
             guard record(centre, busy[centre]!) else { return false }
             mergeFinishedLoops()
         }
         let busy = audible()
-        guard !interrupted, let centre = visits.patient(busy) else { return true }
+        guard !interrupted, !digitalOnly, let centre = visits.patient(busy) else { return true }
         return record(centre, busy[centre]!)
     }
 
@@ -452,7 +458,9 @@ final class Scanner {
             // Messages start every 15 seconds. Use the wait to sweep a little more.
             let begin = (now.timeIntervalSince1970 / 15).rounded(.up) * 15
             while begin - Date().timeIntervalSince1970 > 0.45, !interrupted { guard sweepNext() else { return false } }
-            end = Date(timeIntervalSince1970: begin + 15.15)
+            // The two sides of a contact take turns, so where something was read lately it takes two slots to hear both.
+            let both = digitalLuck[place.centre, default: 0] > 0 || heard(place.centre)
+            end = Date(timeIntervalSince1970: begin + (both ? 30.15 : 15.15))
         }
         guard !interrupted else { return true }
         let marks = BandPlan.landmarks.filter { $0.isData && !$0.name.contains("AIS") && !$0.name.contains("VDL2") && !$0.name.contains("SSTV") && abs($0.hz - place.centre) < Detector.usable }
@@ -486,7 +494,7 @@ final class Scanner {
     private func patrol(seconds: Double) -> Bool {
         let end = Date().addingTimeInterval(seconds)
         var turn = 0
-        while Date() < end, !interrupted {
+        while Date() < end, !interrupted, !digitalOnly {
             guard satelliteLook() else { return false }
             let plan = currentPlan, windows = plan.windows
             guard plan.isOn, !windows.isEmpty else { return true }

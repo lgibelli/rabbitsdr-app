@@ -61,6 +61,7 @@ struct ContentView: View {
         case .sensors: SensorsView()
         case .signals(.digital):
             MapView().frame(height: 210).padding([.horizontal, .top], 16)
+            DigitalOnly().padding(.horizontal, 16)
             // Here the content matters more than the signals that carry it. While one of them plays, its own display says the same.
             if model.playing == .live, let s = model.current, DecodedPanel.suits(s, model) { SignalList() } else {
                 SignalList().frame(height: 200)
@@ -115,6 +116,16 @@ struct ContentView: View {
             if case .stopped(let why) = model.activity, !why.isEmpty { Text(why) }
             Text("It starts by itself and needs about two minutes to look at everything it can receive.")
         } actions: { Button("Try the demo") { model.start(demo: true) } }
+    }
+}
+
+/// Says what the receiver leaves out while messages are on show.
+struct DigitalOnly: View {
+    @Environment(AppModel.self) private var model
+    var body: some View {
+        if model.missesConversations {
+            Text("While this page is open, the receiver visits only digital frequencies, apart from passing weather satellites, and records no conversations.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 
@@ -372,10 +383,12 @@ struct PlayerView: View {
                         let saved = model.savedLoop(s)
                         Button(saved == nil ? "Save to Library" : "Saved", systemImage: saved == nil ? "bookmark" : "bookmark.fill") { model.saveLoop(s) }.disabled(saved != nil)
                     }
-                    HStack { Image(systemName: "speaker.wave.2"); Slider(value: $model.volume, in: 0...1).frame(width: 120) }.accessibilityLabel("Volume")
+                    HStack { Image(systemName: "speaker.wave.2"); Slider(value: $model.volumeHere, in: 0...1).frame(width: 120) }.accessibilityLabel("Volume").help("The volume on this frequency. It is remembered.")
                     HStack {
                         Menu {
-                            Picker("Noise filter", selection: $model.filtering) { ForEach(AppModel.Filtering.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.inline)
+                            Picker("Noise filter on this frequency", selection: $model.filteringHere) { ForEach(VoiceFilter.Use.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.inline)
+                            Picker("Noise to take away", selection: $model.strengthHere) { ForEach(VoiceFilter.Strength.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.inline).disabled(model.filteringHere == .off)
+                            if model.habit != nil { Divider(); Button("Use the General Settings Here") { model.forgetHabit() } }
                         } label: { Label("Noise filter", systemImage: model.isFiltering ? "person.wave.2.fill" : "person.wave.2") }
                         .labelStyle(.iconOnly).fixedSize().help(model.isFiltering ? "The noise filter is on" : "The noise filter is off for this signal")
                         if let r = model.playingRecording { ShareLink(item: model.file(r)) { Label("Share", systemImage: "square.and.arrow.up") }.labelStyle(.iconOnly) }
