@@ -21,6 +21,7 @@ targetTemplates:
     sources:
       - { path: Vendor/ft8_lib/ft8, compilerFlags: [-w] }
       - { path: Vendor/dpdfnet/dpdfnet8_8khz.onnx, buildPhase: resources }
+      - { path: Vendor/ourairports/navaids.tsv, buildPhase: resources }
 targets:
   SDRSpy:
     type: application

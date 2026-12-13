@@ -68,6 +68,7 @@ struct ContentView: View {
                 Divider()
                 MessagesView(messages: model.messages).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+        case .signals(.beacon): BeaconPage()
         case .signals(.satellite):
             MapView().frame(height: 210).padding([.horizontal, .top], 16)
             SatellitePictures()

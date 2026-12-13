@@ -21,6 +21,7 @@ More at [sdrspy.com](https://sdrspy.com). SDRSpy is an independent project, not 
 - **Cleans up voices** with a neural network made for speech, [DPDFNet](https://github.com/ceva-ip/DPDFNet), live and in recordings. You choose how much noise goes, and the app remembers it, and the volume, for each frequency. Recordings are stored unfiltered.
 - **Knows famous signals**, from the DCF77 clock near Frankfurt to the transmitters that reach submarines, with the times when they are on the air.
 - **Shows who talks to whom.** A map of the stations heard in FT8 and packet radio, with a line for each exchange, wherever the stations said where they are. Messages fly across it as they arrive, and a click on a station shows only those it talked to.
+- **Shows where beacons are.** Aircraft beacons, time signals, ham radio beacons and the 18 beacons of the International Beacon Project on a map, with those you receive filled in. It shows at a glance how far short waves reach right now.
 - **Keeps what it hears on your Mac.** It goes online for one thing only: while the map is open, it loads map tiles from OpenStreetMap, whose servers then see your internet address and which part of the map you look at. If you press Download for a speech model, macOS gets it from Apple. The sandbox lets it use USB and open connections, nothing else.
 
 Names come from the band plan for Europe (ITU Region 1), so they say what a frequency is normally used for. They don't prove who is transmitting.
@@ -38,6 +39,7 @@ Names come from the band plan for Europe (ITU Region 1), so they say what a freq
 | Pictures (SSTV) | The picture, line by line: Martin, Scottie, Robot and PD formats | Generated signals and files made by [PySSTV](https://github.com/dnet/pySSTV) |
 | Weather satellites (Meteor-M, LRPT) | Pictures of the Earth, daylight and infrared, as the satellite passes | Generated signals |
 | VOR navigation beacons | Your direction from the beacon | On the air. Whether the direction is right was checked with generated signals. |
+| International Beacon Project | Which of the 18 beacons around the world get through | Generated signals |
 | Landing beams (ILS) | Which side of the runway line you are on | Generated signals |
 | DCF77 clock | Time and date, added up over several minutes when it is weak | Generated signals |
 | Navy transmitters on very long waves | Whether it really is one. The messages are encrypted. | On the air |

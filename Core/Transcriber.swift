@@ -55,11 +55,18 @@ enum Transcriber {
         return judge.languageHypotheses(withMaximum: 5).contains { $0.key.rawValue.hasPrefix(code) && $0.value > 0.3 }
     }
 
+    /// "All ships, all ships" opens every safety call at sea. The recogniser, very sure of itself, writes something else,
+    /// and neither a list of expected words nor its second guesses help.
+    static func mend(_ text: String, band: String) -> String {
+        guard band.localizedCaseInsensitiveContains("marine") else { return text }
+        return text.replacing(/(?i)bullshits?/) { $0.output.first == "B" ? "All ships" : "all ships" }
+    }
+
     /// Tries the languages not tried yet and keeps the best answer.
     static func transcribe(_ file: URL, _ r: Recording, in languages: [String]) async throws -> Transcript {
         var best = r.words ?? Transcript()
         for l in languages where !best.tried.contains(l) {
-            let (text, confidence) = try await read(file, in: l)
+            let (heard, confidence) = try await read(file, in: l), text = mend(heard, band: r.band)
             if confidence > best.confidence, accepts(text, confidence: confidence, in: l, jargon: r.category == .aircraft) { best.text = text; best.confidence = confidence; best.language = l }
             best.tried.append(l)
         }

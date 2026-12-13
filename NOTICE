@@ -1,4 +1,4 @@
 SDRSpy
 Copyright 2026 The SDRSpy authors
 
-This product includes libairspyhf, under the BSD 3-Clause License, ft8_lib, under the MIT License, and the neural network DPDFNet by Ceva, under the Apache License 2.0. See THIRD-PARTY.txt.
+This product includes libairspyhf, under the BSD 3-Clause License, ft8_lib, under the MIT License, and the neural network DPDFNet by Ceva, under the Apache License 2.0. See THIRD-PARTY.txt. The places of aircraft beacons come from OurAirports (ourairports.com), in the public domain.

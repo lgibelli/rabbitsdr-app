@@ -58,6 +58,8 @@ enum Decoded {
     case navy
     /// The time sent, at the moment it became valid.
     case clock(Date)
+    /// One of the international beacons, recognised in its turn.
+    case beacon(String, BeaconProject.Heard)
     /// What a time signal looks like, whether or not it can be read.
     case ticking(TimeSignal.State)
 }
@@ -93,6 +95,7 @@ enum Decoders {
             return []
         case .cw:
             if mark?.isNavy == true { return [NavyRhythm(emit: emit)] }
+            if mark?.isProject == true { return [BeaconTurns(hz: s.hz, emit: emit)] }
             if abs(s.hz - 77_500) < 200 { return [TimeSignal(emit: emit)] }
             return mark?.isClock == true ? [TimeSignal(coded: false, emit: emit)] : []
         case .lrpt: return [WeatherSatellite(emit: emit)]

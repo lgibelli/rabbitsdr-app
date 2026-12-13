@@ -167,6 +167,10 @@ final class TranscriptTests: XCTestCase {
         XCTAssertFalse(Transcriber.accepts("okay", confidence: 0.9, in: "en_US", jargon: true))
         XCTAssertTrue(Transcriber.accepts("Speedbird 62 alpha flight level 100", confidence: 0.5, in: "en_US", jargon: true))
     }
+    func testShipsAreShips() {
+        XCTAssertEqual(Transcriber.mend("Bullshit, bullshit. This is a test.", band: "Marine VHF"), "All ships, all ships. This is a test.")
+        XCTAssertEqual(Transcriber.mend("Bullshit.", band: "2 m ham band"), "Bullshit.")
+    }
     func testWordsStayWithTheRecording() throws {
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

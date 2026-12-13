@@ -81,23 +81,7 @@ struct MessagesPage: View {
         }
         return WorldMap(places: places, lines: lines, chosen: $chosen, remote: remote)
             .overlay(alignment: .topLeading) { if let c = chosen, let s = t.stations[c] { card(s, t).padding(12) } else if !t.stations.isEmpty { legend.padding(12) } }
-            .overlay(alignment: .topTrailing) {
-                VStack(spacing: 6) {
-                    Button("Zoom In", systemImage: "plus") { remote.zoom(2) }.help("Zoom in")
-                    Button("Zoom Out", systemImage: "minus") { remote.zoom(0.5) }.help("Zoom out")
-                    Button("Show All Stations", systemImage: "arrow.up.left.and.arrow.down.right") { remote.fit() }.help("Show all stations").disabled(t.stations.isEmpty)
-                }
-                .labelStyle(FixedIcon()).background(.background.opacity(0.85), in: .rect(cornerRadius: 6)).padding(12)
-            }
-            // OpenStreetMap asks for this credit, always visible, with a link to its licence.
-            .overlay(alignment: .bottomTrailing) {
-                HStack(spacing: 8) {
-                    Link("© OpenStreetMap contributors", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
-                    Link("Report a map issue", destination: URL(string: "https://www.openstreetmap.org/fixthemap")!)
-                }
-                .font(.caption).padding(.horizontal, 6).padding(.vertical, 3).background(.background.opacity(0.85), in: .rect(cornerRadius: 4))
-                .padding(6)
-            }
+            .modifier(MapFurniture(remote: remote, all: "Show All Stations", isEmpty: t.stations.isEmpty))
     }
 
     private var legend: some View {
@@ -118,6 +102,31 @@ struct MessagesPage: View {
             if !partners.isEmpty { Text("In contact with \(partners.prefix(6).joined(separator: ", "))" + (partners.count > 6 ? " and \(partners.count - 6) more" : "") + (unknown > 0 ? ". \(unknown) of them didn’t say where they are." : "")) }
         }
         .font(.callout).padding(12).frame(maxWidth: 280, alignment: .leading).background(.regularMaterial, in: .rect(cornerRadius: 8))
+    }
+}
+
+/// Zoom buttons and the credit, the same on every map.
+struct MapFurniture: ViewModifier {
+    let remote: WorldMap.Remote, all: String, isEmpty: Bool
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .topTrailing) {
+                VStack(spacing: 6) {
+                    Button("Zoom In", systemImage: "plus") { remote.zoom(2) }.help("Zoom in")
+                    Button("Zoom Out", systemImage: "minus") { remote.zoom(0.5) }.help("Zoom out")
+                    Button(all, systemImage: "arrow.up.left.and.arrow.down.right") { remote.fit() }.help(all).disabled(isEmpty)
+                }
+                .labelStyle(FixedIcon()).background(.background.opacity(0.85), in: .rect(cornerRadius: 6)).padding(12)
+            }
+            // OpenStreetMap asks for this credit, always visible, with a link to its licence.
+            .overlay(alignment: .bottomTrailing) {
+                HStack(spacing: 8) {
+                    Link("© OpenStreetMap contributors", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
+                    Link("Report a map issue", destination: URL(string: "https://www.openstreetmap.org/fixthemap")!)
+                }
+                .font(.caption).padding(.horizontal, 6).padding(.vertical, 3).background(.background.opacity(0.85), in: .rect(cornerRadius: 4))
+                .padding(6)
+            }
     }
 }
 

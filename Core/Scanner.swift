@@ -114,6 +114,7 @@ final class Scanner {
         guard satelliteLook() else { return false }
         // Somebody is looking at the messages. Waiting for the next slot leaves a few seconds each time to sweep.
         if digitalOnly { return digitalVisit() }
+        if Date() > projectDue { projectDue = Date().addingTimeInterval(2_400); guard projectVisit() else { return false } }
         if Date() > longWaveDue { longWaveDue = Date().addingTimeInterval(3_600); guard longWaveVisit() else { return false } }
         let chatter = currentPlan.isOn
         if chatter, !patrol(seconds: 45) { return false }
@@ -237,6 +238,9 @@ final class Scanner {
         case .clock(let t): s.text = "Sent the time: " + t.formatted(date: .abbreviated, time: .shortened); prove()
         case .navy: s.text = "Recognised by its rhythm, 200 bits a second. The content is encrypted."; prove()
         case .ticking: return
+        case .beacon(let call, let h):
+            s.text = "\(call), \(BeaconProject.stations.first { $0.call == call }?.country ?? "")"
+            s.snr = h.snr
         }
         func prove() {
             guard let mark = BandPlan.landmark(near: s.hz) else { return }
@@ -403,6 +407,29 @@ final class Scanner {
             guard let x = source.read() else { return false }
             let time = Date()
             DispatchQueue.concurrentPerform(iterations: taps.count) { _ = taps[$0].process(x, noise: noise, at: time) }
+        }
+        mergeFinishedLoops()
+        return true
+    }
+
+    // MARK: International beacons
+
+    private var projectDue = Date().addingTimeInterval(600), projectNext = 0
+
+    /// Three minutes on one of the five frequencies, so that each of the eighteen beacons has its turn once.
+    private func projectVisit() -> Bool {
+        let order = [0, 2, 1, 0, 4, 3], hz = BeaconProject.bands[order[projectNext % order.count]], centre = hz + 100_000, now = Date()
+        projectNext += 1
+        callbacks.activity(.decoding(hz, "international beacons"), nil)
+        source.tune(centre)
+        guard let x = collect(blocks: 20) else { return false }
+        let noise = noisePerHertz(Detector.quietLevel(fft.power(x)), centre), id = "\(Int((hz / 100).rounded()))-\(Mode.cw.rawValue)"
+        let t = tap(signals[id] ?? Signal(id: id, hz: hz, mode: .cw, name: BandPlan.landmark(near: hz)?.name ?? "", band: BandPlan.band(at: hz)?.name ?? "", category: .beacon, snr: 0, firstSeen: now, lastSeen: now), centre)
+        var told = now
+        while Date().timeIntervalSince(now) < 191, !interrupted, !digitalOnly {
+            guard let x = source.read() else { return false }
+            _ = t.process(x, noise: noise, at: Date())
+            if Date().timeIntervalSince(told) > 5 { told = Date(); mergeFinishedLoops(); publish() }
         }
         mergeFinishedLoops()
         return true
