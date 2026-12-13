@@ -51,4 +51,4 @@ The certificates for the store and the profile expire after a year. Renew them, 
 
 ## For App Review
 
-The reviewers have no Airspy. Say in the notes: "The app needs an Airspy HF+ radio receiver. Without one, choose Receiver, Open Demo, to see every function with made-up stations."
+The reviewers have no receiver. Say in the notes: "The app needs an Airspy HF+ or RTL-SDR radio receiver. Without one, choose Receiver, Open Demo, to see every function with made-up stations."
