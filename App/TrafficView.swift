@@ -40,8 +40,8 @@ struct MessagesPage: View {
             Divider()
             if showsMap {
                 VSplitView {
-                    map(traffic).frame(maxWidth: .infinity, minHeight: 220, idealHeight: 420, maxHeight: .infinity)
-                    MessagesView(messages: list, pick: pick).frame(maxWidth: .infinity, minHeight: 120, idealHeight: 240, maxHeight: .infinity)
+                    map(traffic).frame(maxWidth: .infinity, minHeight: 110, idealHeight: 420, maxHeight: .infinity)
+                    MessagesView(messages: list, pick: pick).frame(maxWidth: .infinity, minHeight: 90, idealHeight: 240, maxHeight: .infinity)
                 }
             } else { MessagesView(messages: list, pick: pick).frame(maxWidth: .infinity, maxHeight: .infinity) }
         }

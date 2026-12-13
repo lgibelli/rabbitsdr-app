@@ -19,9 +19,9 @@ struct rtl_usb {
     IOUSBInterfaceInterface500 **interface;
     UInt8 pipe;
     pthread_t thread;
-    bool running;
+    bool running, lost;           // lost: a block never reported back
     atomic_bool stopping;
-    int length, waiting;          // only the reader's thread uses `waiting`
+    int length, waiting;          // only the reader's thread uses `waiting` while it runs
     rtl_block blocks[BLOCKS];
     rtl_usb_block deliver;
     void *context;
@@ -113,7 +113,7 @@ void rtl_usb_close(rtl_usb *u) {
     if (u->interface) { (*u->interface)->USBInterfaceClose(u->interface); (*u->interface)->Release(u->interface); }
     (*u->device)->USBDeviceClose(u->device);
     (*u->device)->Release(u->device);
-    free(u);
+    if (!u->lost) free(u);                  // the blocks are part of it
 }
 
 static int control(rtl_usb *u, uint8_t type, uint16_t value, uint16_t index, void *data, uint16_t length) {
@@ -161,7 +161,7 @@ static void *run(void *context) {
 }
 
 int rtl_usb_start(rtl_usb *u, int length, rtl_usb_block block, void *context) {
-    if (u->running) return -1;
+    if (u->running || u->lost) return -1;
     u->length = length; u->deliver = block; u->context = context; u->waiting = 0;
     atomic_store(&u->stopping, false);
     (*u->interface)->ClearPipeStallBothEnds(u->interface, u->pipe);
@@ -175,5 +175,7 @@ void rtl_usb_stop(rtl_usb *u) {
     atomic_store(&u->stopping, true);
     pthread_join(u->thread, NULL);
     u->running = false;
-    for (int k = 0; k < BLOCKS; k++) { free(u->blocks[k].bytes); u->blocks[k].bytes = NULL; }
+    // A block that never reported back may still be written to, so its memory is given up rather than used again.
+    if (u->waiting > 0) u->lost = true;
+    for (int k = 0; k < BLOCKS; k++) { if (!u->lost) free(u->blocks[k].bytes); u->blocks[k].bytes = NULL; }
 }

@@ -33,6 +33,8 @@ struct ContentView: View {
                     PlayerView()
                 }
             }
+            // Should a page ever need more than there is, the rest of the window stays where it is.
+            .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
             .navigationTitle(model.isDemo ? "SDRSpy Demo" : "SDRSpy")
             .navigationSubtitle(status)
             .toolbar {
@@ -64,7 +66,7 @@ struct ContentView: View {
             DigitalOnly().padding(.horizontal, 16)
             // Here the content matters more than the signals that carry it. While one of them plays, its own display says the same.
             if model.playing == .live, let s = model.current, DecodedPanel.suits(s, model) { SignalList() } else {
-                SignalList().frame(height: 200)
+                SignalList().frame(minHeight: 90, maxHeight: 200)
                 Divider()
                 MessagesView(messages: model.messages).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -154,7 +156,7 @@ struct MapView: View {
             StripView(strip: model.vhf, marks: (model.uhf == nil ? [] : [60]) + [80, 100, 120, 140, 160, 180, 200, 220, 240, 260])
             if let uhf = model.uhf { StripView(strip: uhf, marks: [432, 434, 436, 438, 440, 442, 444, 446, 448, 450]) }
         }
-        .frame(height: model.uhf == nil ? 210 : 300)
+        .frame(minHeight: 110, maxHeight: model.uhf == nil ? 210 : 300)
     }
 }
 

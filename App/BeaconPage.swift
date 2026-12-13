@@ -18,11 +18,11 @@ struct BeaconPage: View {
             .padding(.horizontal, 16).padding(.vertical, 8)
             Divider()
             if showsMap {
-                map(all).frame(maxWidth: .infinity, minHeight: 200, maxHeight: .infinity)
+                map(all).frame(maxWidth: .infinity, minHeight: 90, maxHeight: .infinity)
                 Divider()
-                SignalList().frame(height: 250)
+                SignalList().frame(minHeight: 90, maxHeight: 250)
             } else {
-                MapView().frame(height: 210).padding([.horizontal, .top], 16)
+                MapView().padding([.horizontal, .top], 16)
                 SignalList()
             }
         }

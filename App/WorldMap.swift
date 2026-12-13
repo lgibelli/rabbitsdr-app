@@ -31,6 +31,8 @@ struct WorldMap: NSViewRepresentable {
     let remote: Remote
 
     func makeNSView(context: Context) -> Canvas { let v = Canvas(); remote.view = v; return v }
+    /// As large as there is room for, never more.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: Canvas, context: Context) -> CGSize? { proposal.replacingUnspecifiedDimensions(by: CGSize(width: 400, height: 200)) }
     func updateNSView(_ v: Canvas, context: Context) {
         remote.view = v
         v.choose = { chosen = $0 }
