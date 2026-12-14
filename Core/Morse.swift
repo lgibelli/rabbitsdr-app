@@ -42,11 +42,15 @@ enum Morse {
     /// Laying the repetitions on top of each other removes whatever disturbs them one at a time.
     static func name(_ audio: [Float], tones: ClosedRange<Double>) -> String? { often(audio, tones) ?? twice(audio, tones) }
 
+    /// How many dots and dashes a name has.
+    private static func marks(_ name: String) -> Int { name.reduce(0) { n, c in n + (alphabet.first { $0.value == c }?.key.count ?? 0) } }
+
     private static func often(_ audio: [Float], _ tones: ClosedRange<Double>) -> String? {
         guard var level = level(audio, tones) else { return nil }
         func names(_ l: [Float]) -> [String] { whole(l).filter { (2...4).contains($0.count) } }
-        let plain = Dictionary(grouping: names(level), by: { $0 }).max { $0.value.count < $1.value.count }
-        if let plain, plain.value.count > 1 { return plain.key }
+        let heard = names(level), plain = Dictionary(grouping: heard, by: { $0 }).max { $0.value.count < $1.value.count }
+        // A few clicks make an EE or IE, sometimes even twice. So a name of only a few marks has to come more often than anything else.
+        if let plain, plain.value.count > 1, marks(plain.key) > 4 || plain.value.count > 2 && plain.value.count * 2 > heard.count { return plain.key }
 
         let top = level.sorted()[level.count * 98 / 100]
         level = level.map { min($0, top) }
