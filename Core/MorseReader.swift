@@ -115,12 +115,15 @@ struct MorseReader {
         guard let best = results.max(by: { $0.0 < $1.0 }) else { return nil }
         // In much noise a wrong speed can fit nearly as well at first. Then both are looked at closely.
         let other = results.filter { $0.0 > best.0 * 0.8 && abs(log($0.1 / best.1)) > 0.3 }.max { $0.0 < $1.0 }
-        var found: (path: Path, unit: Double)?
+        var found: [(path: Path, unit: Double, rank: Double)] = []
         for r in [best, other].compactMap({ $0 }) {
             guard let p = r.2, p.score > 1.2 * Float(p.marks.count), let closer = refined(z, p, r.1) else { continue }
-            if closer.path.score > found?.path.score ?? 0 { found = closer }
+            // In a clear signal a speed that is too high finds more to count, but the lengths don't suit it.
+            let uneven = unevenness(closer.path)
+            found.append((closer.path, closer.unit, Double(closer.path.score) * max(0.1, 1 - uneven.mark - uneven.pause)))
         }
-        return found.flatMap { words($0.path, $0.unit, least: least) }
+        for f in found.sorted(by: { $0.rank > $1.rank }) { if let w = words(f.path, f.unit, least: least) { return w } }
+        return nil
     }
     /// Now with the filter that suits this speed, the speed measured from what was found, and the phase of the tone.
     private static func refined(_ z: IQ, _ first: Path, _ speed: Double) -> (path: Path, unit: Double)? {

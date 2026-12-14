@@ -120,6 +120,11 @@ final class CoreTests: XCTestCase {
     func testMorseSentByHandIsRead() {
         for wpm in [12.0, 20, 32] { XCTAssertLessThan(errors(Morse.read(sending(contact, wpm: wpm, snr: 5, uneven: 0.3), tones: 450...950)?.text, contact), 0.08, "\(wpm)") }
     }
+    /// Uneven sending can look like a much higher speed at first. With this seed that one used to win, and was then rejected.
+    func testAnotherSpeedIsTriedWhenTheFirstIsRejected() {
+        seed = 22
+        XCTAssertLessThan(errors(Morse.read(sending(contact, wpm: 12, snr: 25, uneven: 0.4), tones: 450...950)?.text, contact), 0.08)
+    }
     func testFadingMorseIsRead() {
         let x = sending(contact, wpm: 20, snr: 8) { 0.6 + 0.45 * sin(2 * .pi * 0.15 * $0) }
         XCTAssertLessThan(errors(Morse.read(x, tones: 450...950)?.text, contact), 0.12)
