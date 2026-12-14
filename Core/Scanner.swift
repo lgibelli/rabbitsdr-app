@@ -5,7 +5,7 @@ import Foundation
 /// to record the rest, and drops all that the moment the user wants to listen to something.
 final class Scanner {
     enum Activity: Equatable {
-        case sweeping(Double), recording(Double, Int), listening(Double), sensors, crafts(Craft.Traffic), paused, stopped(String)
+        case sweeping(Double), recording(Double, Int), listening(Double), sensors, crafts(Craft.Traffic), paused, idle, stopped(String)
         case patrolling(Double), following(Double, Int), decoding(Double, String)
         /// A short turn for sensors, planes or ships, before it goes on to something else.
         case turn(Job)
@@ -40,9 +40,11 @@ final class Scanner {
     private let recordings: RecordingStore?
     private let callbacks: Callbacks
     private let fft = Spectrum()
-    private let lock = NSLock()
+    private let lock = NSCondition()
     private var target: (hz: Double, mode: Mode)?
     private var targetChanged = false
+    // A changed schedule also interrupts a long conversation or decode.
+    private var scheduleChanged = false
     private var isPaused = false, isStopped = false, wantsSensors = false, converted: Double?, one: Homing?, wantsCrafts: Craft.Traffic?
 
     private var signals: [String: Signal] = [:]
@@ -72,10 +74,19 @@ final class Scanner {
     func expect(_ p: [ClosedRange<Date>]?) { lock.withLock { passes = p } }
     private var maybeSatellite: Bool { let now = Date(); return lock.withLock { wantsSatellites && passes?.contains { $0.contains(now) } ?? true } }
     private var prefersDigital = false
-    func prefer(digital on: Bool) { lock.withLock { prefersDigital = on } }
+    func prefer(digital on: Bool) { lock.withLock { if prefersDigital != on { prefersDigital = on; scheduleChanged = true } } }
     private var jobs: Set<Job> = [.sweep, .voices, .messages, .beacons, .stations, .pictures]
     /// What it takes turns between. `hz` is where a converter puts the sensors.
-    func share(_ j: Set<Job>, converted hz: Double? = nil) { lock.withLock { jobs = j; converted = hz } }
+    func share(_ j: Set<Job>, converted hz: Double? = nil) {
+        lock.withLock {
+            if jobs != j || converted != hz { scheduleChanged = true }
+            jobs = j
+            converted = hz
+        }
+    }
+    private var canSweep: Bool { wantedJobs.contains(.sweep) }
+    private var canPatrol: Bool { wantedJobs.contains(.voices) }
+    private var canWatchSatellites: Bool { lock.withLock { wantsSatellites && jobs.contains(.pictures) } }
     private var wantedJobs: Set<Job> { lock.withLock { jobs } }
     func follow(_ new: ChatterPlan) { lock.withLock { plan = new } }
     private var currentPlan: ChatterPlan { lock.withLock { plan } }
@@ -90,22 +101,33 @@ final class Scanner {
     func stopListening() { lock.withLock { target = nil; targetChanged = true } }
     /// Stay where the sensors are until told otherwise, and perhaps look for one in particular.
     func listenForSensors(_ on: Bool, converted hz: Double? = nil, for one: Homing? = nil) {
-        lock.withLock { wantsSensors = on; converted = hz; self.one = one; if on { target = nil; wantsCrafts = nil }; targetChanged = true }
+        lock.withLock { wantsSensors = on; if on { converted = hz }; self.one = one; if on { target = nil; wantsCrafts = nil }; targetChanged = true }
     }
     /// Stay with the planes or the ships until told otherwise.
     func watch(_ crafts: Craft.Traffic?) {
         lock.withLock { wantsCrafts = crafts; if crafts != nil { target = nil; wantsSensors = false }; targetChanged = true }
     }
-    func pause(_ on: Bool) { lock.withLock { isPaused = on } }
-    func stop() { lock.withLock { isStopped = true } }
+    func pause(_ on: Bool) { lock.withLock { isPaused = on; targetChanged = true; lock.signal() } }
+    func stop() { lock.withLock { isStopped = true; lock.signal() } }
 
-    private var interrupted: Bool { lock.withLock { isStopped || isPaused || wantsSensors || wantsCrafts != nil || target != nil } }
+    private var interrupted: Bool { lock.withLock { isStopped || isPaused || scheduleChanged || wantsSensors || wantsCrafts != nil || target != nil } }
 
     private func run() {
         var sincePublish = Date.distantPast
         while true {
-            let (stopped, paused, wanted, sensors, crafts) = lock.withLock { (isStopped, isPaused, target, wantsSensors, wantsCrafts) }
+            let (stopped, paused, wanted, sensors, crafts) = lock.withLock {
+                targetChanged = false
+                scheduleChanged = false
+                return (isStopped, isPaused, target, wantsSensors, wantsCrafts)
+            }
             if stopped { return }
+            if paused {
+                callbacks.activity(.paused, nil)
+                lock.withLock {
+                    while isPaused && !isStopped { lock.wait() }
+                }
+                continue
+            }
             mergeFinishedLoops()
             if Date().timeIntervalSince(sincePublish) > 0.4 { publish(); sincePublish = Date() }
             var ok = true
@@ -114,18 +136,20 @@ final class Scanner {
             } else if sensors {
                 ok = watchSensors()
             } else if let crafts {
-                lock.withLock { targetChanged = false }
                 callbacks.activity(.crafts(crafts), nil)
-                ok = CraftWatch.run(source, crafts, until: { lock.withLock { targetChanged || isStopped } }, tell: callbacks.crafts)
+                ok = CraftWatch.run(source, crafts, until: { lock.withLock { targetChanged || isPaused || isStopped } }, tell: callbacks.crafts)
                 // It ends by itself only where this receiver can't go.
                 lock.withLock { if !targetChanged, !isStopped { wantsCrafts = nil } }
-            } else if paused {
-                callbacks.activity(.paused, nil)
-                ok = source.read() != nil
-            } else if swept < windows.count {
+            } else if swept < windows.count, canSweep {
                 ok = sweepNext()          // the first pass over everything comes before any recording
             } else {
+                let began = Date()
                 ok = oneRound()
+                // For example, only satellites are wanted and none is due yet.
+                if ok, !interrupted, Date().timeIntervalSince(began) < 0.2 {
+                    callbacks.activity(.idle, nil)
+                    Thread.sleep(forTimeInterval: 0.25)
+                }
             }
             if !ok {
                 publish()
@@ -139,10 +163,11 @@ final class Scanner {
     /// A few minutes, most of them spent where people talk, with a turn for each of the other jobs in between.
     private func oneRound() -> Bool {
         tidy()
+        guard !interrupted else { return true }
         guard satelliteLook() else { return false }
         // Somebody is looking at the messages. Waiting for the next slot leaves a few seconds each time to sweep.
         if digitalOnly { return (!teletypeDue || teletypeVisit()) && digitalVisit() }
-        let jobs = wantedJobs, began = Date()
+        let jobs = wantedJobs
         func isOn(_ j: Job) -> Bool { !interrupted && !digitalOnly && jobs.contains(j) && (j != .voices || currentPlan.isOn) && wantedJobs == jobs }
         /// False once the receiver is gone. One that can't go there is back at once.
         func turn(_ j: Job, _ seconds: Double) -> Bool {
@@ -171,8 +196,6 @@ final class Scanner {
         if isOn(.voices), !lookAtRepeaters() { return false }
         if isOn(.beacons) { guard satelliteLook(), beaconTurn(), !isOn(.voices) || lookAtRepeaters() else { return false } }
         if isOn(.stations), !recordNext() { return false }
-        // Where nothing was due, it may as well look around.
-        if Date().timeIntervalSince(began) < 3 { for _ in 0..<8 where !interrupted { guard sweepNext() else { return false } } }
         return true
     }
 
@@ -190,6 +213,7 @@ final class Scanner {
     // MARK: Sweep
 
     private func sweepNext() -> Bool {
+        guard canSweep, !interrupted else { return true }
         // Places the patrol looks at all the time need no sweeping.
         let seen = swept < windows.count || !currentPlan.isOn ? [] : Set(currentPlan.windows(among: windows))
         while seen.contains(windows[next]), seen.count < windows.count { next = (next + 1) % windows.count }
@@ -438,12 +462,12 @@ final class Scanner {
     private var satelliteDue = Date.distantPast, satelliteRests: [Double: Date] = [:], wantsSatellites = true
     private let wide = Spectrum(16_384)
     private let busyCore = BusyCore()
-    func watchSatellites(_ on: Bool) { lock.withLock { wantsSatellites = on } }
+    func watchSatellites(_ on: Bool) { lock.withLock { if wantsSatellites != on { wantsSatellites = on; scheduleChanged = true } } }
 
     /// Half a second every 40 s: is one of them above the horizon? They pass a few times a day, for ten minutes or so.
     private func satelliteLook() -> Bool {
         let now = Date()
-        guard now > satelliteDue, !interrupted, lock.withLock({ wantsSatellites }) else { return true }
+        guard now > satelliteDue, !interrupted, canWatchSatellites else { return true }
         satelliteDue = now.addingTimeInterval(40)
         busyCore.on = source is AirspySource
         defer { busyCore.on = false }
@@ -718,7 +742,13 @@ final class Scanner {
         if place.slot {
             // Messages start every 15 seconds. Use the wait to sweep a little more.
             let begin = (now.timeIntervalSince1970 / 15).rounded(.up) * 15
-            while begin - Date().timeIntervalSince1970 > 0.45, !interrupted { guard sweepNext() else { return false } }
+            while begin - Date().timeIntervalSince1970 > 0.45, !interrupted {
+                if canSweep {
+                    guard sweepNext() else { return false }
+                } else {
+                    Thread.sleep(forTimeInterval: 0.05)
+                }
+            }
             // The two sides of a contact take turns, so where something was read lately it takes two slots to hear both.
             let both = digitalLuck[place.centre, default: 0] > 0 || heard(place.centre)
             end = Date(timeIntervalSince1970: begin + (both ? 30.15 : 15.15))
@@ -809,7 +839,7 @@ final class Scanner {
     /// Between other things, so that a conversation there isn't noticed only minutes later.
     private func lookAtRepeaters() -> Bool {
         let plan = currentPlan
-        guard plan.isOn else { return true }
+        guard canPatrol, plan.isOn else { return true }
         for w in plan.repeaters(among: windows) where !interrupted && !digitalOnly { guard look(at: w, plan) else { return false } }
         return true
     }
@@ -976,16 +1006,15 @@ final class Scanner {
     // MARK: Sensors
 
     private func watchSensors() -> Bool {
-        let (hz, one) = lock.withLock { targetChanged = false; return (converted, one) }
+        let (hz, one) = lock.withLock { (converted, one) }
         guard source.tuneToSensors(converted: hz) else { lock.withLock { wantsSensors = false }; return true }
         callbacks.activity(.sensors, nil)
-        return PulseCatcher.listen(source, for: one, until: { lock.withLock { targetChanged || isStopped } }, burst: callbacks.burst, tyre: callbacks.tyre)
+        return PulseCatcher.listen(source, for: one, until: { lock.withLock { targetChanged || isPaused || isStopped } }, burst: callbacks.burst, tyre: callbacks.tyre)
     }
 
     // MARK: Live listening
 
     private func live(_ hz: Double, _ mode: Mode) -> Bool {
-        lock.withLock { targetChanged = false }
         // Keep the signal away from the centre, where receivers of this kind have a small blemish.
         var centre = hz + 100_000
         if mode == .lrpt { centre = hz + 150_000 }
@@ -1039,7 +1068,7 @@ final class Scanner {
         }
 
         while true {
-            if lock.withLock({ targetChanged || isStopped }) { return true }
+            if lock.withLock({ targetChanged || isPaused || isStopped }) { return true }
             guard let x = source.read() else { return false }
             var heard: [Float] = []
             let time = Date()

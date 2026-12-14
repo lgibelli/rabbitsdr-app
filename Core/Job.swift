@@ -21,7 +21,7 @@ enum Job: String, CaseIterable, Identifiable {
         case .recording: .stations
         case .sensors: .sensors
         case .crafts(let t): t == .planes ? .planes : .ships
-        case .listening, .paused, .stopped: nil
+        case .listening, .paused, .idle, .stopped: nil
         }
     }
 }
