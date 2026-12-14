@@ -215,8 +215,8 @@ struct HowItWorks: Equatable {
         idea: "A cheap thermometer has no receiver. It can’t know whether anybody heard it, so it sends its reading every minute or so, several times in a row, and hopes for the best.\n\nIts transmitter flashes like a torch. In many types all flashes are equally long, and the dark between them is the message: one millisecond for 0, for example, and two for 1. Some 40 bits hold the sensor’s number, the temperature and often the humidity.",
         reading: "The app measures each flash and each pause and compares them with the formats it knows. It believes a reading only if the checksum fits, or, for types without one, if the same message arrives several times.")
     static let tyre = HowItWorks(name: "Tyre pressure sensors", kind: "Two frequencies, 20,000 steps a second",
-        idea: "Inside each wheel sits a sensor with a small battery that has to last for years. So it wakes up only now and then, more often while the wheel turns, and sends for a hundredth of a second: its number, the pressure and the temperature. The car knows the numbers of its own wheels.",
-        reading: "The app follows the jumps between the two frequencies and shows a tyre only if the checksum fits. So far it knows the type Toyota uses.")
+        idea: "Inside each wheel sits a sensor with a small battery that has to last for years. So it wakes up only now and then, more often while the wheel turns, and sends for a hundredth of a second: its number, the pressure and the temperature. The car knows the numbers of its own wheels, and a garage has to teach it the new ones when the sensors are replaced. Nothing in the message says which make or model the car is.",
+        reading: "The app follows the jumps between the two frequencies and shows a tyre only if the checksum fits. So far it knows the type that Toyota and some others use. Its number has 32 bits, written as eight digits from 0 to F.")
 }
 
 /// The eight directions of a compass.

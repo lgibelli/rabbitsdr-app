@@ -58,7 +58,7 @@ Names come from the band plan for Europe (ITU Region 1), so they say what a freq
 | Ship positions (AIS) | Name, kind, speed, destination and place of each ship, on a map. Not for navigation. | Published messages and generated signals |
 | Navy transmitters on very long waves | Whether it really is one. The messages are encrypted. | On the air |
 | Wireless thermometers at 433.92 MHz | Temperature, humidity | On the air, with an RTL-SDR. The Airspy HF+ stops at 260 MHz and would need a frequency converter. |
-| Tyre pressure sensors of cars at 433.92 MHz | Pressure and temperature of each wheel, for the type Toyota uses | On the air, with an RTL-SDR, and compared with [rtl_433](https://github.com/merbanan/rtl_433). Cars are never saved. |
+| Tyre pressure sensors of cars at 433.92 MHz | Pressure, temperature and number of each wheel’s sensor, for the type Toyota uses | On the air, with an RTL-SDR, and compared with [rtl_433](https://github.com/merbanan/rtl_433). Cars are never saved. |
 
 ## What it doesn't do
 

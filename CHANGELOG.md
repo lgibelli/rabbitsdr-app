@@ -5,6 +5,7 @@
 - Stays until a conversation is over and records all of it. Before, a recording ended after two minutes without a pause, and the receiver moved on after three. You can switch this off in Settings.
 - Looks at the repeaters of the 2 m and 70 cm ham bands much more often.
 - Shows planes and ships around you on a map, with name, height, speed, direction and how far away they are. Planes (ADS-B) need an RTL-SDR, ships (AIS) work with both receivers. Ships were only tried with published messages and generated signals so far.
+- Shows the number that each tyre sensor sends.
 - Keeps the names of aircraft beacons it has listened for. Before, it listened for a minute and then forgot what it had read, so most beacons stayed without a name.
 - Finds the simple aircraft beacons (NDB) on medium wave, with the Airspy HF+.
 - Counts how many of the four dashes of an international beacon get through.

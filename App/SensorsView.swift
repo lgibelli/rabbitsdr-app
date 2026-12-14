@@ -61,7 +61,7 @@ struct SensorsView: View {
                         CarRow(car: c)
                         Divider()
                     }
-                    Text("Wheels whose numbers begin the same are shown as one car, which is a good guess but not certain. Cars are forgotten after an hour, and never saved.")
+                    Text("Below each pressure is the number that this sensor sends. Wheels whose numbers begin the same are shown as one car, which is a good guess but not certain. Several makes of car use the same type of sensor, so it doesn’t tell which car it is. Cars are forgotten after an hour, and never saved.")
                         .font(.callout).foregroundStyle(.secondary).padding(.vertical, 12)
                 }
                 if !model.strangers.isEmpty {
@@ -87,9 +87,12 @@ private struct CarRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     ForEach(car.wheels) { w in
-                        Text(w.tyre.pressure, format: .number.precision(.fractionLength(2))).font(.title2.weight(.semibold)).monospacedDigit()
-                            .foregroundStyle(car.gap != nil && w.tyre.pressure == car.wheels.map(\.tyre.pressure).min() ? Color.red : .primary)
-                            .help("Sensor \(w.id), \(Int(w.snr)) dB, \(ago(w.lastSeen))")
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(w.tyre.pressure, format: .number.precision(.fractionLength(2))).font(.title2.weight(.semibold)).monospacedDigit()
+                                .foregroundStyle(car.gap != nil && w.tyre.pressure == car.wheels.map(\.tyre.pressure).min() ? Color.red : .primary)
+                            Text(w.id.uppercased()).font(.callout.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                        }
+                        .help("The number this sensor sends, \(Int(w.snr)) dB, \(ago(w.lastSeen))")
                     }
                     Text("bar").foregroundStyle(.secondary)
                 }
@@ -104,7 +107,7 @@ private struct CarRow: View {
     }
 
     private var details: String {
-        var parts = [car.wheels.count == 1 ? "1 wheel so far" : "\(car.wheels.count) wheels", car.wheels[0].tyre.make]
+        var parts = [car.wheels.count == 1 ? "1 wheel so far" : "\(car.wheels.count) wheels", "\(car.wheels.count == 1 ? "sensor" : "sensors") of the \(car.wheels[0].tyre.make)"]
         let heat = car.wheels.compactMap(\.tyre.temperature)
         if let low = heat.min(), let high = heat.max() { parts.append(low == high ? "\(Int(low)) °C" : "\(Int(low)) to \(Int(high)) °C") }
         if let g = car.gap { parts.append("one is \(g.formatted(.number.precision(.fractionLength(1)))) bar lower than another") }
