@@ -7,8 +7,8 @@ final class Scanner {
     enum Activity: Equatable {
         case sweeping(Double), recording(Double, Int), listening(Double), sensors, crafts(Craft.Traffic), paused, stopped(String)
         case patrolling(Double), following(Double, Int), decoding(Double, String)
-        /// A short turn for the diary: sensors, planes or ships.
-        case turn(Diary.Topic)
+        /// A short turn for sensors, planes or ships, before it goes on to something else.
+        case turn(Job)
     }
     struct Callbacks {
         var activity: (Activity, _ firstSweep: Double?) -> Void = { _, _ in }
@@ -73,10 +73,10 @@ final class Scanner {
     private var maybeSatellite: Bool { let now = Date(); return lock.withLock { wantsSatellites && passes?.contains { $0.contains(now) } ?? true } }
     private var prefersDigital = false
     func prefer(digital on: Bool) { lock.withLock { prefersDigital = on } }
-    private var forDiary: Set<Diary.Topic>?
-    /// While somebody reads the diary, everything in it has its turn within a few minutes.
-    func keepDiary(_ topics: Set<Diary.Topic>?, converted hz: Double? = nil) { lock.withLock { forDiary = topics; if topics != nil { converted = hz } } }
-    private var diary: Set<Diary.Topic>? { lock.withLock { forDiary } }
+    private var jobs: Set<Job> = [.sweep, .voices, .messages, .beacons, .stations, .pictures]
+    /// What it takes turns between. `hz` is where a converter puts the sensors.
+    func share(_ j: Set<Job>, converted hz: Double? = nil) { lock.withLock { jobs = j; converted = hz } }
+    private var wantedJobs: Set<Job> { lock.withLock { jobs } }
     func follow(_ new: ChatterPlan) { lock.withLock { plan = new } }
     private var currentPlan: ChatterPlan { lock.withLock { plan } }
 
@@ -136,77 +136,55 @@ final class Scanner {
     }
 
     private var digitalOnly: Bool { lock.withLock { prefersDigital } }
-    private var namesNext = false
-    /// A few minutes, most of them spent where people talk, with the digital frequencies in between.
+    /// A few minutes, most of them spent where people talk, with a turn for each of the other jobs in between.
     private func oneRound() -> Bool {
         tidy()
         guard satelliteLook() else { return false }
         // Somebody is looking at the messages. Waiting for the next slot leaves a few seconds each time to sweep.
         if digitalOnly { return (!teletypeDue || teletypeVisit()) && digitalVisit() }
-        if let topics = diary { var heard = false; guard diaryRound(topics, &heard) else { return false }; if heard || interrupted { return true } }
-        if Date() > projectDue { projectDue = Date().addingTimeInterval(2_400); guard projectVisit() else { return false } }
-        if Date() > longWaveDue { longWaveDue = Date().addingTimeInterval(3_600); guard longWaveVisit() else { return false } }
-        if Date() > mediumWaveDue { mediumWaveDue = Date().addingTimeInterval(5_400); guard mediumWaveVisit() else { return false } }
-        if teletypeDue, !teletypeVisit() { return false }
-        let chatter = currentPlan.isOn
-        if chatter, !patrol(seconds: 45) { return false }
-        guard satelliteLook(), digitalVisit() else { return false }
-        for k in 0..<24 where !interrupted { guard sweepNext(), k % 8 != 7 || lookAtRepeaters() else { return false } }
-        guard satelliteLook(), digitalVisit() else { return false }
-        if chatter, !patrol(seconds: 45) { return false }
-        guard satelliteLook(), digitalVisit(), satelliteLook(), lookAtRepeaters() else { return false }
-        if digitalOnly { return true }
-        // Names of beacons take a minute each time, so they don't delay every round.
-        namesNext.toggle()
-        if namesNext, !beaconVisit() || !lookAtRepeaters() { return false }
-        return recordNext()
-    }
-
-    // MARK: Diary
-
-    /// A little of everything, in turns short enough that something happens all the time. `heard` says whether this
-    /// receiver could do any of it.
-    private func diaryRound(_ topics: Set<Diary.Topic>, _ heard: inout Bool) -> Bool {
-        func isOn(_ t: Diary.Topic) -> Bool { !interrupted && topics.contains(t) && diary == topics }
-        /// Nil once the receiver is gone, false if this one can't go there.
-        func turn(_ t: Diary.Topic, _ seconds: Double) -> Bool? {
+        let jobs = wantedJobs, began = Date()
+        func isOn(_ j: Job) -> Bool { !interrupted && !digitalOnly && jobs.contains(j) && (j != .voices || currentPlan.isOn) && wantedJobs == jobs }
+        /// False once the receiver is gone. One that can't go there is back at once.
+        func turn(_ j: Job, _ seconds: Double) -> Bool {
             let end = Date(timeIntervalSinceNow: seconds)
-            func over() -> Bool { Date() > end || interrupted || diary != topics }
-            switch t {
-            case .sensors:
-                guard source.tuneToSensors(converted: lock.withLock { converted }) else { return false }
-                callbacks.activity(.turn(t), nil)
-                return PulseCatcher.listen(source, for: nil, until: over, burst: callbacks.burst, tyre: callbacks.tyre) ? true : nil
-            default:
-                callbacks.activity(.turn(t), nil)
-                guard CraftWatch.run(source, t == .planes ? .planes : .ships, until: over, tell: callbacks.crafts) else { return nil }
-                return over()
+            func over() -> Bool { Date() > end || interrupted || wantedJobs != jobs }
+            if j == .sensors {
+                guard source.tuneToSensors(converted: lock.withLock { converted }) else { return true }
+                callbacks.activity(.turn(j), nil)
+                return PulseCatcher.listen(source, for: nil, until: over, burst: callbacks.burst, tyre: callbacks.tyre)
             }
+            callbacks.activity(.turn(j), nil)
+            return CraftWatch.run(source, j == .planes ? .planes : .ships, until: over, tell: callbacks.crafts)
         }
-        let voices = currentPlan.isOn, began = Date()
-        // Where nothing is due, a turn is over at once. Then the ordinary round goes on.
-        defer { if Date().timeIntervalSince(began) < 3 { heard = false } }
         for half in 0..<2 {
-            if isOn(.planes) { guard let ok = turn(.planes, Diary.skyTurn) else { return false }; heard = heard || ok }
-            if isOn(.messages) { heard = true; guard satelliteLook(), half == 0 || !teletypeDue || teletypeVisit(), digitalVisit() else { return false } }
-            if isOn(.voices), voices { heard = true; guard satelliteLook(), patrol(seconds: 30) else { return false } }
+            if isOn(.planes), !turn(.planes, Job.skyTurn) { return false }
+            if isOn(.voices), !patrol(seconds: 45) { return false }
+            guard satelliteLook() else { return false }
+            if isOn(.messages) { guard half == 0 || !teletypeDue || teletypeVisit(), digitalVisit() else { return false } }
             // Thermometers send once a minute, so one long turn finds more than two short ones.
-            if half == 0, isOn(.sensors) { guard let ok = turn(.sensors, Diary.sensorTurn) else { return false }; heard = heard || ok }
-            if half == 1, isOn(.ships) { guard let ok = turn(.ships, Diary.seaTurn) else { return false }; heard = heard || ok }
-            if isOn(.stations) { heard = true; for _ in 0..<8 where isOn(.stations) { guard sweepNext() else { return false } } }
-            if half == 1, isOn(.beacons) { heard = true; guard satelliteLook(), beaconTurn() else { return false } }
-            if half == 1, isOn(.stations) { guard recordNext() else { return false } }
+            if half == 0, isOn(.sensors), !turn(.sensors, Job.sensorTurn) { return false }
+            if half == 1, isOn(.ships), !turn(.ships, Job.seaTurn) { return false }
+            if isOn(.sweep) { for k in 0..<12 where !interrupted { guard sweepNext(), k % 6 != 5 || !isOn(.voices) || lookAtRepeaters() else { return false } } }
+            guard satelliteLook() else { return false }
         }
-        if isOn(.pictures) { guard satelliteLook() else { return false } }
+        if isOn(.messages), !digitalVisit() { return false }
+        if isOn(.voices), !lookAtRepeaters() { return false }
+        if isOn(.beacons) { guard satelliteLook(), beaconTurn(), !isOn(.voices) || lookAtRepeaters() else { return false } }
+        if isOn(.stations), !recordNext() { return false }
+        // Where nothing was due, it may as well look around.
+        if Date().timeIntervalSince(began) < 3 { for _ in 0..<8 where !interrupted { guard sweepNext() else { return false } } }
         return true
     }
-    /// One visit to beacons or clocks a round, because each takes one to three minutes.
+
+    private var namesNext = false
+    /// One visit to beacons or clocks a round at most, because each takes one to three minutes. Names take a minute, so they have every other round.
     private func beaconTurn() -> Bool {
         let now = Date()
         if now > longWaveDue { longWaveDue = now.addingTimeInterval(3_600); if source.reaches(Self.windows[0]) { return longWaveVisit() } }
         if now > projectDue { projectDue = now.addingTimeInterval(2_400); return projectVisit() }
         if now > mediumWaveDue { mediumWaveDue = now.addingTimeInterval(5_400); if source.reaches(MediumWaveBeacons.centre) { return mediumWaveVisit() } }
-        return beaconVisit()
+        namesNext.toggle()
+        return !namesNext || beaconVisit()
     }
 
     // MARK: Sweep
@@ -863,8 +841,7 @@ final class Scanner {
         // It can take hours, so a new choice in the settings counts right away.
         while !interrupted, !digitalOnly, currentPlan == plan {
             let now = Date()
-            // The diary tells a little of everything, so there it goes on even if they're still talking.
-            if now.timeIntervalSince(began) > (watch.getsPicture ? 420 : 180), !watch.isConversation || diary != nil { break }
+            if now.timeIntervalSince(began) > (watch.getsPicture ? 420 : 180), !watch.isConversation { break }
             guard let x = source.read() else { watch.finish(); return false }
             watch.process(x)
             if watch.isIdle { break }

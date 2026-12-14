@@ -102,19 +102,19 @@ final class PulseCatcher {
 /// for planes and ships instead.
 final class SensorWatch {
     private let source: RadioSource, lock = NSLock()
-    private var isStopped = false, wanted: Craft.Traffic?, one: Homing?, forDiary: Set<Diary.Topic>?
+    private var isStopped = false, wanted: Craft.Traffic?, one: Homing?, jobs: Set<Job> = [.sensors]
     init(_ source: RadioSource, burst: @escaping (Burst) -> Void, tyre: @escaping (TyreCatcher.Heard) -> Void, crafts: @escaping ([Craft]) -> Void) {
         self.source = source
         let t = Thread { [self] in
             defer { source.close() }
             var looksUp = false
             while !lock.withLock({ isStopped }) {
-                let (wish, one, topics) = lock.withLock { (wanted, self.one, forDiary) }
-                // While somebody reads the diary, planes have their turn between the sensors.
-                let turns = wish == nil && one == nil ? topics : nil, up = turns.map { $0.contains(.planes) && (looksUp || !$0.contains(.sensors)) } ?? false
-                let now = wish ?? (up ? .planes : nil), end = turns.map { _ in Date(timeIntervalSinceNow: up ? Diary.skyTurn : Diary.sensorTurn) }
+                let (wish, one, jobs) = lock.withLock { (wanted, self.one, self.jobs) }
+                // Planes have their turn between the sensors, if both are wanted.
+                let turns = wish == nil && one == nil && jobs.contains(.planes), up = turns && (looksUp || !jobs.contains(.sensors))
+                let now = wish ?? (up ? .planes : nil), end = turns ? Date(timeIntervalSinceNow: up ? Job.skyTurn : Job.sensorTurn) : nil
                 looksUp = !up
-                func over() -> Bool { end.map { $0 < Date() } == true || lock.withLock { isStopped || wanted != wish || self.one !== one || forDiary != topics } }
+                func over() -> Bool { end.map { $0 < Date() } == true || lock.withLock { isStopped || wanted != wish || self.one !== one || self.jobs != jobs } }
                 if let now {
                     guard CraftWatch.run(source, now, until: over, tell: crafts) else { return }
                     lock.withLock { if wish != nil, wanted == wish { wanted = nil } }
@@ -128,7 +128,8 @@ final class SensorWatch {
         t.start()
     }
     func watch(_ crafts: Craft.Traffic?) { lock.withLock { wanted = crafts } }
-    func keepDiary(_ topics: Set<Diary.Topic>?) { lock.withLock { forDiary = topics } }
+    /// Which of the two this receiver takes turns between. With neither it stays with the sensors.
+    func share(_ j: Set<Job>) { lock.withLock { jobs = j.intersection([.sensors, .planes]) } }
     /// Looks for one thermometer in particular, or for all of them again.
     func find(_ h: Homing?) { lock.withLock { one = h } }
     func stop() { lock.withLock { isStopped = true } }

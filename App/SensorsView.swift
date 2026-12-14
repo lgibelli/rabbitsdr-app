@@ -19,40 +19,33 @@ struct SensorsView: View {
 
     private var all: some View {
         VStack(spacing: 0) {
-            controls.padding(16)
+            PageHeader(Subject.sensors.title, "Wireless thermometers, weather sensors and the pressure sensors in car tyres send short messages at 433.92 MHz.", about: .thermometer)
             Divider()
+            ReceiverBar(job: .sensors)
+            converter
             if model.sensors.isEmpty, model.strangers.isEmpty, model.cars.isEmpty {
                 ContentUnavailableView(model.listeningForSensors ? "Waiting for a transmission" : "Nothing heard yet", systemImage: "thermometer.medium",
-                                       description: Text(model.listeningForSensors ? "Most thermometers send every 30 to 60 seconds. Some tyres send every minute or two, others only while the car moves." : "Start listening to find them."))
+                                       description: Text("Most thermometers send every 30 to 60 seconds. Some tyres send every minute or two, others only while the car moves."))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else { list }
         }
     }
 
-    @ViewBuilder private var controls: some View {
+    /// What somebody with only an Airspy can do about it.
+    @ViewBuilder private var converter: some View {
         @Bindable var model = model
-        HStack(alignment: .top, spacing: 16) {
+        if !model.hasSensorReceiver, !model.isDemo, model.receiver == .airspy {
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    Text("Wireless thermometers, weather sensors and the pressure sensors in car tyres send short messages at 433.92 MHz.")
-                    InfoButton(about: .thermometer)
-                }
-                if model.listeningForSensors, !model.hasSensorReceiver { MissedPass() }
-                if model.hasSensorReceiver { Text("Your RTL-SDR listens for them all the time, while the Airspy does the rest.").foregroundStyle(.secondary) }
-                else if !model.isDemo, model.receiver == .airspy {
-                    Text("The Airspy HF+ can’t tune there by itself. It needs an RTL-SDR beside it, or a converter between the antenna and the receiver.").foregroundStyle(.secondary)
-                    HStack {
-                        Text("My converter moves 433.92 MHz to")
-                        TextField("MHz", value: $model.converted, format: .number.precision(.fractionLength(0...4)).grouping(.never))
-                            .frame(width: 90).multilineTextAlignment(.trailing).textFieldStyle(.roundedBorder).disabled(model.listeningForSensors)
-                        Text("MHz")
-                        if model.converted > 0, !model.canReachSensors { Text("The receiver can’t hear that.").foregroundStyle(.red) }
-                    }
+                Text("The Airspy HF+ can’t tune there by itself. It needs an RTL-SDR beside it, or a converter between the antenna and the receiver.").fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Text("My converter moves 433.92 MHz to")
+                    TextField("MHz", value: $model.converted, format: .number.precision(.fractionLength(0...4)).grouping(.never)).frame(width: 90).multilineTextAlignment(.trailing).textFieldStyle(.roundedBorder)
+                    Text("MHz")
+                    if model.converted > 0, !model.canReachSensors { Text("The receiver can’t hear that.").foregroundStyle(.red) }
                 }
             }
-            Spacer()
-            if model.hasSensorReceiver { EmptyView() }
-            else if model.listeningForSensors { Button("Stop Listening") { model.stopSensors() } }
-            else { Button("Listen") { model.startSensors() }.buttonStyle(.borderedProminent).disabled(!model.running || !model.canReachSensors) }
+            .foregroundStyle(.secondary).padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            Divider()
         }
     }
 

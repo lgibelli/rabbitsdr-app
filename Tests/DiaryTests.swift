@@ -177,7 +177,7 @@ final class DiaryTests: XCTestCase {
         XCTAssertEqual(CallSign.country("G4ABC"), "the United Kingdom"); XCTAssertEqual(CallSign.country("IK2ABC"), "Italy")
     }
 
-    func testTheReceiverTakesTurnsOnlyWhileTheDiaryIsOpen() {
+    func testTheReceiverDoesOnlyTheJobsItHas() {
         let lock = NSLock(), folder = URL.temporaryDirectory.appending(path: "DiaryTest")
         defer { try? FileManager.default.removeItem(at: folder) }
         var seen: [Scanner.Activity] = [], planes = Set<String>()
@@ -189,13 +189,19 @@ final class DiaryTests: XCTestCase {
             return false
         }
         scanner.watchSatellites(false)
-        scanner.keepDiary([.planes, .beacons])
+        scanner.share([.planes, .sweep])
         scanner.start(); defer { scanner.stop() }
         XCTAssertTrue(wait(20) { planes.contains("DEMO1") }, "\(seen)")
         XCTAssertEqual(seen.first, .turn(.planes))
         lock.withLock { seen = [] }
-        scanner.keepDiary(nil)
+        scanner.share([.sweep])
         XCTAssertTrue(wait(5) { !seen.isEmpty }, "the turn ends at once")
-        XCTAssertFalse(seen.contains(.turn(.planes)))
+        XCTAssertTrue(wait(5) { seen.count > 20 })
+        XCTAssertTrue(lock.withLock { seen.allSatisfy { Job.of($0) == .sweep } }, "\(seen)")
+        // Without any job it looks around, so that it never turns in circles.
+        lock.withLock { seen = [] }
+        scanner.share([])
+        XCTAssertTrue(wait(5) { seen.count > 10 })
+        XCTAssertTrue(lock.withLock { seen.allSatisfy { Job.of($0) == .sweep } }, "\(seen)")
     }
 }

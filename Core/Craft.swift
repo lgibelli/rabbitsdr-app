@@ -34,6 +34,23 @@ struct Craft: Identifiable, Equatable {
         track.append(Spot(latitude: y, longitude: x, time: time))
         if track.count > 400 { track.removeFirst(100) }
     }
+    /// Each turn of the receiver begins without knowing anybody, so what was learned before is kept until it's said again.
+    static func merging(_ new: [Craft], into old: [Craft]) -> [Craft] {
+        var out = old
+        for n in new {
+            guard let i = out.firstIndex(where: { $0.id == n.id }) else { out.append(n); continue }
+            let o = out[i]
+            var c = n
+            c.name = n.name ?? o.name; c.type = n.type ?? o.type; c.call = n.call ?? o.call; c.destination = n.destination ?? o.destination; c.doing = n.doing ?? o.doing
+            c.height = n.height ?? o.height; c.speed = n.speed ?? o.speed; c.course = n.course ?? o.course; c.climb = n.climb ?? o.climb
+            if n.latitude == nil { c.latitude = o.latitude; c.longitude = o.longitude; c.placed = o.placed; c.away = o.away; c.isOnGround = n.isOnGround || o.isOnGround && n.height == nil }
+            let first = n.track.first?.time ?? .distantFuture
+            c.messages = max(n.messages, o.messages)
+            c.track = (o.track.filter { $0.time < first } + n.track).suffix(400).map { $0 }
+            out[i] = c
+        }
+        return out
+    }
     /// Where to read more about it. These sites open in the browser, and only when somebody asks for them.
     var links: [(name: String, url: URL)] {
         func link(_ n: String, _ u: String) -> (name: String, url: URL)? { URL(string: u).map { (n, $0) } }

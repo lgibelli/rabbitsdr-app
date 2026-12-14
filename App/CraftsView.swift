@@ -3,58 +3,57 @@ import SwiftUI
 /// Planes or ships around here, on a map and as a list.
 struct CraftsView: View {
     @Environment(AppModel.self) private var model
-    @AppStorage("traffic") private var kind = Craft.Traffic.planes
+    let kind: Craft.Traffic
     @State private var chosen: String?
     @State private var remote = WorldMap.Remote()
     @State private var order = [KeyPathComparator(\Craft.title)]
 
+    private var crafts: [Craft] { model.crafts(kind) }
+    /// Between turns of the receiver, the others have flown on.
+    private func isFresh(_ c: Craft) -> Bool { Date().timeIntervalSince(c.lastSeen) < (kind == .planes ? 90 : 600) }
+
     var body: some View {
         VStack(spacing: 0) {
-            controls.padding(16)
-            Divider()
-            if model.crafts.isEmpty {
-                ContentUnavailableView(model.watching == nil ? "Nothing heard yet" : "Waiting for the first \(kind == .planes ? "plane" : "ship")", systemImage: kind == .planes ? "airplane" : "ferry",
-                                       description: Text(model.watching == nil ? "Start listening to see who is around." : kind == .planes
-                                           ? "Every aircraft with the usual equipment sends several times a second. Their waves travel in straight lines, so an antenna at a window sees only part of the sky."
-                                           : "Moving ships send every few seconds, those at anchor every three minutes. Far from the sea and from large rivers there is nothing to hear."))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
+            ReceiverBar(job: kind == .planes ? .planes : .ships)
+            if crafts.isEmpty { empty.frame(maxWidth: .infinity, maxHeight: .infinity) } else {
                 VSplitView {
-                    map.frame(maxWidth: .infinity, minHeight: 140, idealHeight: 420, maxHeight: .infinity)
+                    // What was heard some minutes ago fades also when nothing new arrives.
+                    TimelineView(.periodic(from: .now, by: 15)) { _ in map }.frame(maxWidth: .infinity, minHeight: 140, idealHeight: 420, maxHeight: .infinity)
                     table.frame(maxWidth: .infinity, minHeight: 110, idealHeight: 240, maxHeight: .infinity)
                 }
             }
         }
-        // Whoever opens this page wants to see somebody. What plays goes on, though, and so does a stopped receiver's silence.
-        .onAppear { if let e = model.arrive(.plane, .ship) { chosen = e.about }; if model.watching == nil, model.playing == nil, model.canWatch(kind) { model.watch(kind) } }
-        .onChange(of: kind) { chosen = nil; if model.watching != nil { model.watch(model.canWatch(kind) ? kind : nil) }; model.forgetCrafts() }
-        .onChange(of: model.crafts.contains { $0.id == chosen }) { _, there in if !there { chosen = nil } }
+        .onAppear { if let e = model.arrive(kind == .planes ? .plane : .ship) { chosen = e.about } }
+        .onChange(of: crafts.contains { $0.id == chosen }) { _, there in if !there { chosen = nil } }
     }
 
-    private var controls: some View {
-        HStack(alignment: .top, spacing: 16) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    Text(kind == .planes ? "Aircraft say by radio who and where they are, at 1090 MHz." : "Ships say by radio who they are and where they are going, at 161.975 and 162.025 MHz.")
-                    InfoButton(about: kind == .planes ? .planes : .ships)
-                }
-                if !model.canWatch(kind) { Text("The Airspy HF+ stops at 260 MHz. Planes need an RTL-SDR.").foregroundStyle(.secondary) }
-                if model.watching != nil, !model.hasSensorReceiver { Text("Meanwhile nothing else is received.").foregroundStyle(.secondary); MissedPass() }
-            }
-            Spacer()
-            Picker("Show", selection: $kind) { ForEach(Craft.Traffic.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).labelsHidden().fixedSize()
-            if model.watching != nil { Button("Stop Listening") { model.watch(nil) } }
-            else { Button("Listen") { model.watch(kind) }.buttonStyle(.borderedProminent).disabled(!model.running || !model.canWatch(kind)) }
+    @ViewBuilder private var empty: some View {
+        let job: Job = kind == .planes ? .planes : .ships
+        if !model.canHear(job) {
+            ContentUnavailableView("Planes need an RTL-SDR", systemImage: "airplane", description: Text("They send at 1090 MHz, and the Airspy HF+ stops at 260 MHz. With an RTL-SDR, also one beside the Airspy, you see them here on a map. What pilots say, the text messages and the beacons come in with either."))
+        } else {
+            ContentUnavailableView(model.focus == job ? "Waiting for the first \(kind == .planes ? "plane" : "ship")" : "Nothing heard yet", systemImage: kind == .planes ? "airplane" : "ferry",
+                                   description: Text(kind == .planes
+                                       ? "Every aircraft with the usual equipment sends several times a second. Their waves travel in straight lines, so an antenna at a window sees only part of the sky."
+                                       : "Moving ships send every few seconds, those at anchor every three minutes. Far from the sea and from large rivers there is nothing to hear."))
         }
     }
 
     private var map: some View {
-        let placed = model.crafts.filter { $0.latitude != nil }
-        return WorldMap(places: placed.map { .init(id: $0.id, latitude: $0.latitude!, longitude: $0.longitude!, filled: $0.kind != .mark, rank: $0.height ?? $0.speed ?? 0, label: $0.title, heading: $0.kind == .mark ? nil : $0.course) },
+        let placed = crafts.filter { $0.latitude != nil }
+        return WorldMap(places: placed.map { .init(id: $0.id, latitude: $0.latitude!, longitude: $0.longitude!, filled: $0.kind != .mark && isFresh($0), rank: $0.height ?? $0.speed ?? 0, label: $0.title, heading: $0.kind == .mark ? nil : $0.course) },
                         lines: [], trails: placed.filter { c in c.id == chosen || !placed.contains { $0.id == chosen } }.map { $0.track.map { ($0.latitude, $0.longitude) } }, chosen: $chosen, remote: remote, closest: 110)
-            .overlay(alignment: .topLeading) { if let c = model.crafts.first(where: { $0.id == chosen }) { card(c).padding(12) } }
+            .overlay(alignment: .topLeading) { if let c = crafts.first(where: { $0.id == chosen }) { card(c).padding(12) } else if placed.contains(where: { !isFresh($0) }) { legend.padding(12) } }
             .modifier(MapFurniture(remote: remote, all: "Show All", isEmpty: placed.isEmpty))
             .overlay { if placed.isEmpty { Text("Nobody has said where they are yet.").padding(8).background(.regularMaterial, in: .rect(cornerRadius: 6)) } }
+    }
+
+    private var legend: some View {
+        HStack(spacing: 14) {
+            HStack(spacing: 5) { Circle().fill(Color.accentColor).frame(width: 8, height: 8); Text("Heard just now") }
+            HStack(spacing: 5) { Circle().stroke(Color.accentColor, lineWidth: 2).frame(width: 8, height: 8); Text("Where it was some minutes ago") }
+        }
+        .font(.caption).padding(.horizontal, 8).padding(.vertical, 5).background(.background.opacity(0.85), in: .rect(cornerRadius: 6))
     }
 
     private func card(_ c: Craft) -> some View {
@@ -78,7 +77,7 @@ struct CraftsView: View {
     }
 
     private var table: some View {
-        Table(model.crafts.sorted(using: order), selection: $chosen, sortOrder: $order) {
+        Table(crafts.sorted(using: order), selection: $chosen, sortOrder: $order) {
             TableColumn("Name", value: \.title) { c in Text(c.title).fontWeight(.semibold) }.width(min: 90, ideal: 130)
             TableColumn("Kind", value: \.sortType) { c in Text(c.type ?? (c.kind == .mark ? "Buoy or station on land" : "")).foregroundStyle(.secondary) }.width(min: 80, ideal: 130)
             if kind == .planes {

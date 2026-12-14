@@ -7,39 +7,23 @@ struct ContentView: View {
     var body: some View {
         @Bindable var model = model
         NavigationSplitView {
-            List(selection: $model.page) {
-                Label("Diary", systemImage: "book.pages").tag(AppModel.Page.diary)
-                row(nil, "Everything", "dot.radiowaves.left.and.right")
-                Section("Kinds of signal") { ForEach(Category.allCases) { row($0, $0.title, $0.symbol) } }
-                Section("Recordings") {
-                    Label("Chatter", systemImage: "bubble.left.and.bubble.right").badge(model.chatter.count { !$0.heard }).tag(AppModel.Page.chatter)
-                    Label("All recordings", systemImage: "waveform").tag(AppModel.Page.recordings)
-                    Label("Library", systemImage: "books.vertical").badge(model.library.count { !$0.heard }).tag(AppModel.Page.library)
-                }
-                Section("Discover") {
-                    Label("Planes and Ships", systemImage: "airplane.departure").badge(model.crafts.count).tag(AppModel.Page.crafts)
-                    Label("Famous signals", systemImage: "star").tag(AppModel.Page.famous)
-                    Label("Messages", systemImage: "text.bubble").badge(model.messages.count).tag(AppModel.Page.messages)
-                    Label("Sensors", systemImage: "thermometer.medium").badge(model.sensors.count + model.cars.count).tag(AppModel.Page.sensors)
-                }
-            }
-            .navigationSplitViewColumnWidth(min: 190, ideal: 210)
+            Sidebar().navigationSplitViewColumnWidth(min: 215, ideal: 235)
         } detail: {
             VStack(spacing: 0) {
                 if model.isDemo { DemoBar() }
                 if !model.running, !model.signals.isEmpty { notice(offReason, "Start") { model.start() } }
-                page
-                if let s = model.current {
-                    if DecodedPanel.suits(s, model) { Divider(); DecodedPanel() }
-                    Divider()
-                    PlayerView()
-                }
+                VStack(spacing: 0) { page }.frame(maxWidth: .infinity).measuresWidth()
             }
             // Should a page ever need more than there is, the rest of the window stays where it is.
             .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
-            .navigationTitle(model.isDemo ? "SDRSpy Demo" : "SDRSpy")
-            .navigationSubtitle(status)
+            .inspector(isPresented: Binding { model.picked != nil } set: { if !$0 { model.pick(nil) } }) {
+                Group { if let s = model.picked { DetailView(signal: s) } else { Color.clear } }
+                    .frame(minHeight: 0, maxHeight: .infinity, alignment: .top).inspectorColumnWidth(min: 360, ideal: 400, max: 720)
+            }
+            .navigationTitle(model.isDemo ? "SDRSpy Demo" : "SDRSpy").toolbar(removing: .title)     // the room is for what the receiver does
             .toolbar {
+                ToolbarItem(placement: .navigation) { StatusButton() }
+                ToolbarSpacer(.flexible)
                 ToolbarItem {
                     TextField("Tune to MHz", text: $frequency).frame(width: 110).textFieldStyle(.roundedBorder)
                         .onSubmit {
@@ -48,8 +32,11 @@ struct ContentView: View {
                         .help("Type a frequency between 0.009 and 31 or 60 and 260 MHz and press Return")
                 }
                 ToolbarItem {
-                    Button(model.running ? "Stop Receiver" : "Start Receiver", systemImage: model.running ? "stop.fill" : "play.fill") { model.toggleReceiver() }
-                        .help(model.running ? "Stop the receiver" : "Start the receiver")
+                    if model.running {
+                        Button(model.paused ? "Resume" : "Pause", systemImage: model.paused ? "play.fill" : "pause.fill") { model.togglePause() }.help(model.paused ? "Let the receiver go on" : "Let the receiver rest")
+                    } else {
+                        Button("Start Receiver", systemImage: "play.fill") { model.toggleReceiver() }.help("Start the receiver")
+                    }
                 }
             }
             .searchable(text: $model.query, prompt: "Name, band or frequency")
@@ -58,51 +45,20 @@ struct ContentView: View {
 
     @ViewBuilder private var page: some View {
         switch model.page {
-        case .chatter, .recordings, .library: RecordingsView(page: model.page!)
+        case .howItWorks: HowItWorksPage()
         case .famous: FamousView()
-        case .diary where model.running || !model.diary.isEmpty: DiaryView()
+        case .library, .recordings: RecordingsView(page: model.page!)
+        case .subject(.people) where !model.recordings.isEmpty: PeoplePage()
+        case .now where model.running || !model.diary.isEmpty: NowPage()
         case _ where !model.running && model.signals.isEmpty: welcome
-        case .messages: MessagesPage()
-        case .sensors: SensorsView()
-        case .crafts: CraftsView()
-        case .signals(.digital):
-            MapView().padding([.horizontal, .top], 16)
-            DigitalOnly().padding(.horizontal, 16)
-            // Here the content matters more than the signals that carry it. While one of them plays, its own display says the same.
-            if model.playing == .live, let s = model.current, DecodedPanel.suits(s, model) { SignalList() } else {
-                SignalList().frame(minHeight: 90, maxHeight: 200)
-                Divider()
-                MessagesView(messages: model.messages).frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        case .signals(.beacon): BeaconPage()
-        case .signals(.satellite): SatellitePage()
-        default:
-            if model.page == .signals(.aircraft) { PlanesOffer() }
-            MapView().padding([.horizontal, .top], 16)
-            SignalList()
-        }
-    }
-
-    private func row(_ c: Category?, _ title: String, _ symbol: String) -> some View {
-        Label { Text(title) } icon: { Image(systemName: symbol).foregroundStyle(c?.color ?? .primary) }
-            .badge(model.count(c)).tag(AppModel.Page.signals(c))
-    }
-
-    private var status: String {
-        switch model.activity {
-        case .sweeping(let hz):
-            if let p = model.firstSweep { return "First look around: \(Int(p * 100)) %, at \(String(format: "%.1f", hz / 1e6)) MHz" }
-            return "Looking for new signals at \(String(format: "%.1f", hz / 1e6)) MHz"
-        case .recording(let hz, let n): return "Recording \(n) \(n == 1 ? "signal" : "signals") near \(String(format: "%.1f", hz / 1e6)) MHz"
-        case .patrolling(let hz): return "Listening for voices at \(String(format: "%.1f", hz / 1e6)) MHz"
-        case .following(let hz, let n): return "Recording \(n == 1 ? "a conversation" : "\(n) conversations") near \(String(format: "%.1f", hz / 1e6)) MHz"
-        case .decoding(let hz, let what): return "Reading \(what) at \(String(format: "%.1f", hz / 1e6)) MHz"
-        case .listening: return "Exploring waits while you listen live"
-        case .sensors: return "Listening for thermometers and tyres at 433.92 MHz"
-        case .crafts(let t): return t == .planes ? "Listening for planes at 1090 MHz" : "Listening for ships at 162 MHz"
-        case .turn(let t): return t == .sensors ? "Listening for thermometers and tyres at 433.92 MHz" : t == .planes ? "Listening for planes at 1090 MHz" : "Listening for ships at 162 MHz"
-        case .paused: return "Paused"
-        case .stopped: return "Receiver is off"
+        case .now: NowPage()
+        case .subject(let s): SubjectPage(subject: s)
+        case .bookmarks: BookmarksPage()
+        case .everything:
+            PageHeader("All signals", "Everything the receiver has found, over the whole dial. Click one to hear it.", about: .reach)
+            Divider()
+            SignalsView(.all)
+        case .today, nil: TodayPage()
         }
     }
 
@@ -126,6 +82,88 @@ struct ContentView: View {
     }
 }
 
+/// What the receiver does, on every page. A click shows all about it.
+private struct StatusButton: View {
+    @Environment(AppModel.self) private var model
+    var body: some View {
+        Button { model.page = .now } label: {
+            HStack(spacing: 8) {
+                Circle().fill(!model.running ? AnyShapeStyle(.secondary) : model.paused ? AnyShapeStyle(.yellow) : AnyShapeStyle(.green)).frame(width: 8, height: 8)
+                Text(model.status).lineLimit(1).monospacedDigit().frame(width: 330, alignment: .leading)
+            }
+            .padding(.horizontal, 6)
+        }
+        .help("What the receiver does, and what it takes turns between").accessibilityLabel("The receiver: \(model.status)")
+    }
+}
+
+/// The pages, by subject, and the subjects by how far their waves come.
+private struct Sidebar: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        let counts = model.counts, here = model.doing.flatMap(Self.page)
+        List(selection: $model.page) {
+            Label("Today", systemImage: "sun.max").tag(AppModel.Page.today)
+            Label("Now", systemImage: "book.pages").tag(AppModel.Page.now)
+            ForEach(Distance.allCases, id: \.self) { r in
+                Section { ForEach(Subject.all(r)) { row($0, counts, here) } } header: { HStack(spacing: 5) { Text(r.title); Text(r.hint).fontWeight(.regular).foregroundStyle(.tertiary) } }
+            }
+            Section("Near and far") {
+                ForEach(Subject.all(nil)) { row($0, counts, here) }
+                Label("All signals", systemImage: "dot.radiowaves.left.and.right").tag(AppModel.Page.everything)
+            }
+            Section("Kept") {
+                Label("Bookmarks", systemImage: "bookmark").tag(AppModel.Page.bookmarks)
+                Label("Library", systemImage: "books.vertical").badge(model.library.count { !$0.heard }).tag(AppModel.Page.library)
+                Label("All recordings", systemImage: "waveform").tag(AppModel.Page.recordings)
+            }
+            Section("Learn") {
+                Label("Famous signals", systemImage: "star").tag(AppModel.Page.famous)
+                Label("How it works", systemImage: "book").tag(AppModel.Page.howItWorks)
+            }
+        }
+    }
+
+    /// Where the receiver is now stands out. Sweeps and recordings happen everywhere.
+    private static func page(_ j: Job) -> Subject? {
+        switch j {
+        case .sensors: .sensors
+        case .planes: .aircraft
+        case .ships: .ships
+        case .messages: .data
+        case .voices: .people
+        case .beacons: .beacons
+        case .pictures: .satellites
+        case .sweep, .stations: nil
+        }
+    }
+
+    private func row(_ s: Subject, _ counts: [Subject: Int], _ here: Subject?) -> some View {
+        Label {
+            HStack(spacing: 6) {
+                Text(s.title)
+                if s == here { Circle().fill(.green).frame(width: 6, height: 6).help("The receiver is here right now").accessibilityLabel("The receiver is here right now") }
+            }
+        } icon: { Image(systemName: s.symbol).foregroundStyle(s.color) }
+        .badge(badge(s, counts)).tag(AppModel.Page.subject(s))
+    }
+    private func badge(_ s: Subject, _ counts: [Subject: Int]) -> Text? {
+        func number(_ n: Int) -> Text? { n == 0 ? nil : Text("\(n)") }
+        func off(_ j: Job) -> Text? { model.canHear(j) && !model.isOn(j) && model.focus != j ? Text("off") : nil }
+        switch s {
+        case .sensors: return off(.sensors) ?? number(model.sensors.count + model.cars.count)
+        case .aircraft: return number(model.canHear(.planes) && model.isOn(.planes) ? model.crafts(.planes).count : counts[s] ?? 0)
+        case .ships: return off(.ships) ?? number(model.crafts(.ships).count)
+        case .satellites: return off(.pictures) ?? model.nextPass.map { Text($0.rises <= Date() ? "now" : moment($0.rises)) }
+        case .people: let new = model.newConversations; return new > 0 ? Text("\(new) new") : off(.voices)
+        case .data: return off(.messages) ?? number(model.messages.count)
+        default: return number(counts[s] ?? 0)
+        }
+    }
+}
+
 /// Nobody should take an invented weather map for a real one.
 struct DemoBar: View {
     @Environment(AppModel.self) private var model
@@ -140,52 +178,31 @@ struct DemoBar: View {
     }
 }
 
-/// Whoever looks for planes looks under Aircraft first.
-private struct PlanesOffer: View {
-    @Environment(AppModel.self) private var model
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "airplane.departure").foregroundStyle(Category.aircraft.color)
-            Text(model.canWatch(.planes) ? "Planes also send their name, height and place." : "Planes also send their name, height and place. That needs an RTL-SDR.")
-            Spacer()
-            Button("Show Planes on a Map") { UserDefaults.standard.set(Craft.Traffic.planes.rawValue, forKey: "traffic"); model.page = .crafts }.disabled(!model.canWatch(.planes))
-        }
-        .padding(.horizontal, 16).padding(.top, 12)
-    }
-}
-
-/// Says what the receiver leaves out while messages are on show.
-struct DigitalOnly: View {
-    @Environment(AppModel.self) private var model
-    var body: some View {
-        if model.missesConversations {
-            Text("While this page is open, the receiver visits only digital frequencies, apart from passing weather satellites, and records no conversations.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-}
-
 /// The map: the receiver's range in two or three parts, with every known signal at its frequency.
 struct MapView: View {
     @Environment(AppModel.self) private var model
+    let choice: Choice
 
+    private var strips: [(strip: Strip, marks: [Double])] {
+        let all = [(model.hf, [5.0, 10, 15, 20, 25, 30]), (model.vhf, (model.uhf == nil ? [] : [60]) + [80, 100, 120, 140, 160, 180, 200, 220, 240, 260])] + (model.uhf.map { [($0, [432.0, 434, 436, 438, 440, 442, 444, 446, 448, 450])] } ?? [])
+        // Where a subject never is, there's nothing to see.
+        return all.filter { s, _ in BandPlan.bands.contains { choice.fits($0) && s.range.contains($0.range.lowerBound) } || model.listed(choice).contains { s.range.contains($0.hz) } }
+    }
     var body: some View {
-        VStack(spacing: 10) {
-            StripView(strip: model.hf, marks: [5, 10, 15, 20, 25, 30])
-            StripView(strip: model.vhf, marks: (model.uhf == nil ? [] : [60]) + [80, 100, 120, 140, 160, 180, 200, 220, 240, 260])
-            if let uhf = model.uhf { StripView(strip: uhf, marks: [432, 434, 436, 438, 440, 442, 444, 446, 448, 450]) }
-        }
-        .frame(minHeight: 110, maxHeight: model.uhf == nil ? 210 : 300)
+        let shown = strips
+        VStack(spacing: 10) { ForEach(shown, id: \.strip.range) { StripView(strip: $0.strip, marks: $0.marks, choice: choice) } }
+            .frame(minHeight: 55 * CGFloat(max(1, shown.count)), maxHeight: 100 * CGFloat(shown.count))
     }
 }
 
 private struct StripView: View {
     @Environment(AppModel.self) private var model
     let strip: Strip
-    let marks: [Double]
+    let marks: [Double], choice: Choice
     @State private var hover: CGPoint?
 
     private var here: [Signal] {
-        model.listed.filter { strip.range.contains($0.hz) && (model.category == nil || $0.category == model.category) }
+        model.listed(choice).filter { strip.range.contains($0.hz) }
     }
     private func position(_ s: Signal, _ size: CGSize) -> CGPoint {
         CGPoint(x: strip.fraction(s.hz) * size.width, y: height(s.snr, size))
@@ -212,7 +229,7 @@ private struct StripView: View {
                 .clipShape(.rect(cornerRadius: 8))
                 .contentShape(.rect)
                 .onContinuousHover { if case .active(let p) = $0 { hover = p } else { hover = nil } }
-                .onTapGesture { p in if let s = nearest(p, size) { model.listen(s) } }
+                .onTapGesture { p in if let s = nearest(p, size), model.canOpen(s) { model.open(s) } }
                 .overlay(alignment: .topLeading) {
                     if let s = found {
                         let p = position(s, size)
@@ -233,12 +250,13 @@ private struct StripView: View {
         let bottom = size.height - 20
         for b in BandPlan.bands where strip.range.contains(b.range.lowerBound) {
             let x = strip.fraction(b.range.lowerBound) * size.width, w = max(1, strip.fraction(b.range.upperBound) * size.width - x)
-            let on = model.category == nil || model.category == b.category
+            let on = choice.fits(b)
             g.fill(Path(CGRect(x: x, y: 0, width: w, height: bottom)), with: .color(b.category.color.opacity(on ? 0.09 : 0.02)))
             g.fill(Path(CGRect(x: x, y: bottom, width: w, height: 3)), with: .color(b.category.color.opacity(on ? 0.9 : 0.2)))
         }
         for m in marks {
             let x = strip.fraction(m * 1e6) * size.width
+            guard m == marks.last || x < size.width - 75 else { continue }      // the last one has the unit and needs room
             g.draw(Text(m == marks.last ? "\(Int(m)) MHz" : "\(Int(m))").font(.caption2).foregroundStyle(.secondary), at: CGPoint(x: x, y: size.height - 8),
                    anchor: x > size.width - 30 ? .trailing : .center)
         }
@@ -252,7 +270,7 @@ private struct StripView: View {
             g.fill(Path(CGRect(x: x - 1, y: 0, width: 2, height: bottom)), with: .color(.primary.opacity(0.7)))
         }
         for s in here {
-            let p = position(s, size), big = s.id == found?.id || s.id == model.current?.id
+            let p = position(s, size), big = s.id == found?.id || s.id == model.picked?.id
             let r = big ? 6.0 : 4.0, old = Date().timeIntervalSince(s.lastSeen) > 1_800
             let dot = Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))
             g.stroke(dot, with: .color(Color(nsColor: .textBackgroundColor)), lineWidth: 3)
@@ -263,9 +281,12 @@ private struct StripView: View {
 
 struct SignalList: View {
     @Environment(AppModel.self) private var model
+    let choice: Choice
+    /// Only those with a bookmark, for their own page.
+    var onlyMarked = false
 
     var body: some View {
-        let shown = model.shown, marked = model.bookmarked, others = marked.isEmpty ? shown : shown.filter { model.bookmarks.at($0) == nil }
+        let marked = model.bookmarked(choice), shown = onlyMarked ? marked : model.shown(choice), others = onlyMarked ? [] : marked.isEmpty ? shown : shown.filter { model.bookmarks.at($0) == nil }
         VStack(spacing: 0) {
             ViewThatFits(in: .horizontal) {
                 HStack { counts(shown.count); Spacer(minLength: 24); controls }
@@ -273,16 +294,17 @@ struct SignalList: View {
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
             if shown.isEmpty, marked.isEmpty {
+                let weaker = model.weaker(choice)
                 Group {
-                    if model.weaker > 0 {
+                    if weaker > 0 {
                         ContentUnavailableView {
                             Label("Nothing this strong", systemImage: "waveform.slash")
-                        } description: { Text(model.weaker == 1 ? "One weaker signal is hidden." : "\(model.weaker) weaker signals are hidden.") }
-                        actions: { Button("Show Any Strength") { model.strengths[model.category] = Strengths.any } }
-                    } else if model.category == .satellite, model.firstSweep == nil {
+                        } description: { Text(weaker == 1 ? "One weaker signal is hidden." : "\(weaker) weaker signals are hidden.") }
+                        actions: { Button("Show Any Strength") { model.strengths[choice.subject] = Strengths.any } }
+                    } else if choice.subject == .satellites, model.firstSweep == nil {
                         ContentUnavailableView("No satellite above you right now", systemImage: "cloud.sun.rain",
-                                               description: Text(model.watchesSatellites ? "Weather satellites pass a few times a day, for about ten minutes. The app watches for them and keeps their pictures here."
-                                                                                         : "Receiving weather pictures is switched off in Settings."))
+                                               description: Text(model.watchesSatellites ? "Weather satellites pass a few times a day, for about ten minutes. The app watches for them and keeps their pictures."
+                                                                                         : "Receiving weather pictures is switched off in the receiver’s plan, under Now."))
                     } else {
                         ContentUnavailableView(model.firstSweep == nil ? "Nothing here right now" : "Still looking", systemImage: "waveform.slash",
                                                description: Text(model.firstSweep == nil ? "Many signals come and go. The receiver keeps checking." : "Signals appear here as they are found."))
@@ -291,19 +313,21 @@ struct SignalList: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List {
-                    if !marked.isEmpty { Section("Bookmarks") { rows(marked) } }
-                    if marked.isEmpty { rows(others) } else if !others.isEmpty { Section("Other signals") { rows(others) } }
+                    if onlyMarked { rows(marked) } else {
+                        if !marked.isEmpty { Section("Bookmarks") { rows(marked) } }
+                        if marked.isEmpty { rows(others) } else if !others.isEmpty { Section("Other signals") { rows(others) } }
+                    }
                 }
                 .listStyle(.plain).scrollContentBackground(.hidden)
             }
         }
     }
 
-    private func rows(_ list: [Signal]) -> some View { ForEach(list) { SignalRow(signal: $0).listRowInsets(.init(top: 0, leading: 8, bottom: 0, trailing: 8)) } }
+    private func rows(_ list: [Signal]) -> some View { ForEach(list) { s in SignalRow(signal: s).id("\(s.id) \(s.text != nil || model.words(s) != nil)").listRowInsets(.init(top: 0, leading: 8, bottom: 0, trailing: 8)) } }
 
     @ViewBuilder private func counts(_ n: Int) -> some View {
-        let more = model.unlisted
-        Text(n == 1 ? "1 signal" : "\(n) signals").foregroundStyle(.secondary)
+        let more = onlyMarked ? 0 : model.unlisted(choice)
+        Text(onlyMarked ? n == 1 ? "1 bookmark" : "\(n) bookmarks" : n == 1 ? "1 signal" : "\(n) signals").foregroundStyle(.secondary)
         if more > 0 {
             Text(model.showsAll ? "\(more) of them with nothing to hear or read" : "\(more) more with nothing to hear or read").foregroundStyle(.secondary)
                 .help("Somebody transmitted, or something nearby caused interference, but it was gone before it could be recorded.")
@@ -313,13 +337,13 @@ struct SignalList: View {
 
     @ViewBuilder private var controls: some View {
         @Bindable var model = model
-        let least = model.strengths[model.category], weaker = model.weaker
-        HStack(spacing: 8) {
+        let least = model.strengths[choice.subject], weaker = model.weaker(choice)
+        if !onlyMarked { HStack(spacing: 8) {
             Text(least == Strengths.any ? "Any strength" : "At least \(least) dB" + (weaker > 0 ? ", \(weaker) hidden" : "")).monospacedDigit()
-            Slider(value: Binding(get: { Double(least) }, set: { model.strengths[model.category] = Int($0.rounded()) }), in: Double(Strengths.any)...Double(Strengths.most)) { Text("Least strength") }
+            Slider(value: Binding(get: { Double(least) }, set: { model.strengths[choice.subject] = Int($0.rounded()) }), in: Double(Strengths.any)...Double(Strengths.most)) { Text("Least strength") }
                 .labelsHidden().frame(width: 110)
         }
-        .help("Hides weaker signals on this page and its map. What the app has read, such as a station’s name, always stays. Everything is still received and recorded.")
+        .help("Hides weaker signals on this page and its map. What the app has read, such as a station’s name, always stays. Everything is still received and recorded.") }
         Picker("Sort by", selection: $model.sort) { ForEach(AppModel.Sort.allCases, id: \.self) { Text($0.rawValue) } }.fixedSize()
     }
 }
@@ -333,8 +357,11 @@ private struct SignalRow: View {
     /// It says its name, but nobody knows where it stands.
     private var isLost: Bool { signal.category == .beacon && signal.mode == .am && signal.station.map { AircraftBeacons.shared.find($0, hz: signal.hz).isEmpty } == true }
 
+    @Environment(\.isNarrow) private var isNarrow
+
     var body: some View {
-        let s = signal, mark = model.bookmarks.at(s), active = model.current?.id == s.id || s.isAway && model.current.map { $0.isByHand && $0.hz == s.hz && $0.mode == s.mode } == true, live = active && model.playing == .live, replays = active && model.playing == .loop
+        let s = signal, mark = model.bookmarks.at(s), playing = model.playing != nil && (model.current?.id == s.id || s.isAway && model.current.map { $0.isByHand && $0.hz == s.hz && $0.mode == s.mode } == true)
+        let active = playing || model.picked?.id == s.id, live = playing && model.playing == .live, replays = playing && model.playing == .loop
         HStack(spacing: 12) {
             Button { model.open(s) } label: {
                 HStack(spacing: 12) {
@@ -342,26 +369,27 @@ private struct SignalRow: View {
                         .foregroundStyle(s.category.color).frame(width: 26)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(megahertz(s.hz)).font(.title3.weight(.semibold)).monospacedDigit().lineLimit(1)
-                        Text((mark?.name.map { "\($0), " } ?? "") + (model.isAirport(s) ? "\(s.title), airport information" : s.station.map { s.mode == .wfm ? $0 : s.name.components(separatedBy: ", ").contains($0) ? s.name : "\(s.name), identifies as \($0)" + (isLost ? ", place unknown" : "") } ?? (s.bare ? "\(s.title): carrier only, probably interference" : s.playable ? (s.mode == .wfm ? s.name : "\(s.title), \(s.mode.title)") : "\(s.title), too wide for this receiver to play")))
+                        Text(title(s, mark?.name))
                             .font(.callout).foregroundStyle(s.station != nil && s.mode == .wfm ? .primary : .secondary).lineLimit(1)
                             .help(isLost ? "\(s.station!) isn’t in OurAirports’ list of aircraft beacons on this frequency, so it can’t be put on the map. It may be new, or have a new name." : "")
+                        if isNarrow { says(s) }
                     }
                     .layoutPriority(1)
-                    if let text = s.text {
-                        Text(text.onOneLine).font(s.mode == .cw ? .callout.monospaced() : .callout).foregroundStyle(.secondary)
-                            .lineLimit(1).truncationMode(s.mode == .cw ? .head : .tail).frame(minWidth: 70, alignment: .leading).padding(.leading, 12).help(text)
-                    } else if let words = model.words(s) {
-                        Text(words).font(.callout).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading)
-                            .frame(minWidth: 70, alignment: .leading).padding(.leading, 12).help("\(words)\n\nWritten down by the Mac, so expect mistakes.")
-                    }
+                    if !isNarrow { says(s).frame(minWidth: 70, alignment: .leading).padding(.leading, 12) }
                     Spacer(minLength: 8)
-                    if s.isAway { Text("Not received lately").foregroundStyle(.secondary).help("The bookmark stays. As soon as something is received here, it appears again.") } else {
+                    if s.isAway { Text("Not received lately").foregroundStyle(.secondary).help("The bookmark stays. As soon as something is received here, it appears again.") } else if isNarrow {
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text("\(Int(s.snr)) dB").monospacedDigit().help("Strength above the noise")
+                            lastSeen(s)
+                        }
+                        .fixedSize()
+                    } else {
                         Text("\(Int(s.snr)) dB").monospacedDigit().frame(width: 52, alignment: .trailing).help("Strength above the noise")
                         VStack(alignment: .trailing, spacing: 2) {
-                            Text(ago(s.lastSeen)).foregroundStyle(.secondary).help("Last on the air \(s.lastSeen.formatted(date: .abbreviated, time: .standard))")
+                            lastSeen(s)
                             if let u = model.usage(of: s), let n = u.transmissions, let t = u.airtime {
                                 Text("\(n)×, \(length(t))").font(.caption).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
-                                    .help("\(n == 1 ? "One transmission" : "\(n) transmissions") received here, \(length(t)) in all, since \(clock(u.counted ?? u.since)). The Chatter page compares all frequencies.")
+                                    .help("\(n == 1 ? "One transmission" : "\(n) transmissions") received here, \(length(t)) in all, since \(clock(u.counted ?? u.since)). People talking, under Frequencies, compares them all.")
                             }
                         }
                         .frame(width: 98, alignment: .trailing)
@@ -387,6 +415,7 @@ private struct SignalRow: View {
         .opacity(Date().timeIntervalSince(s.lastSeen) > 1_800 ? 0.6 : 1)
         .onHover { over = $0 }
         .contextMenu {
+            Button("Show Details") { model.pick(s) }
             Button(mark == nil ? "Bookmark" : "Remove Bookmark") { model.bookmark(s, mark == nil) }
             Button(mark?.name == nil ? "Bookmark with a Name…" : "Rename…") { name = mark?.name ?? ""; editsName = true }
             EarlierRecordings(signal: s)
@@ -398,6 +427,29 @@ private struct SignalRow: View {
             Button("Cancel", role: .cancel) {}
         } message: { Text("\(megahertz(s.hz)) is listed first, under this name.") }
     }
+
+    private func title(_ s: Signal, _ given: String?) -> String {
+        let name: String
+        if model.isAirport(s) { name = "\(s.title), airport information" }
+        else if let t = s.station {
+            if s.mode == .wfm { name = t }
+            else if s.name.components(separatedBy: ", ").contains(t) { name = s.name }
+            else { name = "\(s.name), identifies as \(t)" + (isLost ? ", place unknown" : "") }
+        }
+        else if s.bare { name = "\(s.title): carrier only, probably interference" }
+        else if !s.playable { name = "\(s.title), too wide for this receiver to play" }
+        else { name = s.mode == .wfm ? s.name : "\(s.title), \(s.mode.title)" }
+        return (given.map { "\($0), " } ?? "") + name
+    }
+    /// What it said last, as text.
+    @ViewBuilder private func says(_ s: Signal) -> some View {
+        if let text = s.text {
+            Text(text.onOneLine).font(s.mode == .cw ? .callout.monospaced() : .callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(s.mode == .cw ? .head : .tail).help(text)
+        } else if let words = model.words(s) {
+            Text(words).font(.callout).foregroundStyle(.secondary).lineLimit(isNarrow ? 1 : 2).multilineTextAlignment(.leading).help("\(words)\n\nWritten down by the Mac, so expect mistakes.")
+        }
+    }
+    private func lastSeen(_ s: Signal) -> some View { Text(ago(s.lastSeen)).foregroundStyle(.secondary).help("Last on the air \(s.lastSeen.formatted(date: .abbreviated, time: .standard))") }
 
     /// What there is to play, and from when.
     private func recording(_ s: Signal) -> some View {
@@ -416,7 +468,7 @@ private struct SignalRow: View {
 }
 
 /// Keeps a frequency at the top of its page.
-private struct BookmarkButton: View {
+struct BookmarkButton: View {
     @Environment(AppModel.self) private var model
     let signal: Signal
     var body: some View {
@@ -428,7 +480,7 @@ private struct BookmarkButton: View {
 }
 
 /// Everything else recorded on the frequency, as a menu.
-private struct EarlierRecordings: View {
+struct EarlierRecordings: View {
     @Environment(AppModel.self) private var model
     let signal: Signal
     var isSmall = false
@@ -455,98 +507,8 @@ func clock(_ d: Date) -> String {
     d.formatted(Calendar.current.isDateInToday(d) ? .dateTime.hour().minute() : .dateTime.day().month(.abbreviated).hour().minute())
 }
 
-struct PlayerView: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        @Bindable var model = model
-        if let s = model.current {
-            HStack(spacing: 18) {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 8) { Text(megahertz(s.hz)).font(.largeTitle.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7); BookmarkButton(signal: s).font(.title2) }
-                    HStack(spacing: 6) {
-                        Text(model.bookmarks.at(s)?.name ?? s.station ?? s.title).foregroundStyle(.secondary).lineLimit(1)
-                        if !DecodedPanel.suits(s, model) { InfoButton(about: model.explanation(s)) }
-                    }
-                    Text(state(s)).font(.callout).lineLimit(1)
-                    if model.playing == .live {
-                        HStack {
-                            Picker("Mode", selection: Binding(get: { s.mode }, set: { model.listen(hz: s.hz, mode: $0) })) {
-                                ForEach(Mode.allCases.filter { $0 != .none }, id: \.self) { Text($0.title) }
-                            }
-                            .labelsHidden().fixedSize()
-                            let step = s.mode == .wfm ? 50_000.0 : s.mode == .usb || s.mode == .lsb || s.mode == .cw ? 50 : 1_000
-                            Button("Lower", systemImage: "minus") { model.listen(hz: s.hz - step, mode: s.mode) }.help("Tune down")
-                            Button("Higher", systemImage: "plus") { model.listen(hz: s.hz + step, mode: s.mode) }.help("Tune up")
-                        }
-                        .labelStyle(.iconOnly)
-                    }
-                }
-                .frame(minWidth: 230, maxWidth: 270, alignment: .leading)
-                VStack(spacing: 8) {
-                    if model.playing == .live { WaterfallView(signal: s) } else { LoopView(signal: s); if !model.keyed.marks.isEmpty { KeysView(color: s.category.color) } }
-                    if let words = model.playing == .loop ? model.words(s) : model.playingRecording?.words?.text, !words.isEmpty {
-                        Text(words).lineLimit(3).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).help("Written down by the Mac, so expect mistakes.")
-                    } else if let text = s.text, model.playing == .live ? model.guidance(s) == nil && (s.mode != .cw || BandPlan.landmark(near: s.hz).map({ $0.teletype == nil }) == true) : !DecodedPanel.suits(s, model) {     // where it has its own place above, it isn't repeated
-                        Text(text.onOneLine).font(s.mode == .cw ? .body.monospaced() : .body).lineLimit(1).truncationMode(s.mode == .cw ? .head : .tail)
-                            .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    if s.mode == .wfm, let about = s.about, let line = about.line(at: Date()) {
-                        let urgent = [.alarm, .traffic].contains(about.current(at: Date()))
-                        Text(line).font(.callout).foregroundStyle(urgent ? .primary : .secondary).fontWeight(urgent ? .semibold : .regular).lineLimit(2).help(line)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                VStack(alignment: .trailing, spacing: 10) {
-                    if let r = model.playingRecording {
-                        HStack {
-                            Button("Previous", systemImage: "backward.fill") { model.playNext(-1) }.help("The recording before this one")
-                            Button("Next", systemImage: "forward.fill") { model.playNext() }.help("The recording after this one")
-                            Button(r.saved ? "Saved" : "Save", systemImage: r.saved ? "books.vertical.fill" : "books.vertical") { model.save(r, !r.saved) }.help(r.saved ? "Remove from the library" : "Keep in the library")
-                            Button("Tune In", systemImage: "antenna.radiowaves.left.and.right") { model.listen(hz: r.hz, mode: r.mode) }.help("Go to this frequency and listen live").disabled(!model.running)
-                        }
-                        .labelStyle(.iconOnly)
-                    } else {
-                        Picker("Play", selection: Binding(get: { model.playing ?? .live }, set: { $0 == .live ? model.listen(s) : model.playLoop(s) })) {
-                            Text("Live").tag(AppModel.Playing.live)
-                            Text("Recording").tag(AppModel.Playing.loop)
-                        }
-                        .pickerStyle(.segmented).labelsHidden().fixedSize().disabled(s.loop == nil)
-                    }
-                    if model.playing == .loop {
-                        let saved = model.savedLoop(s)
-                        Button(saved == nil ? "Save to Library" : "Saved", systemImage: saved == nil ? "books.vertical" : "books.vertical.fill") { model.saveLoop(s) }.disabled(saved != nil)
-                    }
-                    HStack { Image(systemName: "speaker.wave.2"); Slider(value: $model.volumeHere, in: 0...1).frame(width: 120) }.accessibilityLabel("Volume").help("The volume on this frequency. It is remembered.")
-                    HStack {
-                        Menu {
-                            Picker("Noise filter on this frequency", selection: $model.filteringHere) { ForEach(VoiceFilter.Use.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.inline)
-                            Picker("Noise to take away", selection: $model.strengthHere) { ForEach(VoiceFilter.Strength.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.inline).disabled(model.filteringHere == .off)
-                            if model.habit != nil { Divider(); Button("Use the General Settings Here") { model.forgetHabit() } }
-                        } label: { Label("Noise filter", systemImage: model.isFiltering ? "person.wave.2.fill" : "person.wave.2") }
-                        .labelStyle(.iconOnly).fixedSize().help(model.isFiltering ? "The noise filter is on" : "The noise filter is off for this signal")
-                        if let r = model.playingRecording { ShareLink(item: model.file(r)) { Label("Share", systemImage: "square.and.arrow.up") }.labelStyle(.iconOnly) }
-                        else if s.loop != nil, !s.isByHand { ShareLink(item: model.loopFile(s)) { Label("Share", systemImage: "square.and.arrow.up") }.labelStyle(.iconOnly) }
-                        Button("Stop", systemImage: "stop.fill") { model.stopPlaying() }
-                    }
-                }
-                .fixedSize()
-            }
-            .padding(16).frame(height: 170).background(.bar)
-        }
-    }
-
-    private func state(_ s: Signal) -> String {
-        if let r = model.playingRecording { return "Recorded at \(r.start.formatted(date: Calendar.current.isDateInToday(r.start) ? .omitted : .abbreviated, time: .standard)), \(length(r.seconds))" }
-        if model.playing == .loop, let l = s.loop { return "Replaying \(Int(l.seconds)) s, recorded until \(clock(l.recorded)), \(ago(l.recorded))" }
-        let strength = "\(Int(max(0, model.level.snr))) dB above the noise"
-        if !model.level.open, s.mode == .nfm || s.mode == .am { return "Quiet now. You’ll hear the next transmission." }
-        return "Live, \(strength)"
-    }
-}
-
 /// The shape of the recording being played. A click or a drag goes to another place in it.
-private struct LoopView: View {
+struct LoopView: View {
     @Environment(AppModel.self) private var model
     let signal: Signal
     @State private var drag: Double?
@@ -596,7 +558,7 @@ private struct LoopView: View {
     private func place(_ seconds: Double) -> String { String(format: "%d:%02d", Int(seconds) / 60, Int(seconds) % 60) }
 }
 
-private struct WaterfallView: View {
+struct WaterfallView: View {
     @Environment(AppModel.self) private var model
     let signal: Signal
 

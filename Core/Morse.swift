@@ -33,6 +33,11 @@ enum Morse {
         return t
     }()
 
+    /// A text as dots and dashes, for people who want to see what they hear.
+    static func written(_ text: String) -> String {
+        text.uppercased().compactMap { c in alphabet.first { $0.value == c }?.key.replacingOccurrences(of: "-", with: "−").replacingOccurrences(of: ".", with: "·") }.joined(separator: "  ")
+    }
+
     /// `audio` at 24 kHz. `tones` is where the tone can be.
     static func read(_ audio: [Float], tones: ClosedRange<Double>) -> Reading? {
         MorseReader.read(audio, tones: tones)

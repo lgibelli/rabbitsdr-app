@@ -217,7 +217,7 @@ struct HowItWorks: Equatable {
 
         The bits are in the position of the wave: each step shifts it to one of four places. Every bit goes out twice in disguise, and further bytes are added for repairs, because the satellite has only a few watts and is never closer than 820 km.
         """,
-        reading: "The satellite’s speed changes the pitch of its signal, as with a passing ambulance, and the app follows that. It works out the steps of the wave, repairs mistakes, and puts the picture together strip by strip.")
+        reading: "The satellite’s speed changes the pitch of its signal, as with a passing ambulance, and the app follows that. It works out the steps of the wave, repairs mistakes, and puts the picture together strip by strip.\n\nIt looks for them about once a minute while one should be in the sky, but not while you listen live or the receiver stays with the sensors. During a pass, up to a quarter of an hour, nothing else is received.\n\nKeep the antenna away from the Mac’s power adapter, which can make noise on the satellites’ frequency. With the Airspy the app keeps one processor core busy as well, because that can make the adapter quieter.")
 
     // MARK: Voices and music
 
@@ -259,9 +259,24 @@ struct HowItWorks: Equatable {
     static let dab = HowItWorks(name: "DAB, digital radio", kind: "1,536 carriers side by side",
         idea: "One block carries a dozen or more stations at once, as data on 1,536 thin carriers, 1.5 MHz wide together.", reading: "That is wider than the app can take in at once, so it can’t play it.")
 
-    static let diary = HowItWorks(name: "The diary", kind: "One receiver, taking turns",
+    static let plan = HowItWorks(name: "How the receiver shares its time", kind: "One receiver, taking turns",
         idea: "All of this is in the air around your antenna at the same time, day and night. But a receiver hears only a small piece of it at once, less than a hundredth of the whole. So the diary isn’t complete. It tells what was sent while the receiver happened to be there.\n\nHow often something can be heard decides how long to wait for it. Planes send twice a second, so a few seconds are enough. A thermometer sends about once a minute, so the receiver has to stay that long. People talk whenever they like.",
-        reading: "While this page is open, the receiver goes round: planes, messages, voices, sensors, radio stations, ships, beacons. A round takes some minutes. It stays with a conversation for three minutes at most, so the Chatter page has only part of a longer one. With any other page open, the receiver stays until people have finished, if you left that on in Settings. Leave out what doesn’t interest you, and the others have their turn more often.\n\nOnly news gets a line: a thermometer when the temperature has changed, a station on FT8 when it wasn’t heard for six hours, a plane once an hour. On other pages the app goes on writing what it comes across.\n\nThe lines stay as long as your recordings. Only those about cars are gone when you quit. Planes and ships want everybody to know where they are, but nobody who drives by knows that their tyres can be heard.")
+        reading: "The receiver goes round: planes, voices, messages, sensors, new signals, ships, beacons, radio stations. A round takes some minutes, and most of it goes to voices. When somebody talks, it stays until they have finished, however long that takes, if you left that on. Switch off what doesn’t interest you, and the others have their turn more often. Stay Here keeps it with one of them, until you press Take Turns.\n\nOnly news gets a line in the diary: a thermometer when the temperature has changed, a station on FT8 when it wasn’t heard for six hours, a plane once an hour.\n\nThe lines stay as long as your recordings. Only those about cars are gone when you quit. Planes and ships want everybody to know where they are, but nobody who drives by knows that their tyres can be heard.")
+
+    static let reach = HowItWorks(name: "How far waves travel", kind: "Straight, along the ground, or by way of the sky",
+        idea: "Above about 30 MHz a wave travels nearly straight, like light. You receive what your antenna could see if nothing were in the way. The Earth is round, so a transmitter on a mast of 100 m is below your horizon after some 50 km. A plane at cruising height can be heard over 400 km, and a satellite over thousands.\n\nBelow that, waves have two more ways. Long and medium waves follow the ground for hundreds of kilometres. Short waves go up to the ionosphere, layers high in the air that the sun has charged, and come down again far away, sometimes after several such jumps. So what you hear changes with the hour, the season and the spots on the sun. Towards noon the higher short waves go farthest. After dark it’s the lower ones, and medium wave stations from far away appear.",
+        reading: "The app knows the frequency, so it knows how a signal most likely came, and sorts its pages by that. 30 MHz is a rule of thumb and not a border. CB radio at 27 MHz is mostly the neighbourhood, but on some days it’s another continent, and in some weather FM stations from several hundred kilometres away come in.\n\nWireless thermometers and tyres send with a few thousandths of a watt, from inside a house or a wheel. That ends after a hundred metres or so.\n\nPeople and computers use every kind of wave, so those pages have signals from near and far.")
+
+    /// Everything the app can explain, for the page where it's all together.
+    static let groups: [(name: String, all: [HowItWorks])] = [
+        ("The air and the receiver", [reach, plan, finding]),
+        ("Voices and radio stations", [radio, broadcast, dab, narrow, sideband, repeater, morse]),
+        ("Aircraft and ships", [planes, airband, airport, acars, vor, landing, beacon, ships, navtex]),
+        ("Satellites and pictures", [orbits, weatherSatellite, sstv]),
+        ("Messages and data", [ft8, ft4, wspr, packet, teletype, navy, unread]),
+        ("Beacons and clocks", [dcf77, rwm, clock, standard, beaconProject]),
+        ("Around the house", [thermometer, tyre]),
+    ]
 
     // MARK: At 433.92 MHz
 

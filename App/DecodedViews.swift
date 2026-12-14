@@ -5,11 +5,9 @@ struct MessagesView: View {
     @Environment(AppModel.self) private var model
     var messages: [Message]
     var waiting = "Nothing read yet"
-    var detail = "The receiver visits the digital frequencies in turn. Tune in to one to stay there."
+    var detail = "FT8 stations take turns of 15 seconds, WSPR stations of two minutes. What they send appears here once it is complete."
     /// What a click on a message does, if anything.
     var pick: ((Message) -> Void)?
-    /// Leaves out what the page says anyway, so that the messages themselves have room.
-    var isNarrow = false
     @State private var selected: UUID?
 
     var body: some View {
@@ -19,10 +17,8 @@ struct MessagesView: View {
                     TableColumn("Time") { m in
                         Text(m.time, format: Calendar.current.isDateInToday(m.time) ? .dateTime.hour().minute().second() : .dateTime.day().month(.abbreviated).hour().minute()).monospacedDigit().lineLimit(1)
                     }.width(min: 66, ideal: 90, max: 120)
-                    if !isNarrow {
-                        TableColumn("Mode") { Text($0.kind.rawValue) }.width(60)
-                        TableColumn("Frequency") { Text(String(format: "%.3f", $0.hz / 1e6)).monospacedDigit() }.width(66)
-                    }
+                    TableColumn("Mode") { Text($0.kind.rawValue) }.width(60)
+                    TableColumn("Frequency") { Text(String(format: "%.3f", $0.hz / 1e6)).monospacedDigit() }.width(66)
                     TableColumn("Message") { m in Text(m.line).fontWeight(.medium).lineLimit(1).help(m.text).textSelection(.enabled) }
                     TableColumn("What it means") { m in Text(m.meaning).foregroundStyle(.secondary).lineLimit(1).help(m.meaning) }
                     TableColumn("Strength") { m in Text(m.snr.map { "\(Int($0)) dB" } ?? "").monospacedDigit() }.width(58)
@@ -38,64 +34,68 @@ struct MessagesView: View {
     }
 }
 
-/// What the signal being played says, live or in its recording, shown in the way that suits it. Nothing appears where there is nothing to decode.
-struct DecodedPanel: View {
+/// The newest messages around one signal, two lines each, for the narrow column beside the page.
+private struct MessageLines: View {
+    let messages: [Message], waiting: String
+    private static let most = 30
+    var body: some View {
+        if messages.isEmpty { Text(waiting).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) } else {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(messages.prefix(Self.most)) { m in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(m.time, format: Calendar.current.isDateInToday(m.time) ? .dateTime.hour().minute().second() : .dateTime.day().month(.abbreviated).hour().minute()).font(.callout).foregroundStyle(.secondary).monospacedDigit()
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(m.line).fontWeight(.medium).lineLimit(2).textSelection(.enabled)
+                            if !m.meaning.isEmpty { Text(m.meaning).font(.callout).foregroundStyle(.secondary).lineLimit(2) }
+                        }
+                        Spacer(minLength: 4)
+                        if let v = m.snr { Text("\(Int(v)) dB").font(.callout).foregroundStyle(.secondary).monospacedDigit() }
+                    }
+                    .padding(.vertical, 6).help(m.text)
+                    Divider()
+                }
+                if messages.count > Self.most { Text("\(messages.count - Self.most) more are under \(messages[0].kind == .acars ? Subject.aircraft.title : Subject.data.title).").font(.callout).foregroundStyle(.secondary).padding(.top, 8) }
+            }
+        }
+    }
+}
+
+/// What a signal says, live or in its recording, shown in the way that suits it. Nothing appears where there is nothing to decode.
+struct DecodedView: View {
     @Environment(AppModel.self) private var model
-    @AppStorage("explains") private var explains = true
+    let signal: Signal
 
     /// Whether this kind of signal has a display at all.
     static func suits(_ s: Signal, _ model: AppModel) -> Bool {
         if model.guidance(s) != nil || isNavigation(s) { return true }
         let mark = BandPlan.landmark(near: s.hz)
-        // A recording has nothing that still arrives.
-        guard model.playing == .live else { return s.mode == .cw && (mark?.isNavy == true || s.text != nil && mark?.isClock != true && mark?.teletype == nil) }
-        if model.picture?.signal == s.id || !model.currentMessages.isEmpty { return true }
+        // Nothing new arrives unless somebody listens live, but what came before can still be read.
+        guard isLive(s, model) else {
+            return s.mode == .cw && (mark?.isNavy == true || s.text != nil && mark?.isClock != true && mark?.teletype == nil) || mark?.isClock == true && model.ticking[s.id] != nil || !model.messages(around: s).isEmpty
+        }
+        if model.picture?.signal == s.id || !model.messages(around: s).isEmpty { return true }
         return s.category == .digital || s.mode == .cw || s.mode == .lrpt || mark?.isData == true || mark?.name.contains("packet") == true
     }
-
+    private static func isLive(_ s: Signal, _ model: AppModel) -> Bool { model.playing == .live && model.current?.id == s.id }
     private static func isNavigation(_ s: Signal) -> Bool { s.mode == .am && s.category == .beacon && (108e6...118e6).contains(s.hz) }
 
     var body: some View {
-        if let s = model.current {
-            let about = model.explanation(s)
-            VStack(spacing: 0) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(about.name).font(.headline).lineLimit(1).layoutPriority(1)
-                    Text(about.kind).foregroundStyle(.secondary).lineLimit(1).help(about.kind)
-                    Spacer()
-                    Toggle("How It Works", isOn: $explains).toggleStyle(.button).fixedSize()
-                }
-                .padding(.horizontal, 16).padding(.vertical, 7)
-                Divider()
-                GeometryReader { geo in
-                    let side = explains ? min(380, max(240, geo.size.width * 0.36)) : 0
-                    HStack(spacing: 0) {
-                        decoded(s, isNarrow: geo.size.width - side < 600).frame(maxWidth: .infinity, maxHeight: .infinity)
-                        if explains {
-                            Divider()
-                            ScrollView { Explanation(about: about).padding(.horizontal, 16).padding(.vertical, 12) }
-                                .frame(width: side).id(about.name)
-                        }
-                    }
-                }
+        let s = signal, live = Self.isLive(s, model), mark = BandPlan.landmark(near: s.hz)
+        Group {
+            if live, let p = model.picture, p.signal == s.id { PictureView(picture: p.picture) }
+            else if let g = model.guidance(s) { GuidanceView(guidance: g, station: s.station) }
+            else if Self.isNavigation(s) {
+                note(live ? "Measuring your direction" : "Your direction isn’t known yet",
+                     live ? "It takes a few seconds if this is a beacon and strong enough. Electronics nearby can look like one in the list, but send nothing to measure."
+                          : "The app measures it while it receives the beacon, not from the recording. Press Tune In to try now. If nothing appears, it’s too weak, or not a beacon at all.")
             }
-            .frame(height: s.mode == .lrpt || BandPlan.landmark(near: s.hz)?.isClock == true ? 356 : 252).frame(maxWidth: .infinity)
+            else if mark?.isClock == true { ClockView(signal: s) }
+            else if mark?.teletype != nil { TeletypeView(signal: s, isLive: live).id(s.id) }
+            else if s.mode == .cw { MorseView(signal: s) }
+            else if s.mode == .lrpt { SatelliteWaitView(state: model.satellite.flatMap { $0.signal == s.id && Date().timeIntervalSince($0.at) < 30 ? $0.state : nil }) }
+            else { MessageLines(messages: model.messages(around: s), waiting: waiting(s)) }
         }
-    }
-
-    @ViewBuilder private func decoded(_ s: Signal, isNarrow: Bool) -> some View {
-        if model.playing == .live, let p = model.picture, p.signal == s.id { PictureView(picture: p.picture) }
-        else if let g = model.guidance(s) { GuidanceView(guidance: g, station: s.station) }
-        else if Self.isNavigation(s) {
-            ContentUnavailableView(model.playing == .live ? "Measuring your direction" : "Your direction isn’t known yet", systemImage: "safari",
-                                   description: Text(model.playing == .live ? "It takes a few seconds if this is a beacon and strong enough. Electronics nearby can look like one in the list, but send nothing to measure."
-                                                                            : "The app measures it while it receives the beacon, not from the recording. Press Tune In to try now. If nothing appears, it’s too weak, or not a beacon at all."))
-        }
-        else if BandPlan.landmark(near: s.hz)?.isClock == true { ClockView(signal: s) }
-        else if BandPlan.landmark(near: s.hz)?.teletype != nil { TeletypeView(signal: s).id(s.id) }
-        else if s.mode == .cw { MorseView(signal: s) }
-        else if s.mode == .lrpt { SatelliteWaitView(state: model.satellite.flatMap { $0.signal == s.id && Date().timeIntervalSince($0.at) < 30 ? $0.state : nil }) }
-        else { MessagesView(messages: model.currentMessages, waiting: "Waiting for a message", detail: waiting(s), isNarrow: isNarrow) }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func waiting(_ s: Signal) -> String {
@@ -107,18 +107,21 @@ struct DecodedPanel: View {
     }
 }
 
+/// What is going on, where there is nothing to show yet.
+private func note(_ title: String, _ text: String) -> some View {
+    VStack(alignment: .leading, spacing: 3) { Text(title).fontWeight(.semibold); Text(text).foregroundStyle(.secondary) }.fixedSize(horizontal: false, vertical: true)
+}
+
 private struct SatelliteWaitView: View {
     @Environment(AppModel.self) private var model
     let state: WeatherSatellite.State?
     var body: some View {
         if let state, state.frames == 0 {
-            ContentUnavailableView("A satellite is there, but too weak", systemImage: "antenna.radiowaves.left.and.right",
-                                   description: Text("The signal is at \(Int(state.quality.rounded())) dB; a picture needs about 5. It gets stronger as the satellite climbs. An antenna outdoors with a free view of the sky helps most."))
-        } else if state != nil { ContentUnavailableView("Receiving a picture", systemImage: "cloud.sun.rain", description: Text("The first lines appear in a few seconds.")) }
+            note("A satellite is there, but too weak", "The signal is at \(Int(state.quality.rounded())) dB; a picture needs about 5. It gets stronger as the satellite climbs. An antenna outdoors with a free view of the sky helps most.")
+        } else if state != nil { note("Receiving a picture", "The first lines appear in a few seconds.") }
         else {
             let next = model.passes(after: Date()).first { $0.rises > Date() }
-            ContentUnavailableView("No satellite received right now", systemImage: "cloud.sun.rain",
-                                   description: Text((next.map { "The next one passes from \($0.begins) to \(moment($0.sets)). " } ?? "They pass a few times a day for about ten minutes. ") + "You don’t have to wait here: the app looks for them by itself and keeps the pictures."))
+            note("No satellite received right now", (next.map { "The next one passes from \($0.begins) to \(moment($0.sets)). " } ?? "They pass a few times a day for about ten minutes. ") + "You don’t have to wait here: the app looks for them by itself and keeps the pictures.")
         }
     }
 }
@@ -130,29 +133,31 @@ struct SatellitePictures: View {
         let past = model.recordings.filter { $0.kind == .picture && $0.category == .satellite }
         let now = model.picture.flatMap { p in model.satellite.flatMap { $0.signal == p.signal && p.picture.progress < 1 && Date().timeIntervalSince($0.at) < 30 ? p.picture : nil } }
         if now != nil || !past.isEmpty {
-            ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 14) {
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: 18, alignment: .topLeading)], alignment: .leading, spacing: 18) {
                     if let now, let image = now.image { tile("Receiving now", now.note ?? "", bold: true) { Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit) } }
                     ForEach(past) { r in
                         Button { NSWorkspace.shared.open(model.file(r)); model.mark([r], heard: true) } label: {
-                            tile(r.start.formatted(.dateTime.weekday().hour().minute()), r.text ?? "", bold: !r.heard) { Thumbnail(url: model.file(r)) }
+                            tile(r.start.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute()), r.text ?? "", bold: !r.heard) { Thumbnail(url: model.file(r)) }
                         }
                         .buttonStyle(.plain).help("Open the picture")
                     }
                 }
-                .padding(.horizontal, 16).padding(.vertical, 12)
+                .padding(16)
             }
-            .frame(height: 210)
-            Divider()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            ContentUnavailableView("No pictures yet", systemImage: "cloud.sun.rain", description: Text(model.watchesSatellites ? "The app takes one by itself when a weather satellite passes high enough. An antenna outdoors with a free view of the sky helps most." : "Weather pictures are left out in the receiver’s plan, under Now."))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
     private func tile(_ title: String, _ text: String, bold: Bool, @ViewBuilder _ image: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            image().frame(maxHeight: 138, alignment: .top).frame(minWidth: 120, alignment: .leading)
+            image().frame(maxHeight: 240, alignment: .top)
             Text(title).fontWeight(bold ? .bold : .regular)
-            Text(text).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+            Text(text).font(.callout).foregroundStyle(.secondary).lineLimit(2)
         }
-        .frame(maxWidth: 420, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -208,14 +213,14 @@ private struct MorseView: View {
     var body: some View {
         if BandPlan.landmark(near: signal.hz)?.isNavy == true {
             let proven = signal.station != nil
-            ContentUnavailableView(proven ? "This really is a navy’s transmitter" : "Checking what this is", systemImage: proven ? "lock" : "waveform.badge.magnifyingglass",
-                                   description: Text(proven ? "It has the rhythm they use to reach submarines, 200 bits a second. The messages are encrypted, so only the fleet can read them."
-                                                            : "Power supplies hum down here too. A navy’s transmitter gives itself away by its exact rhythm, which takes about half a minute to recognise."))
+            note(proven ? "This really is a navy’s transmitter" : "Checking what this is",
+                 proven ? "It has the rhythm they use to reach submarines, 200 bits a second. The messages are encrypted, so only the fleet can read them."
+                        : "Power supplies hum down here too. A navy’s transmitter gives itself away by its exact rhythm, which takes about half a minute to recognise.")
         } else if let text = signal.text {
-            ScrollView { Text(text).font(.title2.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(16) }.defaultScrollAnchor(.bottom)
+            ScrollView { Text(text).font(.title3.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(12) }.defaultScrollAnchor(.bottom)
+                .frame(maxHeight: 220).fixedSize(horizontal: false, vertical: true).background(.quaternary.opacity(0.4), in: .rect(cornerRadius: 8))
         } else {
-            ContentUnavailableView("Listening for Morse code", systemImage: "ellipsis",
-                                   description: Text("Letters appear here once the sender’s speed is clear, usually after ten seconds. A new line means a pause, often because the other one begins."))
+            note("Listening for Morse code", "Letters appear here once the sender’s speed is clear, usually after ten seconds. A new line means a pause, often because the other one begins.")
         }
     }
 }
@@ -229,50 +234,42 @@ private struct LongText: View {
 /// What is being sent right now, next to the messages that came in whole.
 private struct TeletypeView: View {
     @Environment(AppModel.self) private var model
-    let signal: Signal
+    let signal: Signal, isLive: Bool
     @State private var chosen = "now"
 
     var body: some View {
-        let messages = model.currentMessages
-        HStack(spacing: 0) {
+        let messages = model.messages(around: signal), shown = messages.first { $0.id.uuidString == chosen } ?? (isLive ? nil : messages.first)
+        VStack(alignment: .leading, spacing: 8) {
             if !messages.isEmpty {
-                List(selection: $chosen) {
-                    Text("On the air now").tag("now")
-                    ForEach(messages) { m in
-                        VStack(alignment: .leading) {
-                            Text(m.meaning).lineLimit(2)
-                            Text(m.time, format: .dateTime.weekday().hour().minute()).font(.callout).foregroundStyle(.secondary)
-                        }
-                        .help(m.meaning).tag(m.id.uuidString)
-                    }
+                Picker("Text", selection: Binding { shown?.id.uuidString ?? "now" } set: { chosen = $0 }) {
+                    if isLive { Text("On the air now").tag("now"); Divider() }
+                    ForEach(messages.prefix(40)) { m in Text("\(m.time.formatted(.dateTime.weekday().hour().minute())), \(m.meaning)").tag(m.id.uuidString) }
                 }
-                .frame(width: 270)
-                Divider()
+                .labelsHidden()
             }
-            if let m = messages.first(where: { $0.id.uuidString == chosen }) { LongText(text: m.text) }
-            else if model.playing == .live, let text = signal.text { LongText(text: text).defaultScrollAnchor(.bottom) }
+            if let shown { page(LongText(text: shown.text)) }
+            else if isLive, let text = signal.text { page(LongText(text: text).defaultScrollAnchor(.bottom)) }
             else {
-                ContentUnavailableView("Waiting for text", systemImage: "printer",
-                                       description: Text("The first letters appear about ten seconds after a transmission begins. " + (BandPlan.landmark(near: signal.hz)?.teletype?.kind == .navtex
-                                           ? "The stations take turns of ten minutes, so it may stay quiet until the next one in reach has its turn." : "The weather service sends nearly all the time.")))
+                note("Waiting for text", "The first letters appear about ten seconds after a transmission begins. " + (BandPlan.landmark(near: signal.hz)?.teletype?.kind == .navtex
+                    ? "The stations take turns of ten minutes, so it may stay quiet until the next one in reach has its turn." : "The weather service sends nearly all the time."))
             }
         }
     }
+    private func page(_ text: some View) -> some View { text.frame(height: 260).background(.quaternary.opacity(0.4), in: .rect(cornerRadius: 8)) }
 }
 
 private struct PictureView: View {
     let picture: Picture
     var body: some View {
-        HStack(spacing: 20) {
-            if let image = picture.image { Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit) }
+        VStack(alignment: .leading, spacing: 12) {
+            if let image = picture.image { Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit).frame(maxHeight: 420) }
             VStack(alignment: .leading, spacing: 8) {
                 Text(picture.progress < 1 ? "Receiving a picture" : "Picture received").font(.title2.weight(.semibold))
                 Text("\(picture.mode), \(picture.width) by \(picture.height) points").foregroundStyle(.secondary)
-                if picture.progress < 1, let note = picture.note { HStack { ProgressView().controlSize(.small); Text(note) }; Text("The satellite sends it line by line as it flies. It is kept when the pass is over.").foregroundStyle(.secondary).frame(maxWidth: 300, alignment: .leading) }
-                else if picture.progress < 1 { ProgressView(value: picture.progress).frame(width: 220) } else { Text("It is in Recordings, where you can save or share it.").foregroundStyle(.secondary) }
+                if picture.progress < 1, let note = picture.note { HStack { ProgressView().controlSize(.small); Text(note) }; Text("The satellite sends it line by line as it flies. It is kept when the pass is over.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                else if picture.progress < 1 { ProgressView(value: picture.progress).frame(width: 220) } else { Text("It is under All recordings, where you can save or share it.").foregroundStyle(.secondary) }
             }
         }
-        .padding(12)
     }
 }
 
@@ -292,26 +289,25 @@ private struct ClockView: View {
         if let t = model.ticking[signal.id], !t.state.rows.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline) {
-                    if compares.wrappedValue, let r = t.state.check {
-                        Text(ClockCompareView(signal: signal, state: t.state).headline(r)).font(.headline).monospacedDigit()
-                    } else {
-                        Text(title(t.state)).font(.headline).monospacedDigit()
-                        if !compares.wrappedValue { Text(detail(t.state)).foregroundStyle(.secondary).lineLimit(1) }
-                    }
+                    Picker("Show", selection: compares) { Text("Compare Clocks").tag(true); Text("Last Minute").tag(false) }.pickerStyle(.segmented).labelsHidden().fixedSize()
                     Spacer()
                     if Date().timeIntervalSince(t.at) > 5 { Text("Received \(ago(t.at))").foregroundStyle(.secondary) }
-                    Picker("Show", selection: compares) { Text("Compare Clocks").tag(true); Text("Last Minute").tag(false) }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                }
+                if compares.wrappedValue, let r = t.state.check {
+                    Text(ClockCompareView(signal: signal, state: t.state).headline(r)).fontWeight(.semibold).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text(title(t.state)).fontWeight(.semibold).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                    if !compares.wrappedValue { Text(detail(t.state)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                 }
                 if compares.wrappedValue { ClockCompareView(signal: signal, state: t.state) } else {
-                Canvas { draw(t.state, $0, $1) }
+                Canvas { draw(t.state, $0, $1) }.frame(height: 130)
                     .accessibilityLabel("The last minute, one column for each second").accessibilityValue(title(t.state))
                 if isCoded || station == .rwm { Canvas { name(t.state, $0, $1) }.frame(height: isCoded ? 30 : 16).accessibilityHidden(true) }
                 if let m = t.state.minute, isCoded { Divider(); MinuteReading(minute: m) }
                 if station == .rwm { Divider(); Programme(earth: t.state.earth) }
                 }
             }
-            .padding(.horizontal, 16).padding(.vertical, 10)
-        } else { ContentUnavailableView("Listening for the seconds", systemImage: "clock", description: Text("The first ones appear after five seconds.")) }
+        } else { note("Listening for the seconds", "The first ones appear after five seconds.") }
     }
 
     private func title(_ s: TimeSignal.State) -> String {
@@ -364,7 +360,7 @@ private struct MinuteReading: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ViewThatFits(in: .horizontal) { row(17); row(14); row(11); row(9) }
+            ViewThatFits(in: .horizontal) { row(17); row(14); row(11); Flow(spacing: 10) { ForEach(TimeSignal.parts, id: \.name) { part($0, 13) } } }
             Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -450,17 +446,16 @@ private struct GuidanceView: View {
     var body: some View {
         switch guidance {
         case .bearing(let degrees, let spread, let turn):
-            HStack(spacing: 20) {
-                CompassView(degrees: degrees).frame(width: 190, height: 190)
+            VStack(alignment: .leading, spacing: 10) {
+                CompassView(degrees: degrees).frame(width: 190, height: 190).frame(maxWidth: .infinity)
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("You are \(Compass.name(degrees)) of \(station ?? "the beacon")").font(.title2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                    Text("You are \(Compass.name(degrees)) of \(station ?? "the beacon")").font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                     Text("\(Int(degrees.rounded()) % 360)° from magnetic north\(turn.north.isEmpty ? "" : spread < 2 ? ", give or take a degree or two" : ", but the readings scatter by \(Int(spread.rounded()))°. Buildings and hills bend the result").")
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     if !turn.north.isEmpty { TurnView(turn: turn, degrees: degrees) }
                 }
-                .frame(maxWidth: 460, alignment: .leading)
+                .frame(maxWidth: 520, alignment: .leading)
             }
-            .padding(.horizontal, 16)
         case .landing(let side, let tones):
             VStack(spacing: 12) {
                 GeometryReader { geo in
@@ -471,16 +466,16 @@ private struct GuidanceView: View {
                         Circle().fill(Category.beacon.color).frame(width: 24, height: 24).offset(x: x - 12, y: 8)
                     }
                 }
-                .frame(width: 320, height: 40).accessibilityHidden(true)
-                Text(abs(side) < 0.1 ? "On the runway line" : "\(abs(side) > 0.95 ? "Far to" : "To") the \(side < 0 ? "left" : "right") of the runway line").font(.title2.weight(.semibold))
+                .frame(height: 40).frame(maxWidth: 420).accessibilityHidden(true)
+                Text(abs(side) < 0.1 ? "On the runway line" : "\(abs(side) > 0.95 ? "Far to" : "To") the \(side < 0 ? "left" : "right") of the runway line").font(.title3.weight(.semibold))
                 Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 4) {
                     tone("Left beam, 90 Hz", tones.x)
                     tone("Right beam, 150 Hz", tones.y)
                 }
                 Text("This beam guides landing aircraft to \(station.map { "the runway that identifies as \($0)" } ?? "a runway"). Left and right are as the pilot sees them.")
-                    .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 420)
+                    .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }
-            .padding(8)
+            .frame(maxWidth: .infinity)
         }
     }
 

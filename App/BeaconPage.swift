@@ -3,42 +3,45 @@ import SwiftUI
 /// Beacons and time signals: where they stand, and which of them get through.
 struct BeaconPage: View {
     @Environment(AppModel.self) private var model
+    /// Those that guide planes are on the page about aircraft.
+    let isForAircraft: Bool
     @AppStorage("beaconMap") private var showsMap = true
     @State private var chosen: String?
     @State private var remote = WorldMap.Remote()
 
+    private var choice: Choice { isForAircraft ? Choice(subject: .aircraft, beacons: true) : Choice(subject: .beacons) }
+
     var body: some View {
-        let all = Beacons.places(model.signals, project: model.project)
-        // What a signal says is shown below, and needs the room.
-        let reads = model.current.map { DecodedPanel.suits($0, model) } == true
+        let all = Beacons.places(model.signals, project: model.project).filter { ($0.kind == .aircraft) == isForAircraft }
         VStack(spacing: 0) {
+            if !isForAircraft {
+                PageHeader(Subject.beacons.title, "Stations that only say who they are, so that others can tell how far waves get today, and clocks that send the exact time.", about: .beaconProject)
+                Divider()
+            }
             HStack {
                 Text(summary(all)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Spacer()
-                if !reads { Toggle("Map", isOn: $showsMap).toggleStyle(.button) }
+                Toggle("Map", isOn: $showsMap).toggleStyle(.button)
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
             .onAppear { if let e = model.arrive(.beacon) { chosen = e.about } }
             Divider()
-            if reads { SignalList() } else if showsMap {
+            if showsMap {
                 // Ages grow also when nothing new arrives.
                 TimelineView(.periodic(from: .now, by: 20)) { map(all, $0.date) }.frame(maxWidth: .infinity, minHeight: 90, maxHeight: .infinity)
                 Divider()
-                SignalList().frame(minHeight: 90, maxHeight: 250)
-            } else {
-                MapView().padding([.horizontal, .top], 16)
-                SignalList()
-            }
+                SignalList(choice: choice).frame(minHeight: 90, maxHeight: 250)
+            } else { SignalsView(choice) }
         }
     }
 
     private func summary(_ all: [Beacon]) -> String {
         let heard = all.count { $0.heard != nil }
         // Named, but nobody knows where they are.
-        let lost = model.signals.filter { $0.category == .beacon && $0.mode == .am && $0.station.map { s in !all.contains { $0.id == s } } == true && ($0.hz > 108e6 || $0.hz < 1.8e6) }.compactMap(\.station)
+        let lost = !isForAircraft ? [] : model.signals.filter { $0.category == .beacon && $0.mode == .am && $0.station.map { s in !all.contains { $0.id == s } } == true && ($0.hz > 108e6 || $0.hz < 1.8e6) }.compactMap(\.station)
         var t = heard == 0 ? "No beacon with a known place received yet" : "\(heard) \(heard == 1 ? "beacon" : "beacons") received, \(all.count { $0.age() == .now }) in the last 2 hours"
         if !lost.isEmpty { t += ". The place of \(lost.prefix(4).joined(separator: ", "))\(lost.count > 4 ? " and \(lost.count - 4) more" : "") isn’t in the list of aircraft beacons." }
-        if model.running, !model.receiver.covers(300_000), !model.isDemo { t += ". The RTL-SDR starts at 500 kHz, so it can’t hear the simple aircraft beacons below that, nor the DCF77 and MSF clocks. The Airspy HF+ can." }
+        if model.running, !model.receiver.covers(300_000), !model.isDemo { t += isForAircraft ? ". The RTL-SDR starts at 500 kHz, so it can’t hear the simple beacons below that. The Airspy HF+ can." : ". The RTL-SDR starts at 500 kHz, so it can’t hear the DCF77 and MSF clocks. The Airspy HF+ can." }
         return t
     }
 

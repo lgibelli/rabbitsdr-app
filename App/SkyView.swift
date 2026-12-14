@@ -4,29 +4,46 @@ import SwiftUI
 /// The page about satellites: a globe with those that can be received, where they are from here, when the weather
 /// satellites pass, and what was received of them.
 struct SatellitePage: View {
+    enum Part: String, CaseIterable { case sky = "In the Sky", pictures = "Pictures", signals = "Signals" }
     @Environment(AppModel.self) private var model
     @AppStorage("skyOnlyUp") private var onlyUp = false
+    @AppStorage("satellitesPart") private var part = Part.sky
     @State private var chosen: Int?
     @State private var show: GlobeView.Show?
 
+    private var words: (String, HowItWorks) {
+        switch part {
+        case .sky: ("Where they are right now, and when weather satellites pass over you.", .orbits)
+        case .pictures: ("Weather satellites send what they see to anybody who listens. The app keeps the pictures.", .weatherSatellite)
+        case .signals: ("What was received in the bands for satellites.", .orbits)
+        }
+    }
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                GlobeView(sky: model.sky, place: model.place, onlyUp: onlyUp, chosen: $chosen, show: $show)
-                    .overlay(alignment: .bottomLeading) { credit }
-                    .frame(minWidth: 260, maxWidth: .infinity)
-                Divider()
-                SkyList(onlyUp: $onlyUp, chosen: $chosen, show: $show).frame(width: 400)
+            PageHeader(Subject.satellites.title, words.0, about: words.1) {
+                PartPicker(part: $part) { p in p == .sky ? 0 : p == .signals ? model.listed(Choice(subject: .satellites)).count : model.recordings.count { $0.kind == .picture && $0.category == .satellite } }
             }
-            .frame(minHeight: 250, maxHeight: .infinity)
             Divider()
-            PassesView { p in
-                guard let f = model.sky.first(where: { $0.satellite.name == p.satellite }) else { return }
-                chosen = f.id; show = .init(satellite: f.id, pass: p)
+            switch part {
+            case .sky:
+                HStack(spacing: 0) {
+                    GlobeView(sky: model.sky, place: model.place, onlyUp: onlyUp, chosen: $chosen, show: $show)
+                        .overlay(alignment: .bottomLeading) { credit }
+                        .frame(minWidth: 260, maxWidth: .infinity)
+                    Divider()
+                    SkyList(onlyUp: $onlyUp, chosen: $chosen, show: $show).frame(minWidth: 280, idealWidth: 400, maxWidth: 400)
+                }
+                .frame(minHeight: 250, maxHeight: .infinity)
+                Divider()
+                PassesView { p in
+                    guard let f = model.sky.first(where: { $0.satellite.name == p.satellite }) else { return }
+                    chosen = f.id; show = .init(satellite: f.id, pass: p)
+                }
+            case .pictures: SatellitePictures()
+            case .signals: SignalsView(Choice(subject: .satellites))
             }
-            SatellitePictures()
-            SignalList().frame(minHeight: 80, maxHeight: 170)
         }
+        .onAppear { if model.arrive(.picture) != nil { part = .pictures } }
     }
     private var credit: some View {
         // OpenStreetMap asks for this credit, always visible, with a link to its licence.

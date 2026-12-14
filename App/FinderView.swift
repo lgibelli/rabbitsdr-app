@@ -22,7 +22,7 @@ struct FinderView: View {
                 Spacer()
                 Toggle("Beep", systemImage: model.beeps ? "speaker.wave.2" : "speaker.slash", isOn: $model.beeps).toggleStyle(.button)
                     .help("One tone for each transmission, higher when it’s stronger")
-                if !model.listeningForSensors { Button("Listen") { model.startSensors() }.buttonStyle(.borderedProminent).disabled(!model.running) }
+                if model.playing == .live { Button("Go On Searching") { model.stopPlaying() }.buttonStyle(.borderedProminent).help("The search waits while you listen live") }
             }
             .padding(16)
             Divider()

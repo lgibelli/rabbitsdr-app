@@ -3,11 +3,13 @@ import SwiftUI
 @MainActor @Observable
 final class AppModel {
     enum Playing: Hashable { case live, loop, recording(Recording.ID) }
-    enum Page: Hashable { case signals(Category?), diary, sensors, crafts, chatter, recordings, library, messages, famous }
+    enum Page: Hashable { case today, now, subject(Subject), everything, bookmarks, library, recordings, famous, howItWorks }
     enum Sort: String, CaseIterable { case strength = "Strength", frequency = "Frequency", recent = "Last heard", busy = "Transmissions" }
 
     private(set) var signals: [Signal] = []
-    private(set) var activity: Scanner.Activity = .stopped("")
+    private(set) var activity: Scanner.Activity = .stopped("") { didSet { if Job.of(activity) != turns.job || turns.isEmpty { turns.note(Job.of(activity), at: Date()) } } }
+    /// Which job had the receiver when, in the last minutes.
+    private(set) var turns = TurnLog()
     private(set) var firstSweep: Double?
     private(set) var isDemo = false
     private(set) var running = false
@@ -18,22 +20,37 @@ final class AppModel {
     private(set) var waterfall = Waterfall()
     private(set) var level: (snr: Float, open: Bool) = (0, false)
 
-    private(set) var current: Signal?
-    private(set) var playing: Playing? { didSet { if playing != nil { replay.stop() } } }
+    private(set) var current: Signal? { didSet { if let current { picked = current } } }
+    private(set) var playing: Playing? { didSet { if playing != nil { replay.stop() }; if oldValue == .live, playing != .live { settle() } } }
+    /// What the column on the right is about. It stays there when the sound has stopped.
+    private(set) var picked: Signal?
+    /// Nil if it's about the signal itself and not about one of its recordings.
+    private var pickedID: Recording.ID?
+    var pickedRecording: Recording? { pickedID.flatMap { id in recordings.first { $0.id == id } } }
+    func pick(_ s: Signal?) { if s == nil, playing != nil { stopPlaying() }; picked = s; pickedID = nil }
 
-    var page: Page? = .signals(nil) {
-        didSet {
-            if oldValue == .sensors, page != .sensors { stopSensors() }
-            if oldValue != .sensors, page == .sensors, hunt != nil, playing == nil { startSensors() }
-            if oldValue == .crafts, page != .crafts { watch(nil); forgetCrafts() }
-            scanner?.prefer(digital: showsDigital)
-            if (oldValue == .diary) != (page == .diary) { shareTurns() }
+    var page: Page? = .today { didSet { if page != oldValue { sought = nil; goal = nil; if playing == nil { pick(nil) } } } }
+    var subject: Subject? { if case .subject(let s) = page { s } else { nil } }
+
+    /// What the receiver is doing, in one line.
+    var status: String {
+        func mhz(_ hz: Double) -> String { hz < 1e6 ? megahertz((hz / 100).rounded() * 100) : "\(String(format: "%.1f", hz / 1e6)) MHz" }
+        switch activity {
+        case .sweeping(let hz):
+            if let p = firstSweep { return "First look around: \(Int(p * 100)) %, at \(mhz(hz))" }
+            return "Looking for new signals at \(mhz(hz))"
+        case .recording(let hz, let n): return "Recording \(n) \(n == 1 ? "signal" : "signals") near \(mhz(hz))"
+        case .patrolling(let hz): return "Listening for voices at \(mhz(hz))"
+        case .following(let hz, let n): return "Recording \(n == 1 ? "a conversation" : "\(n) conversations") near \(mhz(hz))"
+        case .decoding(let hz, let what): return "Reading \(what) at \(mhz(hz))"
+        case .listening(let hz): return "You’re listening live at \(mhz(hz))"
+        case .sensors, .turn(.sensors): return "Listening for thermometers and tyres at 433.92 MHz"
+        case .crafts(.planes), .turn(.planes): return "Listening for planes at 1090 MHz"
+        case .crafts(.ships), .turn: return "Listening for ships at 162 MHz"
+        case .paused: return "Paused"
+        case .stopped: return "The receiver is off"
         }
     }
-    /// While one of these pages is open, the receiver looks only for messages.
-    var showsDigital: Bool { page == .messages || page == .signals(.digital) }
-    var missesConversations: Bool { showsDigital && running && plan.isOn && playing != .live }
-    var category: Category? { if case .signals(let c) = page { c } else { nil } }
 
     // MARK: Decoded
 
@@ -54,10 +71,10 @@ final class AppModel {
 
     private(set) var recordings: [Recording] = [] { didSet { recorded = Set(recordings.map(Self.id)) } }
     private(set) var channels: [Channel] = []
-    var plan = ChatterPlan() { didSet { if plan != oldValue { UserDefaults.standard.set(try? JSONEncoder().encode(plan), forKey: "plan"); scanner?.follow(plan) } } }
+    var plan = ChatterPlan() { didSet { if plan != oldValue { UserDefaults.standard.set(try? JSONEncoder().encode(plan), forKey: "plan"); scanner?.follow(plan); settle() } } }
     /// Days until recordings outside the library are deleted.
     /// Nil means never asked, and that means yes.
-    var watchesSatellites = UserDefaults.standard.object(forKey: "satellites") as? Bool ?? true { didSet { UserDefaults.standard.set(watchesSatellites, forKey: "satellites"); scanner?.watchSatellites(watchesSatellites) } }
+    var watchesSatellites = UserDefaults.standard.object(forKey: "satellites") as? Bool ?? true { didSet { UserDefaults.standard.set(watchesSatellites, forKey: "satellites"); scanner?.watchSatellites(watchesSatellites); planPasses() } }
     private(set) var satellite: (signal: String, state: WeatherSatellite.State, at: Date)?
     var keepDays = max(1, UserDefaults.standard.integer(forKey: "keepDays")) { didSet { UserDefaults.standard.set(keepDays, forKey: "keepDays"); store.days = keepDays; store.tidy(); mail.days = keepDays; mail.tidy() } }
     /// The general settings for the sound. A frequency can have its own, see `habits`.
@@ -71,7 +88,7 @@ final class AppModel {
     private(set) var cars: [Car] = []
     private(set) var strangers: [Stranger] = []
     /// Where a converter between antenna and receiver puts 433.92 MHz, in MHz.
-    var converted = UserDefaults.standard.double(forKey: "converted") { didSet { UserDefaults.standard.set(converted, forKey: "converted") } }
+    var converted = UserDefaults.standard.double(forKey: "converted") { didSet { UserDefaults.standard.set(converted, forKey: "converted"); if applied == .sensors { applied = nil }; settle() } }
     var query = ""
     var sort = Sort.strength
     var volume = UserDefaults.standard.object(forKey: "volume") == nil ? 0.8 : UserDefaults.standard.float(forKey: "volume") {
@@ -106,7 +123,7 @@ final class AppModel {
         if let data = try? Data(contentsOf: savedHabits), let h = try? JSONDecoder().decode(Habits.self, from: data) { habits = h }
         speaker.volume = volume
         speaker.finished = { [unowned self] in MainActor.assumeIsolated { self.playNext() } }
-        Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in MainActor.assumeIsolated { if !self.cars.isEmpty { Car.forget(&self.cars) } } }
+        Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in MainActor.assumeIsolated { if !self.cars.isEmpty { Car.forget(&self.cars) }; self.forgetCrafts(); self.planPasses() } }
         Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { _ in MainActor.assumeIsolated { self.store.tidy(); self.mail.tidy(); self.updateLists(); self.expectSatellites() } }
         loadBookmarks()
         FreshList.folder = home.appending(path: "Lists"); FreshList.forget(unlessFrom: Self.version)
@@ -126,10 +143,13 @@ final class AppModel {
     private(set) var sky: [Flying] = []
     private(set) var famous: [Famous] = []
     /// Where the user is, as typed in: a locator or degrees. Never leaves this Mac.
-    var typedPlace = UserDefaults.standard.string(forKey: "place") ?? "" { didSet { UserDefaults.standard.set(typedPlace, forKey: "place") } }
+    var typedPlace = UserDefaults.standard.string(forKey: "place") ?? "" { didSet { UserDefaults.standard.set(typedPlace, forKey: "place"); planPasses() } }
     private static let zone = Globe(zone: TimeZone.current.identifier)
     var place: Globe? { isDemo ? Globe(zone: "Europe/Berlin") : Globe(typedPlace) ?? Self.zone }
 
+    /// The pass going on, or the next one that climbs high enough for a picture. Worked out once a minute, because many places show it.
+    private(set) var nextPass: Pass?
+    private func planPasses() { let next = passes(after: Date()).first { $0.sets > Date() }; if next?.rises != nextPass?.rises || next?.satellite != nextPass?.satellite { nextPass = next } }
     func passes(after now: Date) -> [Pass] { watchesSatellites ? place.map { Pass.next(orbits, over: $0, after: now) } ?? [] : [] }
 
     /// Between passes, long conversations needn't be interrupted to look for a satellite. The place may be a few hundred
@@ -142,6 +162,7 @@ final class AppModel {
         let all = FreshList.orbits.data.map(Orbit.all) ?? Orbit.allBuiltIn, weather = all.filter { o in Orbit.builtIn.contains { $0.number == o.number } }
         orbits = weather.isEmpty ? Orbit.builtIn : weather
         sky = Flying.all(FreshList.satellites.data.flatMap(Satellite.list) ?? [], all)
+        planPasses()
         if !isDemo { expectSatellites() }
     }
 
@@ -228,7 +249,7 @@ final class AppModel {
         hf.clear()
         vhf = Strip(range: (chosen == .rtlsdr ? 48e6 : 60e6)...260e6)
         uhf = chosen == .rtlsdr ? Strip(range: 430e6...450e6) : nil
-        sensors = []; strangers = []; cars = []; crafts = []; watched = nil; hunt = nil
+        sensors = []; strangers = []; cars = []; crafts = []; watched = nil; hunt = nil; applied = nil; stay = nil; turns = TurnLog(); pick(nil)
         session += 1
         let id = session, speaker = speaker
         // Everything from the scanner's thread is handed to the main thread, and ignored once a newer session began.
@@ -253,11 +274,10 @@ final class AppModel {
         running = true
         scanner?.watchSatellites(watchesSatellites)
         readOrbits()
-        scanner?.prefer(digital: showsDigital)
         scanner?.start()
         // The Airspy can't reach the thermometers. An RTL-SDR beside it listens to nothing else.
         if chosen == .airspy, RTLSource.isConnected, let second = try? RTLSource() { sensorWatch = SensorWatch(second, burst: { b in main { self.received(b) } }, tyre: { t in main { self.received(t) } }, crafts: { c in main { self.received(c) } }) }
-        shareTurns()
+        settle()
     }
     private(set) var receiver = Receiver.airspy
     /// Nil for whichever is plugged in.
@@ -307,6 +327,7 @@ final class AppModel {
         if newest != lastSample { lastSample = newest; scribe.wake() }
         // What was tuned to by hand may turn out to be a signal that is in the list.
         if let c = current, let fresh = s.first(where: { $0.id == c.id && (!c.isByHand || $0.hz == c.hz && $0.mode == c.mode) }) ?? (c.isByHand && playing == .live ? signals.nearest(to: c.hz, c.mode) : nil) { current = fresh }
+        else if current == nil, let p = picked, let fresh = signals.first(where: { $0.id == p.id }) { picked = fresh }
         if Date().timeIntervalSince(lastSave) > 30 { save() }
     }
 
@@ -327,8 +348,10 @@ final class AppModel {
         // A bookmark only stands in for a signal. What is received there belongs to a real one.
         if s.isAway { return listen(hz: s.hz, mode: s.mode) }
         guard s.playable, running else { return }
+        pickedID = nil
         current = s
         playing = .live
+        applied = nil       // the scanner drops everything for this
         waterfall.clear()
         applySound()
         speaker.startLive()
@@ -346,6 +369,7 @@ final class AppModel {
 
     /// What a click on a signal in the list does. Its recording is what there surely is to hear; without one, the receiver goes there.
     func open(_ s: Signal) {
+        picked = s; pickedID = nil
         if s.loop == nil { listen(s) } else if playing == .loop, current?.id == s.id { stopPlaying() } else { playLoop(s) }
     }
     func canOpen(_ s: Signal) -> Bool { s.loop != nil || s.playable && running }
@@ -354,6 +378,7 @@ final class AppModel {
         repeats = true
         guard s.loop != nil, speaker.play(loops.audio(s.id), repeats: true) else { return }
         scanner?.stopListening()     // the receiver goes on exploring while a recording plays
+        pickedID = nil
         current = s
         playing = .loop
         applySound()
@@ -386,6 +411,7 @@ final class AppModel {
         scanner?.stopListening()
         repeats = again
         playing = .recording(r.id)
+        pickedID = r.id
         mark([r], heard: true)
         current = signals.first { $0.mode == r.mode && abs($0.hz - r.hz) < 50 }
             ?? Signal(id: Signal.byHand, hz: r.hz, mode: r.mode, name: r.name, band: r.band, category: r.category, snr: r.snr, firstSeen: r.start, lastSeen: r.start)
@@ -395,7 +421,7 @@ final class AppModel {
     /// After one recording comes the one received next.
     func playNext(_ step: Int = 1) {
         guard let r = playingRecording else { return stopPlaying() }
-        let list = (page == .library ? library : page == .recordings ? everything : chatter).filter { $0.kind != .picture }
+        let list = (page == .library ? library : page == .recordings ? everything : conversations).filter { $0.kind != .picture }
         guard let i = list.firstIndex(where: { $0.id == r.id }), list.indices.contains(i - step) else { return stopPlaying() }
         play(list[i - step])
     }
@@ -409,7 +435,7 @@ final class AppModel {
     func savedLoop(_ s: Signal) -> Recording? { s.loop.flatMap { l in recordings.first { $0.saved && $0.hz == s.hz && abs($0.start.addingTimeInterval($0.seconds).timeIntervalSince(l.recorded)) < 1 } } }
     func mark(_ list: [Recording], heard: Bool) { store.mark(list, heard: heard) }
     func save(_ r: Recording, _ on: Bool, note: String? = nil) { store.save(r, on, note: note) }
-    func delete(_ r: Recording) { if playing == .recording(r.id) { stopPlaying() }; store.delete([r]); tell { $0.forget(r.id) }; saveDiary() }
+    func delete(_ r: Recording) { if playing == .recording(r.id) { stopPlaying() }; if pickedID == r.id { pick(nil) }; store.delete([r]); tell { $0.forget(r.id) }; saveDiary() }
 
     func isHidden(_ hz: Double) -> Bool { plan.blocks(hz) || !plan.wants(hz) && constant.contains { abs($0.hz - hz) < ChatterPlan.width } }
     /// Frequencies left out because they never stop.
@@ -418,13 +444,18 @@ final class AppModel {
         let hidden = plan.blocked.map(\.hz) + constant.map(\.hz).filter { !plan.wants($0) }
         return matching(recordings.filter { r in r.kind == .chatter && !hidden.contains { abs($0 - r.hz) < ChatterPlan.width } })
     }
+    /// Not yet heard, whatever is being searched for.
+    var newConversations: Int { let hidden = plan.blocked.map(\.hz) + constant.map(\.hz).filter { !plan.wants($0) }; return recordings.count { r in r.kind == .chatter && !r.heard && !hidden.contains { abs($0 - r.hz) < ChatterPlan.width } } }
+    /// Where the conversations on the page come from: nil for near and far.
+    var distance: Distance?
+    var conversations: [Recording] { distance.map { d in chatter.filter { Distance.of($0.hz) == d } } ?? chatter }
     /// A frequency whose conversations aren't recorded, or wouldn't be if nobody had asked for them.
     struct Skipped: Identifiable { enum Why { case blocked, constant, wanted }; var hz: Double, name: String, why: Why; var id: Double { hz } }
     var skipped: [Skipped] {
         let all = plan.blocked.map { Skipped(hz: $0.hz, name: $0.name, why: .blocked) }
             + constant.filter { !plan.blocks($0.hz) }.map { Skipped(hz: $0.hz, name: BandPlan.band(at: $0.hz)?.name ?? "", why: plan.wants($0.hz) ? .wanted : .constant) }
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        return all.filter { s in q.isEmpty || [s.name, megahertz(s.hz)].contains { $0.lowercased().contains(q) } }.sorted { $0.hz < $1.hz }
+        return all.filter { s in (distance == nil || Distance.of(s.hz) == distance) && (q.isEmpty || [s.name, megahertz(s.hz)].contains { $0.lowercased().contains(q) }) }.sorted { $0.hz < $1.hz }
     }
     /// The newest conversation recorded there before it was skipped.
     func latest(on hz: Double) -> Recording? { recordings.filter { $0.kind == .chatter && abs($0.hz - hz) < ChatterPlan.width }.max { $0.start < $1.start } }
@@ -435,6 +466,8 @@ final class AppModel {
         var id: String { "\(Int((hz / 100).rounded()))-\(mode.rawValue)" }
     }
     private func counts(_ c: Channel) -> Bool { (c.transmissions ?? 0) > 0 && !plan.blocks(c.hz) && !c.isConstant() }
+    /// What is known about a place where people talk, such as the call sign of the repeater there.
+    func channel(of s: Signal) -> Channel? { channels.filter { abs($0.hz - s.hz) < ChatterPlan.width }.min { abs($0.hz - s.hz) < abs($1.hz - s.hz) } }
     func usage(of s: Signal) -> Channel? {
         guard [.am, .nfm, .usb, .lsb].contains(s.mode), ![.radio, .beacon, .digital].contains(s.category) else { return nil }
         return channels.filter { $0.mode == s.mode && abs($0.hz - s.hz) < (s.mode == .usb || s.mode == .lsb ? 1_500 : 60) && counts($0) }.min { abs($0.hz - s.hz) < abs($1.hz - s.hz) }
@@ -446,7 +479,7 @@ final class AppModel {
         let all = channels.filter(counts).map { c in
             Usage(hz: c.hz, mode: c.mode, name: bookmarks.name(c.hz, c.mode) ?? c.call ?? names[c.id] ?? BandPlan.band(at: c.hz)?.name ?? "", times: c.transmissions!, seconds: c.airtime ?? 0, last: c.lastUse ?? c.since, since: c.counted ?? c.since)
         }
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased(), list = all.filter { u in q.isEmpty || [u.name, megahertz(u.hz)].contains { $0.lowercased().contains(q) } }
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased(), list = all.filter { u in (distance == nil || Distance.of(u.hz) == distance) && (q.isEmpty || [u.name, megahertz(u.hz)].contains { $0.lowercased().contains(q) }) }
         switch usageOrder {
         case .times: return list.sorted { ($0.times, $0.seconds, $0.hz) > ($1.times, $1.seconds, $1.hz) }
         case .seconds: return list.sorted { ($0.seconds, $0.hz) > ($1.seconds, $1.hz) }
@@ -455,10 +488,6 @@ final class AppModel {
         }
     }
     var usageOrder = Usage.Order.times
-    /// On the Chatter page, either the recordings or the frequencies they come from.
-    var showsUsage = UserDefaults.standard.bool(forKey: "showsUsage") { didSet { UserDefaults.standard.set(showsUsage, forKey: "showsUsage") } }
-    /// Skipped frequencies are left out of the list of conversations until somebody wants to see them.
-    var showsSkipped = false
     var everything: [Recording] { matching(recordings) }
     var library: [Recording] { matching(recordings.filter(\.saved)) }
     func recordings(of s: Signal) -> [Recording] { recordings.filter { $0.mode == s.mode && abs($0.hz - s.hz) < (s.mode == .usb || s.mode == .lsb ? 600 : 50) } }
@@ -541,15 +570,13 @@ final class AppModel {
     }
     /// Messages from around the frequency being listened to.
     func explanation(_ s: Signal) -> HowItWorks {
-        let mine = s.id == current?.id
         if isAirport(s) { return .airport }
-        return .of(s, read: mine ? currentMessages.first?.kind : nil, guidance: guidance(s), picture: picture?.signal == s.id)
+        return .of(s, read: s.id == picked?.id ? messages(around: s).first?.kind : nil, guidance: guidance(s), picture: picture?.signal == s.id)
     }
     /// What was measured just now, or else the last time.
     func guidance(_ s: Signal) -> Guidance? { guidance[s.id] ?? s.direction }
-    var currentMessages: [Message] {
-        guard let s = current else { return [] }
-        return messages.filter { $0.hz >= s.hz - 100 && $0.hz <= s.hz + (s.mode == .usb ? 3_100 : 100) }
+    func messages(around s: Signal) -> [Message] {
+        messages.filter { $0.hz >= s.hz - 100 && $0.hz <= s.hz + (s.mode == .usb ? 3_100 : 100) }
     }
 
     func stopPlaying() {
@@ -599,17 +626,6 @@ final class AppModel {
     var listeningForSensors: Bool { activity == .sensors || hasSensorReceiver }
     var canReachSensors: Bool { isDemo || receiver == .rtlsdr || AirspySource.reachesSensors(converted: converted * 1e6) }
 
-    func startSensors() {
-        if let sensorWatch { return sensorWatch.find(homing()) }
-        guard running, canReachSensors else { return }
-        stopPlaying()
-        scanner?.listenForSensors(true, converted: converted * 1e6, for: homing())
-    }
-    func stopSensors() {
-        if let sensorWatch { return sensorWatch.find(nil) }
-        scanner?.listenForSensors(false)
-    }
-
     /// Plays the last message of a sensor.
     let replay = Replay()
     func play(_ t: Telegram, slowly: Bool = true) {
@@ -621,7 +637,8 @@ final class AppModel {
     var hunt: Hunt?
     func find(_ s: Sensor?) {
         hunt = s.map { Hunt(key: $0.id, rhythm: $0.rhythm) }
-        if s != nil || listeningForSensors { startSensors() }
+        if listensAlone == .sensors { applied = nil }      // it has to know what to look for
+        settle()
     }
     /// What the receiver needs to know for it.
     private func homing() -> Homing? {
@@ -648,29 +665,28 @@ final class AppModel {
 
     /// Those heard within the last minutes. They aren't saved, but the diary keeps a line for each.
     private(set) var crafts: [Craft] = []
+    func crafts(_ t: Craft.Traffic) -> [Craft] { crafts.filter { ($0.kind == .plane) == (t == .planes) } }
     /// What the second receiver was asked to listen for, if there is one.
     private var watched: Craft.Traffic?
+    /// What a receiver listens for and for nothing else.
     var watching: Craft.Traffic? { if hasSensorReceiver { return watched }; if case .crafts(let t) = activity { return t }; return nil }
-    func canWatch(_ t: Craft.Traffic) -> Bool { t == .ships || isDemo || receiver == .rtlsdr || hasSensorReceiver }
+    /// Between turns, those heard the last time stay in sight.
+    private static let remembered = 600.0
 
-    func watch(_ t: Craft.Traffic?) {
-        guard t == nil || running && canWatch(t!) else { return }
-        // After stopping, the last ones stay in sight. One from the diary is there from the beginning.
-        if t != nil, t != watching { crafts = [sought].compactMap { $0 }.map { var c = $0; c.measure(from: harbour); return c } }
-        if let sensorWatch { watched = t; sensorWatch.watch(t); return }
-        if t != nil { stopPlaying() } else if watching == nil { return }
-        scanner?.watch(t)
-    }
-    func forgetCrafts() { sought = nil; crafts = [] }
     private func received(_ c: [Craft]) {
-        let here = harbour
-        if page == .diary {
-            for x in c { known[x.id] = x }
-            return tell { $0.heard(c, from: here, at: Date()) }
+        let here = harbour, now = Date()
+        tell { $0.heard(c, from: here, at: now) }
+        crafts = Craft.merging(c.map { var c = $0; c.measure(from: here); return c }, into: crafts)
+        for x in c { known[x.id] = crafts.first { $0.id == x.id } }
+        forgetCrafts()
+    }
+    private func forgetCrafts() {
+        let now = Date(), stays = crafts.filter { x in
+            let t: Craft.Traffic = x.kind == .plane ? .planes : .ships
+            // The one somebody came for stays, also if it has fallen silent.
+            return x.id == sought?.id || now.timeIntervalSince(x.lastSeen) < (watching == t ? CraftWatch.patience(t) : Self.remembered)
         }
-        guard watching != nil, page == .crafts else { return }
-        // The one somebody came for stays, also if it has fallen silent.
-        crafts = (c + [sought].compactMap { $0 }.filter { s in !c.contains { $0.id == s.id } }).map { var c = $0; c.measure(from: here); return c }
+        if stays.count < crafts.count { crafts = stays }
     }
     /// The planes and ships of the demo are where nothing is, in the Bermuda Triangle.
     var harbour: Globe? { isDemo ? Globe(zone: "America/Nassau") : place }
@@ -720,56 +736,120 @@ final class AppModel {
         DispatchQueue.global(qos: .utility).async { try? JSONEncoder().encode(kept).write(to: file, options: .atomic) }
     }
 
-    /// What the diary leaves out. The receiver then spends no time on it either.
-    var diaryWithout = Set((UserDefaults.standard.stringArray(forKey: "diaryWithout") ?? []).compactMap(Diary.Topic.init)) {
-        didSet { UserDefaults.standard.set(diaryWithout.map(\.rawValue).sorted(), forKey: "diaryWithout"); shareTurns() }
-    }
-    func canHear(_ t: Diary.Topic) -> Bool { t == .sensors ? canReachSensors || hasSensorReceiver : t == .planes ? canWatch(.planes) : true }
-    private func shareTurns() {
-        let topics = page == .diary ? Set(Diary.Topic.allCases.filter { !diaryWithout.contains($0) && canHear($0) }) : nil
-        // A second receiver takes over what only it can hear.
-        sensorWatch?.keepDiary(topics)
-        scanner?.keepDiary(hasSensorReceiver ? topics?.subtracting([.sensors, .planes]) : topics, converted: converted * 1e6)
-    }
     var diaryShown: [Diary.Entry] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        return diary.filter { e in !diaryWithout.contains(e.topic) && (q.isEmpty || [e.text, e.details, megahertz(e.hz)].contains { $0?.lowercased().contains(q) == true }) }
+        return diary.filter { e in isOn(e.job) && (q.isEmpty || [e.text, e.details, megahertz(e.hz)].contains { $0?.lowercased().contains(q) == true }) }
     }
-    /// What the receiver is doing for the diary right now.
-    var diaryTurn: Diary.Topic? {
-        switch activity {
-        case .turn(let t): t
-        case .decoding(_, let what): ["FT8", "WSPR", "APRS", "ACARS", "safety messages for ships", "the weather service’s teletype"].contains(what) ? .messages : what.contains("satellite") ? .pictures : .beacons
-        case .patrolling, .following: .voices
-        case .sweeping, .recording: .stations
-        case .sensors: .sensors
-        case .crafts(let t): t == .planes ? .planes : .ships
-        case .listening, .paused, .stopped: nil
+
+    // MARK: The receiver's plan
+
+    /// Jobs the receiver doesn't do. The diary leaves them out too. Voices and satellites have settings of their own.
+    private var leftOut = Set((UserDefaults.standard.stringArray(forKey: "diaryWithout") ?? []).compactMap(Job.init)).subtracting([.voices, .pictures]) {
+        didSet { UserDefaults.standard.set(leftOut.map(\.rawValue).sorted(), forKey: "diaryWithout"); settle() }
+    }
+    func isOn(_ j: Job) -> Bool { j == .voices ? plan.isOn : j == .pictures ? watchesSatellites : !leftOut.contains(j) }
+    func turn(_ j: Job, on: Bool) {
+        switch j {
+        case .voices: plan.isOn = on
+        case .pictures: watchesSatellites = on
+        default: if on { leftOut.remove(j) } else { leftOut.insert(j) }
+        }
+        if !on, stay == j { takeTurns() }
+    }
+    func canHear(_ j: Job) -> Bool {
+        switch j {
+        case .sensors: canReachSensors || hasSensorReceiver
+        case .planes: isDemo || receiver == .rtlsdr || hasSensorReceiver
+        default: true
         }
     }
+    /// What the receiver is doing right now.
+    var doing: Job? { running ? Job.of(activity) : nil }
+
+    /// The job the receiver stays with because somebody asked for it on the page Now.
+    private(set) var stay: Job?
+    /// Some pages keep the receiver for themselves while they're open, because whoever opens them wants to see something.
+    private var keeps = Set((UserDefaults.standard.stringArray(forKey: "keeps") ?? [Job.planes, .ships, .messages].map(\.rawValue)).compactMap(Job.init)) {
+        didSet { UserDefaults.standard.set(keeps.map(\.rawValue).sorted(), forKey: "keeps") }
+    }
+    private var visiting: Job?
+    func visit(_ j: Job) { visiting = j; settle() }
+    /// The next page may have come before the last one went.
+    func leave(_ j: Job) { if visiting == j { visiting = nil; settle() } }
+
+    /// What the receiver stays with. Nil means that it takes turns.
+    var focus: Job? {
+        if hunt != nil, visiting == .sensors { return .sensors }
+        return (stay ?? visiting.flatMap { keeps.contains($0) ? $0 : nil }).flatMap { canHear($0) ? $0 : nil }
+    }
+    func stay(with j: Job) {
+        if visiting == j { stay = nil; keeps.insert(j) } else { stay = j }
+        if playing == .live { stopPlaying() }
+        settle()
+    }
+    func takeTurns() {
+        if let visiting, stay == nil || stay == visiting { keeps.remove(visiting) }
+        stay = nil
+        settle()
+    }
+
+    /// Sensors, planes or ships, when the receiver is there and nowhere else.
+    private var listensAlone: Job? { focus.flatMap { [.sensors, .planes, .ships].contains($0) ? $0 : nil } }
+    /// What the scanner was told last, so that it's interrupted only when something changes.
+    @ObservationIgnored private var applied: Job?
+    /// Tells the receivers what to do. Whatever changes the plan ends here.
+    private func settle() {
+        guard running else { return }
+        var jobs = Set(Job.allCases.filter { isOn($0) && canHear($0) }), alone = listensAlone
+        if let sensorWatch {
+            // A second receiver takes over what only it can hear, and whatever somebody wants to watch.
+            sensorWatch.share(jobs)
+            let craft: Craft.Traffic? = alone == .planes ? .planes : alone == .ships ? .ships : nil
+            if craft != watched { watched = craft; sensorWatch.watch(craft) }
+            sensorWatch.find(alone == .sensors ? homing() : nil)
+            jobs.subtract([.sensors, .planes]); if let alone { jobs.remove(alone) }
+            alone = nil
+        } else if let focus { jobs = [focus] }
+        if let focus, sensorWatch != nil, !hasItsOwn(focus) { jobs = [focus] }
+        scanner?.prefer(digital: focus == .messages)
+        scanner?.share(jobs, converted: converted * 1e6)
+        // Whoever listens live isn't interrupted. It comes back to this afterwards.
+        guard playing != .live, alone != applied else { return }
+        switch alone {
+        case .sensors: scanner?.listenForSensors(true, converted: converted * 1e6, for: homing())
+        case .planes: scanner?.watch(.planes)
+        case .ships: scanner?.watch(.ships)
+        default: if applied == .sensors { scanner?.listenForSensors(false) } else { scanner?.watch(nil) }
+        }
+        applied = alone
+    }
+    private func hasItsOwn(_ j: Job) -> Bool { [.sensors, .planes, .ships].contains(j) }
 
     /// What was clicked in the diary, until the page that shows it has picked it out.
     private var goal: Diary.Entry?
-    func arrive(_ kinds: Diary.Kind...) -> Diary.Entry? { defer { goal = nil }; return goal.flatMap { kinds.contains($0.kind) ? $0 : nil } }
+    /// Only a look, for pages that have to choose a part of themselves first.
+    var arriving: Diary.Entry? { goal }
+    @discardableResult func arrive(_ kinds: Diary.Kind...) -> Diary.Entry? { guard let g = goal, kinds.contains(g.kind) else { return nil }; goal = nil; return g }
     /// Goes to where there is more about it.
     func open(_ e: Diary.Entry) {
-        goal = e
+        defer { goal = e }       // changing the page forgets the last one
         let id = e.about.split(separator: " ").last.map(String.init), signal = signals.first { $0.id == id } ?? signals.filter { $0.station == e.about }.min { abs($0.hz - e.hz) < abs($1.hz - e.hz) }
         switch e.kind {
-        case .thermometer, .tyre: page = .sensors; if playing == nil { startSensors() }
+        case .thermometer, .tyre: page = .subject(.sensors)
         case .plane, .ship:
+            page = .subject(e.kind == .plane ? .aircraft : .ships)
             sought = known[e.about]
-            UserDefaults.standard.set((e.kind == .plane ? Craft.Traffic.planes : .ships).rawValue, forKey: "traffic")
-            page = .crafts
-        case .message: page = .messages
-        case .beacon: page = .signals(signal?.category ?? .beacon)
+            if let sought, !crafts.contains(where: { $0.id == sought.id }) { crafts.append(sought) }
+        case .message: page = .subject(e.about.hasPrefix("ACARS") ? .aircraft : .data)
+        case .beacon: page = .subject(signal.map(Subject.of) ?? .beacons); pick(signal)
         case .station, .morse:
-            page = .signals(e.kind == .station ? .radio : .ham)
+            page = .subject(signal.map(Subject.of) ?? (e.kind == .station ? .localRadio : .people))
+            pick(signal)
             if let signal, signal.loop != nil { playLoop(signal) }
         case .voice:
-            page = .chatter
+            page = .subject(.people); distance = nil
             if let r = recordings.first(where: { $0.id.uuidString == e.about }) { play(r) }
-        case .picture: page = recordings.contains { $0.id.uuidString == e.about && $0.category != .satellite } ? .recordings : .signals(.satellite)
+        case .picture: page = recordings.contains { $0.id.uuidString == e.about && $0.category != .satellite } ? .recordings : .subject(.satellites)
         }
     }
 
@@ -788,7 +868,7 @@ final class AppModel {
     func bookmark(_ s: Signal, _ on: Bool) { change { on ? $0.add(s) : $0.remove(s) } }
     func rename(_ s: Signal, _ name: String) { change { $0.add(s); $0.rename(s, name) } }
     /// Also those where nothing is received at the moment.
-    var bookmarked: [Signal] { sorted(matching(signals + bookmarks.missing(from: signals)).filter { bookmarks.at($0) != nil }) }
+    func bookmarked(_ c: Choice) -> [Signal] { sorted(matching(signals + bookmarks.missing(from: signals), c).filter { bookmarks.at($0) != nil }) }
 
     // MARK: What to show
 
@@ -799,28 +879,32 @@ final class AppModel {
     private static func id(_ r: Recording) -> String { "\(Int((r.hz / 100).rounded()))-\(r.mode.rawValue)" }
 
     /// During the first look around nothing has a recording yet.
-    private func isWorthListing(_ s: Signal) -> Bool { s.hasContent || recorded.contains(s.id) || s.isHere() || firstSweep != nil || s.id == current?.id || bookmarks.at(s) != nil }
+    private func isWorthListing(_ s: Signal) -> Bool { s.hasContent || recorded.contains(s.id) || s.isHere() || firstSweep != nil || s.id == picked?.id || bookmarks.at(s) != nil }
     /// How strong a signal has to be, for each page on its own. Only what is shown changes, not what is received.
     var strengths = Strengths(UserDefaults.standard.dictionary(forKey: "strengths") as? [String: Int] ?? [:]) { didSet { UserDefaults.standard.set(strengths.saved, forKey: "strengths") } }
-    private func isStrong(_ s: Signal, on c: Category?) -> Bool { strengths.shows(s, on: c) || s.id == current?.id || bookmarks.at(s) != nil }
+    private func isStrong(_ s: Signal, on c: Subject?) -> Bool { strengths.shows(s, on: c) || s.id == picked?.id || bookmarks.at(s) != nil }
 
-    func count(_ c: Category?) -> Int { signals.count { (c == nil || $0.category == c) && isStrong($0, on: c) && (showsAll || isWorthListing($0)) } }
-    /// What the map shows.
-    var listed: [Signal] { signals.filter { isStrong($0, on: category) && (showsAll || isWorthListing($0)) } }
+    /// How many signals there are of each subject, for all at once, because the list on the left shows them all.
+    var counts: [Subject: Int] {
+        var n: [Subject: Int] = [:]
+        for s in signals { let c = Subject.of(s); if isStrong(s, on: c), showsAll || isWorthListing(s) { n[c, default: 0] += 1 } }
+        return n
+    }
+    /// What the dial shows.
+    func listed(_ c: Choice) -> [Signal] { signals.filter { c.fits($0) && isStrong($0, on: c.subject) && (showsAll || isWorthListing($0)) } }
     /// How many the list leaves out because there is nothing to hear or read.
-    var unlisted: Int { found.count { isStrong($0, on: category) && !isWorthListing($0) } }
+    func unlisted(_ c: Choice) -> Int { matching(signals, c).count { isStrong($0, on: c.subject) && !isWorthListing($0) } }
     /// And how many because they are too weak.
-    var weaker: Int { strengths[category] == Strengths.any ? 0 : found.count { !isStrong($0, on: category) && (showsAll || isWorthListing($0)) } }
+    func weaker(_ c: Choice) -> Int { strengths[c.subject] == Strengths.any ? 0 : matching(signals, c).count { !isStrong($0, on: c.subject) && (showsAll || isWorthListing($0)) } }
 
-    private var found: [Signal] { matching(signals) }
-    private func matching(_ list: [Signal]) -> [Signal] {
+    private func matching(_ list: [Signal], _ c: Choice) -> [Signal] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         return list.filter { s in
-            (category == nil || s.category == category)
+            c.fits(s)
                 && (q.isEmpty || bookmarks.at(s)?.name?.lowercased().contains(q) == true || s.title.lowercased().contains(q) || s.station?.lowercased().contains(q) == true || s.text?.lowercased().contains(q) == true || words(s)?.lowercased().contains(q) == true || s.band.lowercased().contains(q) || megahertz(s.hz).contains(q))
         }
     }
-    var shown: [Signal] { sorted(found.filter { isStrong($0, on: category) && (showsAll || isWorthListing($0)) }) }
+    func shown(_ c: Choice) -> [Signal] { sorted(matching(signals, c).filter { isStrong($0, on: c.subject) && (showsAll || isWorthListing($0)) }) }
     private func sorted(_ list: [Signal]) -> [Signal] {
         switch sort {
         case .strength: return list.sorted { ($0.bare ? 0 : 1, $0.snr, $0.hz) > ($1.bare ? 0 : 1, $1.snr, $1.hz) }

@@ -29,15 +29,11 @@ struct ClockCompareView: View {
             TimelineView(.animation(minimumInterval: 1 / 30)) { t in Canvas { strip(t.date.timeIntervalSince1970, $0, $1) } }
                 .frame(height: 100).accessibilityLabel("The last seconds of \(name), above those of this Mac")
             if let r = state.check {
-                HStack(alignment: .top, spacing: 18) {
-                    Canvas { zoom(r, $0, $1) }.frame(minWidth: 200, maxWidth: 440, maxHeight: .infinity)
-                        .accessibilityLabel("One second, magnified").accessibilityValue(headline(r))
-                    parts(r).frame(minWidth: 200, maxWidth: 380, alignment: .leading)
-                }
+                Canvas { zoom(r, $0, $1) }.frame(height: 150).accessibilityLabel("One second, magnified").accessibilityValue(headline(r))
+                parts(r)
             } else {
-                Text(state.heard < 8 ? "Comparing takes a few seconds." : "No clear seconds at the moment, so there is nothing to compare.").foregroundStyle(.secondary)
+                Text(state.heard < 8 ? "Comparing takes a few seconds." : "No clear seconds at the moment, so there is nothing to compare.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if name == "RWM" { Programme(earth: state.earth) }
-                Spacer(minLength: 0)
             }
         }
     }

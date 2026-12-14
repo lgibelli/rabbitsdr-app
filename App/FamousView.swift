@@ -12,7 +12,9 @@ struct FamousView: View {
     }
 
     var body: some View {
-        if groups.isEmpty { ContentUnavailableView.search(text: model.query) } else {
+        PageHeader("Famous signals", "Transmissions worth looking for, the stories behind them, and when they are on the air.", about: .reach)
+        Divider()
+        if groups.isEmpty { ContentUnavailableView.search(text: model.query).frame(maxWidth: .infinity, maxHeight: .infinity) } else {
             TimelineView(.everyMinute) { time in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 28) {

@@ -11,11 +11,16 @@ struct SDRSpyApp: App {
     @State private var model = AppModel()
     var body: some Scene {
         Window("SDRSpy", id: "main") {
-            ContentView().environment(model).frame(minWidth: 900, minHeight: 700)
+            ContentView().environment(model).frame(minWidth: 1_060, minHeight: 700)
         }
         .defaultSize(width: 1_280, height: 860)
         .defaultLaunchBehavior(.presented)      // also when it was closed the last time
         .commands {
+            CommandMenu("Go") {
+                ForEach(Array([("Today", AppModel.Page.today), ("Now", .now), ("People Talking", .subject(.people)), ("Bookmarks", .bookmarks), ("All Signals", .everything), ("How It Works", .howItWorks)].enumerated()), id: \.offset) { i, p in
+                    Button(p.0) { model.page = p.1 }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
+                }
+            }
             CommandMenu("Receiver") {
                 Button(model.running ? "Stop Receiver" : "Start Receiver") { model.toggleReceiver() }.keyboardShortcut("r")
                 Button(model.paused ? "Resume Exploring" : "Pause Exploring") { model.togglePause() }.disabled(!model.running)
@@ -32,6 +37,12 @@ struct SDRSpyApp: App {
     }
 }
 
+/// A colour for light windows and one for dark ones.
+func pair(_ light: Int, _ dark: Int) -> Color {
+    func ns(_ v: Int) -> NSColor { NSColor(srgbRed: Double(v >> 16) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255, alpha: 1) }
+    return Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? ns(dark) : ns(light) })
+}
+
 extension Category {
     /// Colour-blind-checked palette; every use also carries an icon or a name.
     var color: Color {
@@ -44,9 +55,5 @@ extension Category {
         case .beacon: pair(0x008A17, 0x0AAC23)
         case .other: pair(0x7A848B, 0x8E999F)
         }
-    }
-    private func pair(_ light: Int, _ dark: Int) -> Color {
-        func ns(_ v: Int) -> NSColor { NSColor(srgbRed: Double(v >> 16) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255, alpha: 1) }
-        return Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? ns(dark) : ns(light) })
     }
 }

@@ -2,14 +2,20 @@
 
 ## Unreleased
 
-- A diary of everything on the air, as it happens and in plain words: a thermometer that got warmer, a plane and how far away it is, a station on FT8 and its country, a conversation, a beacon, a clock. While its page is open, the receiver takes turns between all of them. A click on a line leads to the place that shows more, and what doesn’t interest you can be left out. The lines are kept as long as recordings, except those about cars.
+- A new order for the whole app: by how far the waves come. The sidebar has thermometers and tyres close by, then what comes in line of sight (local radio, aircraft, ships, satellites), then what comes from over the horizon (world radio, beacons and clocks). People talking and messages come from near and far. Everything about a subject is on its page. For aircraft that’s the map, the voices, the text messages and the beacons.
+- Today shows on one page the latest from each, and draws how its waves travel.
+- Now shows the diary, and beside it what the receiver does, how it shared the last ten minutes, and what it takes turns between. Switch off what doesn’t interest you, or let the receiver stay with one thing. Before, these switches were in three places.
+- The receiver now takes turns all the time, not only while the diary is open. So planes, ships and sensors also appear while you look at something else, and the map keeps them for ten minutes. With an RTL-SDR this takes time from the conversations. Switch off Sensors, Planes or Ships under Now to give it back.
+- Everything about one signal is in a column on the right: its sound, what was said or read, its place on the dial, what came before, and how it works. It replaces the player at the bottom.
+- How it works, in the sidebar, has all the explanations in one place, with two new ones: how far waves travel, and how the receiver shares its time.
+- A diary of everything on the air, as it happens and in plain words: a thermometer that got warmer, a plane and how far away it is, a station on FT8 and its country, a conversation, a beacon, a clock. A click on a line leads to the place that shows more. The lines are kept as long as recordings, except those about cars.
 - Reads WSPR, where stations find out how far a few milliwatts go. Every 20 minutes or so, and more often while the page with the messages is open, the receiver stays for the two minutes that a message takes. Only tried with generated signals so far.
-- Stays until a conversation is over and records all of it. Before, a recording ended after two minutes without a pause, and the receiver moved on after three. You can switch this off in Settings.
+- Stays until a conversation is over and records all of it. Before, a recording ended after two minutes without a pause, and the receiver moved on after three. You can switch this off under Where to Listen.
 - Looks at the repeaters of the 2 m and 70 cm ham bands much more often.
 - Shows planes and ships around you on a map, with name, height, speed, direction and how far away they are. Planes (ADS-B) need an RTL-SDR, ships (AIS) work with both receivers. Ships were only tried with published messages and generated signals so far.
 - Shows satellites on a globe that you can turn: the weather satellites, the space station and the ham radio satellites that still work, with day and night. A list says how high each one stands above you, in which direction, how far away, on which frequency, and when it comes next. Click a pass to watch it in twelve seconds.
 - Gets the orbits, the list of working satellites, the list of aircraft beacons and the timetables of famous stations once a day from sdrspy.com, so they stay right without a new version. Before, the app got only the orbits of the weather satellites, from celestrak.org. You can switch it off in Settings.
-- Counts how many transmissions it receives on each frequency and how long they take together. The Chatter page compares the frequencies, and the lists show the numbers below the time. Whatever never stops is left out: beacons, clocks, sensors, broadcasters. The count begins with the recordings you still have.
+- Counts how many transmissions it receives on each frequency and how long they take together. People talking compares the frequencies, and the lists show the numbers below the time. Whatever never stops is left out: beacons, clocks, sensors, broadcasters. The count begins with the recordings you still have.
 - Shows the pulses of RWM, DCF77 and MSF next to the clock of your Mac, as both run, with the difference in thousandths of a second: how much of it is the way from the transmitter, and how much is left for the Mac’s clock. Only tried with generated signals so far.
 - Shows Morse code as dots and dashes that light up while you hear them in a recording.
 - Shows the compass of an aircraft beacon and how it works while its recording plays, and remembers the direction. 0.1.0 showed them only with Tune In, and forgot the direction when you quit the app.
@@ -22,7 +28,7 @@
 - Counts how many of the four dashes of an international beacon get through.
 - Records conversations only where somebody really talks, and keeps only the parts with words. Before, a noise that sounded like speech for a moment was recorded for two minutes.
 - Bookmarks for frequencies you like. They are listed first on their page, also while nothing is received there, and can have a name of your own.
-- Lists the frequencies it skips on the Chatter page, where Show brings them up, with what was recorded there last. Before, they were in Settings.
+- Lists the frequencies it skips under People talking, with what was recorded there last. Before, they were in Settings.
 - Goes back to a frequency that it skipped because it never paused, once it's silent more often than not. Before, two long noises were enough to leave a frequency out for good.
 - One wide noise, or one strong transmitter that spills over, is no longer taken for several conversations on different frequencies.
 - Keeps wide noise and the interference of switching power supplies out of the signal list. A charger or a lamp near the antenna sends narrow lines at equal distances that wander all the time, so every look found other signals that didn’t exist. In a test of eight minutes with such a device nearby, the list shrank from 1,010 entries to 174. What is in the list already goes within a day.
@@ -30,7 +36,7 @@
 - Writes down what is said in the last minute heard of each signal too, not only in recorded conversations. The search finds it, and airport information (ATIS) is recognised and explained.
 - Shows how the time is read from the DCF77 clock: every bit, what it counts, and which ones were misheard. For RWM in Moscow it finds the beginning of the minute, shows what is sent when, and reads what the double pulses say about the turning of the Earth. RWM’s pulses were only tried with generated signals so far.
 - Time signals and beacons can be played and tuned to from the map. A beacon whose place nobody knows says so in the list.
-- The way to the planes is shorter: a button on the Aircraft page, and the page starts listening when you open it.
+- The map of the planes starts listening when you open it.
 - Links from beacons, planes and ships to sites that know more about them.
 - The map of beacons shows by colour and time how long ago each one was received, and says what it sends.
 - Identifies repeaters by the call sign they send in Morse code and their low tone (CTCSS), and shows keys pressed on a radio (DTMF).

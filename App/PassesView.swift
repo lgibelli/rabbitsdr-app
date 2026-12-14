@@ -24,7 +24,8 @@ struct PassesView: View {
                 }
                 .padding(.horizontal, 16).padding(.vertical, 12)
             }
-            Divider()
+        } else {
+            HStack { Text("Weather pictures are left out, so the receiver doesn’t wait for these satellites.").foregroundStyle(.secondary); Spacer(); Button("Receive Them") { model.turn(.pictures, on: true) } }.padding(16)
         }
     }
 
@@ -50,13 +51,13 @@ struct PassesView: View {
     }
 }
 
-/// Listening for sensors leaves no time for anything else, so it says what that costs.
+/// Staying with one thing leaves no time for anything else, so it says what that costs.
 struct MissedPass: View {
     @Environment(AppModel.self) private var model
     var body: some View {
         TimelineView(.everyMinute) { time in
             if !model.isDemo, let p = model.passes(after: time.date).first(where: { $0.height >= 30 }), p.rises.timeIntervalSince(time.date) < 2 * 3_600 {
-                Label("A weather satellite passes from \(p.begins) to \(moment(p.sets)), \(Int(p.height.rounded()))° high. To get its picture, stop listening here by then.", systemImage: "cloud.sun.rain")
+                Label("A weather satellite passes from \(p.begins) to \(moment(p.sets)), \(Int(p.height.rounded()))° high. To get its picture, let the receiver take turns by then.", systemImage: "cloud.sun.rain")
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

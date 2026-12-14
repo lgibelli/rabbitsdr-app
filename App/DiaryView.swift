@@ -9,24 +9,16 @@ struct DiaryView: View {
     var body: some View {
         let list = model.diaryShown
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    HStack(spacing: 6) { Text("What your antenna picks up, as it happens. Click a line to see more."); InfoButton(about: .diary) }.layoutPriority(1)
-                    Spacer()
-                    Waiting()
-                }
-                Flow(spacing: 8) { ForEach(Diary.Topic.allCases) { TopicButton(topic: $0) } }
-            }
-            .padding(16)
+            PageHeader("Now", "What your antenna picks up, as it happens. Click a line to see more.", about: .plan)
             Divider()
             if list.isEmpty {
                 ContentUnavailableView(model.query.isEmpty ? "Nothing to tell yet" : "Nothing found", systemImage: "book.pages",
-                                       description: Text(model.query.isEmpty ? model.running ? "The first lines appear within a minute or two." : "Start the receiver to see what is on the air." : "No line in the diary has “\(model.query)”."))
+                                       description: Text(model.query.isEmpty ? model.running ? "The first lines appear within a minute or two." : "Start the receiver to see what is on the air." : "No line here has “\(model.query)”."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List {
                     ForEach(days(list), id: \.day) { d in
-                        Section(title(d.day)) { ForEach(d.entries) { DiaryRow(entry: $0, over: $over).listRowInsets(.init(top: 0, leading: 8, bottom: 0, trailing: 8)) } }
+                        Section(dayTitle(d.day)) { ForEach(d.entries) { DiaryRow(entry: $0, over: $over).listRowInsets(.init(top: 0, leading: 8, bottom: 0, trailing: 8)) } }
                     }
                 }
                 .listStyle(.plain).scrollContentBackground(.hidden)
@@ -37,43 +29,6 @@ struct DiaryView: View {
 
     private func days(_ list: [Diary.Entry]) -> [(day: Date, entries: [Diary.Entry])] {
         Dictionary(grouping: list) { Calendar.current.startOfDay(for: $0.time) }.map { ($0.key, $0.value) }.sorted { $0.0 > $1.0 }
-    }
-    private func title(_ day: Date) -> String {
-        Calendar.current.isDateInToday(day) ? "Today" : Calendar.current.isDateInYesterday(day) ? "Yesterday" : day.formatted(.dateTime.weekday(.wide).day().month(.wide))
-    }
-}
-
-/// Why nothing new comes at the moment. On its own, because it changes several times a second.
-private struct Waiting: View {
-    @Environment(AppModel.self) private var model
-    var body: some View {
-        Group {
-            if model.playing == .live { Text("It waits while you listen live.") }
-            else if model.firstSweep != nil { Text("First it looks at everything once, which takes two or three minutes.") }
-            else if model.running, model.paused { Text("Paused") }
-            else if !model.running { Text("The receiver is off.") }
-        }
-        .foregroundStyle(.secondary)
-    }
-}
-
-/// Shows or hides one kind of news. The receiver takes turns between those that are on, and the one whose turn it is stands out.
-private struct TopicButton: View {
-    @Environment(AppModel.self) private var model
-    let topic: Diary.Topic
-
-    var body: some View {
-        let can = model.canHear(topic), on = can && !model.diaryWithout.contains(topic), now = on && model.running && model.diaryTurn == topic
-        Button { if on { model.diaryWithout.insert(topic) } else { model.diaryWithout.remove(topic) } } label: {
-            Label(topic.rawValue, systemImage: topic.symbol).font(.callout).strikethrough(!on && can)
-                .padding(.horizontal, 10).frame(height: 26)
-                .foregroundStyle(now ? AnyShapeStyle(.white) : on ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-                .background(now ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary.opacity(on ? 1 : 0.35)), in: .capsule)
-                .contentShape(.capsule)
-        }
-        .buttonStyle(.plain).disabled(!can).opacity(can ? 1 : 0.5)
-        .help(!can ? "The Airspy HF+ stops at 260 MHz. This needs an RTL-SDR." : now ? "The receiver is here right now. Click to leave this out." : on ? "The receiver comes here in turn. Click to leave this out, and the others have their turn more often." : "Left out. Click to bring it back.")
-        .accessibilityLabel(topic.rawValue).accessibilityValue(!can ? "Needs an RTL-SDR" : now ? "On, being received now" : on ? "On" : "Off").accessibilityAddTraits(.isToggle)
     }
 }
 
@@ -112,22 +67,7 @@ private struct DiaryRow: View {
             Button("Show") { model.open(entry) }
             if !model.isDemo { ForEach(entry.links, id: \.name) { l in Link(l.name, destination: l.url) } }
             Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString([entry.time.formatted(date: .abbreviated, time: .shortened), entry.text, entry.details, megahertz(entry.hz)].compactMap { $0 }.joined(separator: ". "), forType: .string) }
-            Button("Leave Out \(entry.topic.rawValue)") { model.diaryWithout.insert(entry.topic) }
-        }
-    }
-}
-
-extension Diary.Topic {
-    var symbol: String {
-        switch self {
-        case .sensors: "thermometer.medium"
-        case .planes: "airplane.departure"
-        case .ships: "ferry"
-        case .messages: "text.bubble"
-        case .voices: "bubble.left.and.bubble.right"
-        case .beacons: Category.beacon.symbol
-        case .stations: Category.radio.symbol
-        case .pictures: "cloud.sun.rain"
+            Button("Leave Out \(entry.job.rawValue)") { model.turn(entry.job, on: false) }
         }
     }
 }
@@ -150,18 +90,19 @@ extension Diary.Kind {
     var color: Color {
         switch self {
         case .plane: Category.aircraft.color
+        case .ship: Job.ships.color
+        case .thermometer, .tyre: Job.sensors.color
         case .message: Category.digital.color
         case .morse, .voice: Category.ham.color
         case .beacon: Category.beacon.color
         case .station: Category.radio.color
         case .picture: Category.satellite.color
-        case .thermometer, .tyre, .ship: Category.other.color
         }
     }
     /// What a click does.
     var goal: String {
         switch self {
-        case .thermometer, .tyre: "Show it on the Sensors page"
+        case .thermometer, .tyre: "Show it with the other sensors"
         case .plane, .ship: "Show it on the map"
         case .message: "Show it with the other messages"
         case .voice: "Play the recording"

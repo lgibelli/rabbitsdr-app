@@ -5,16 +5,6 @@ import Foundation
 struct Diary {
     enum Kind: String, Codable { case thermometer, tyre, plane, ship, message, morse, voice, beacon, station, picture }
 
-    /// What can be switched on and off. While somebody reads the diary, the receiver has a turn for each of them.
-    enum Topic: String, CaseIterable, Identifiable {
-        case sensors = "Sensors", planes = "Planes", ships = "Ships", messages = "Messages", voices = "Voices", beacons = "Beacons and clocks", stations = "Radio stations", pictures = "Satellites and pictures"
-        var id: String { rawValue }
-    }
-
-    /// How long the receiver listens for sensors, planes and ships at a time, in seconds. Thermometers send about once a
-    /// minute, planes twice a second, and ships every few seconds.
-    static let sensorTurn = 60.0, skyTurn = 12.0, seaTurn = 20.0
-
     struct Link: Codable, Equatable { var name: String, url: URL }
     struct Entry: Codable, Identifiable, Equatable {
         var id = UUID()
@@ -28,7 +18,8 @@ struct Diary {
         var about: String
         var links: [Link] = []
 
-        var topic: Topic {
+        /// Which of the receiver's jobs brought it.
+        var job: Job {
             switch kind {
             case .thermometer, .tyre: .sensors
             case .plane: .planes

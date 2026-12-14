@@ -1,0 +1,265 @@
+import SwiftUI
+
+/// What every page begins with: its name, what it's about, and how that works.
+struct PageHeader<Controls: View>: View {
+    let title: String, text: String, about: HowItWorks?
+    @ViewBuilder var controls: Controls
+    init(_ title: String, _ text: String, about: HowItWorks? = nil, @ViewBuilder controls: () -> Controls) { self.title = title; self.text = text; self.about = about; self.controls = controls() }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 16) { words.frame(minWidth: 280, idealWidth: 280, maxWidth: .infinity, alignment: .leading); controls.fixedSize() }
+            VStack(alignment: .leading, spacing: 8) { words.frame(maxWidth: .infinity, alignment: .leading); HStack { controls } }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 12)
+    }
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) { Text(title).font(.title2.weight(.semibold)); if let about { InfoButton(about: about) } }
+            Text(text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+extension PageHeader where Controls == EmptyView {
+    init(_ title: String, _ text: String, about: HowItWorks? = nil) { self.init(title, text, about: about) { EmptyView() } }
+}
+
+/// What belongs to a list, on one line or, where that is too short, on two.
+struct TwoLines<First: View, Second: View>: View {
+    @ViewBuilder var first: First
+    @ViewBuilder var second: Second
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { first; Spacer(minLength: 0); second }
+            VStack(spacing: 6) { HStack(spacing: 12) { first; Spacer(minLength: 0) }; HStack(spacing: 12) { Spacer(minLength: 0); second } }
+        }
+    }
+}
+
+/// The parts of a page, with how much there is in each.
+struct PartPicker<Part: Hashable & RawRepresentable & CaseIterable>: View where Part.RawValue == String, Part.AllCases: RandomAccessCollection {
+    @Binding var part: Part
+    let count: (Part) -> Int
+    var body: some View {
+        ViewThatFits(in: .horizontal) { picker.pickerStyle(.segmented).fixedSize(); picker.pickerStyle(.menu).fixedSize() }
+    }
+    private var picker: some View {
+        Picker("Show", selection: $part) { ForEach(Array(Part.allCases), id: \.self) { p in Text(count(p) == 0 ? p.rawValue : "\(p.rawValue) \(count(p))").tag(p) } }.labelsHidden()
+    }
+}
+
+/// The dial and the list below it.
+struct SignalsView: View {
+    let choice: Choice
+    init(_ c: Choice) { choice = c }
+    var body: some View {
+        VStack(spacing: 0) {
+            MapView(choice: choice).padding([.horizontal, .top], 16)
+            SignalList(choice: choice)
+        }
+    }
+}
+
+struct SubjectPage: View {
+    @Environment(AppModel.self) private var model
+    let subject: Subject
+
+    var body: some View {
+        switch subject {
+        case .sensors: SensorsView().visits(.sensors)
+        case .aircraft: AircraftPage()
+        case .ships: ShipsPage()
+        case .satellites: SatellitePage()
+        case .beacons: BeaconPage(isForAircraft: false)
+        case .people: PeoplePage()
+        case .data: DataPage()
+        case .localRadio: list("The stations on the towers around you, on FM and DAB. FM stations say their name and often what they play.", .radio)
+        case .worldRadio: list("Long, medium and short wave, from the next country to other continents. More of them come in after dark.", .broadcast)
+        case .unknown: list("Signals at places with no single use, so the app can’t say what they are. Many come from chargers and lamps in the house.", nil)
+        }
+    }
+    private func list(_ text: String, _ about: HowItWorks?) -> some View {
+        VStack(spacing: 0) {
+            PageHeader(subject.title, text, about: about)
+            Divider()
+            SignalsView(Choice(subject: subject))
+        }
+    }
+}
+
+/// Everything about planes: where they are, what pilots say, what the computers on board send, and the beacons they find their way by.
+private struct AircraftPage: View {
+    enum Part: String, CaseIterable { case map = "On the Map", talking = "Talking", texts = "Text Messages", beacons = "Beacons" }
+    @Environment(AppModel.self) private var model
+    @AppStorage("aircraftPart") private var part = Part.map
+
+    private var texts: [Message] { model.messages.filter { $0.kind == .acars } }
+    private func count(_ p: Part) -> Int {
+        switch p {
+        case .map: model.crafts(.planes).count
+        case .talking: model.listed(Choice(subject: .aircraft, beacons: false)).count
+        case .texts: texts.count
+        case .beacons: model.listed(Choice(subject: .aircraft, beacons: true)).count
+        }
+    }
+    private var words: (String, HowItWorks) {
+        switch part {
+        case .map: ("Planes say by radio who and where they are, at 1090 MHz.", .planes)
+        case .talking: ("Pilots and controllers, and airports that read out their weather. Their conversations are under People talking too.", .airband)
+        case .texts: ("The computers of airliners and of their companies send each other short texts.", .acars)
+        case .beacons: ("They stand on the ground and show planes the way. They show you your direction too.", .vor)
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            PageHeader(Subject.aircraft.title, words.0, about: words.1) { PartPicker(part: $part, count: count) }
+            Divider()
+            switch part {
+            case .map: CraftsView(kind: .planes).visits(.planes)
+            case .talking: SignalsView(Choice(subject: .aircraft, beacons: false))
+            case .texts: MessagesView(messages: texts, waiting: "No text messages yet", detail: "The receiver looks for them at 131.5 to 131.8 MHz, together with the other messages.").frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .beacons: BeaconPage(isForAircraft: true)
+            }
+        }
+        .onAppear { switch model.arriving?.kind { case .plane: part = .map; case .message: part = .texts; case .beacon: part = .beacons; default: break } }
+    }
+}
+
+/// Ships: where they are, what their crews say, and the warnings they're sent.
+private struct ShipsPage: View {
+    enum Part: String, CaseIterable { case map = "On the Map", talking = "Talking", warnings = "Safety Messages" }
+    @Environment(AppModel.self) private var model
+    @AppStorage("shipsPart") private var part = Part.map
+
+    private var warnings: [Message] { model.messages.filter { $0.kind == .navtex } }
+    private func count(_ p: Part) -> Int { switch p { case .map: model.crafts(.ships).count; case .talking: model.listed(Choice(subject: .ships)).count; case .warnings: warnings.count } }
+    private var words: (String, HowItWorks) {
+        switch part {
+        case .map: ("Ships say by radio who they are and where they are going, at 161.975 and 162.025 MHz.", .ships)
+        case .talking: ("Crews, ports and locks on marine radio. Their conversations are under People talking too.", .narrow)
+        case .warnings: ("Warnings and forecasts for ships, sent as text on medium wave. Not for navigation.", .navtex)
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            PageHeader(Subject.ships.title, words.0, about: words.1) { PartPicker(part: $part, count: count) }
+            Divider()
+            switch part {
+            case .map: CraftsView(kind: .ships).visits(.ships)
+            case .talking: SignalsView(Choice(subject: .ships))
+            case .warnings: MessagesView(messages: warnings, waiting: "No safety messages yet", detail: "The transmitters on 518 and 490 kHz take turns of ten minutes. The receiver comes by every half an hour.").frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .onAppear { if model.arriving?.kind == .ship { part = .map } }
+    }
+}
+
+/// What computers send each other: on a map with who talks to whom, or as signals on the dial.
+private struct DataPage: View {
+    enum Part: String, CaseIterable { case messages = "Messages", signals = "Signals" }
+    @Environment(AppModel.self) private var model
+    @AppStorage("dataPart") private var part = Part.messages
+
+    var body: some View {
+        VStack(spacing: 0) {
+            PageHeader(Subject.data.title, "Radio amateurs on FT8, WSPR and packet radio, the German weather service, and navies that write to their submarines.", about: .ft8) {
+                PartPicker(part: $part) { $0 == .messages ? model.messages.count : model.listed(Choice(subject: .data)).count }
+            }
+            Divider()
+            ReceiverBar(job: .messages)
+            if part == .messages { MessagesPage() } else { SignalsView(Choice(subject: .data)) }
+        }
+        .visits(.messages)
+        .onAppear { if model.arriving?.kind == .message { part = .messages } }
+    }
+}
+
+/// Frequencies with a bookmark, whatever they carry.
+struct BookmarksPage: View {
+    @Environment(AppModel.self) private var model
+    var body: some View {
+        VStack(spacing: 0) {
+            PageHeader("Bookmarks", "The frequencies you marked. They are also listed first on their own page.")
+            Divider()
+            if model.bookmarked(.all).isEmpty {
+                ContentUnavailableView(model.query.isEmpty ? "No bookmarks yet" : "Nothing found", systemImage: "bookmark", description: Text("Click the bookmark next to a signal to keep its frequency here, with a name of your own if you like."))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else { SignalList(choice: .all, onlyMarked: true) }
+        }
+    }
+}
+
+/// Everything the app can explain, in one place.
+struct HowItWorksPage: View {
+    @Environment(AppModel.self) private var model
+    @State private var chosen: String?
+
+    var body: some View {
+        let q = model.query.trimmingCharacters(in: .whitespaces).lowercased()
+        let groups = HowItWorks.groups.map { g in (name: g.name, all: g.all.filter { h in q.isEmpty || [h.name, h.kind, h.idea, h.reading].contains { $0.lowercased().contains(q) } }) }.filter { !$0.all.isEmpty }
+        let shown = groups.flatMap(\.all).first { $0.name == chosen } ?? groups.first?.all.first
+        if let shown {
+            HStack(spacing: 0) {
+                List(selection: Binding(get: { shown.name }, set: { chosen = $0 ?? chosen })) {
+                    ForEach(groups, id: \.name) { g in Section(g.name) { ForEach(g.all, id: \.name) { Text($0.name).lineLimit(1).help($0.name) } } }
+                }
+                .frame(width: 300)
+                Divider()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        VStack(alignment: .leading, spacing: 2) { Text(shown.name).font(.title.weight(.semibold)); Text(shown.kind).font(.title3).foregroundStyle(.secondary) }
+                        Explanation(about: shown).font(.title3)
+                    }
+                    .padding(28).frame(maxWidth: 720, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .id(shown.name)
+            }
+        } else { ContentUnavailableView.search(text: model.query).frame(maxWidth: .infinity, maxHeight: .infinity) }
+    }
+}
+
+// MARK: How wide there is
+
+extension EnvironmentValues {
+    /// Rows put on two lines what doesn't fit beside each other while the column on the right is open.
+    @Entry var isNarrow = false
+}
+extension View { func measuresWidth() -> some View { modifier(MeasuresWidth()) } }
+private struct MeasuresWidth: ViewModifier {
+    @State private var isNarrow = false
+    func body(content: Content) -> some View {
+        content.environment(\.isNarrow, isNarrow).onGeometryChange(for: Bool.self) { $0.size.width < 760 } action: { isNarrow = $0 }
+    }
+}
+
+extension Subject {
+    var symbol: String {
+        switch self {
+        case .sensors: "thermometer.medium"
+        case .localRadio: Category.radio.symbol
+        case .aircraft: "airplane"
+        case .ships: "ferry"
+        case .satellites: Category.satellite.symbol
+        case .worldRadio: "globe"
+        case .beacons: Category.beacon.symbol
+        case .people: "bubble.left.and.bubble.right"
+        case .data: "text.bubble"
+        case .unknown: Category.other.symbol
+        }
+    }
+    var color: Color {
+        switch self {
+        case .sensors: Job.sensors.color
+        case .localRadio, .worldRadio: Category.radio.color
+        case .aircraft: Category.aircraft.color
+        case .ships: Job.ships.color
+        case .satellites: Category.satellite.color
+        case .beacons: Category.beacon.color
+        case .people: Category.ham.color
+        case .data: Category.digital.color
+        case .unknown: Category.other.color
+        }
+    }
+}
