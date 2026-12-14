@@ -15,6 +15,7 @@ struct WorldMap: NSViewRepresentable {
         var label: String?
         /// Where it is going, in degrees. It's drawn as an arrow then.
         var heading: Double?
+        var color = NSColor.controlAccentColor
     }
     struct Line: Equatable {
         var from: String, to: String
@@ -123,20 +124,20 @@ struct WorldMap: NSViewRepresentable {
         }
         private func dot(_ p: Place) {
             let c = camera.at(spots[p.id]!), r = p.id == chosen ? 7.5 : 5
-            if let h = p.heading { return arrow(c, h, r * 1.7) }
+            if let h = p.heading { return arrow(c, h, r * 1.7, p.color) }
             func circle(_ r: Double) -> NSBezierPath { NSBezierPath(ovalIn: .init(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)) }
             NSColor.white.setFill(); circle(r + 1.5).fill()
-            NSColor.controlAccentColor.set()
+            p.color.set()
             if p.filled { circle(r).fill() } else { let ring = circle(r - 1); ring.lineWidth = 2; ring.stroke() }
         }
-        private func arrow(_ c: CGPoint, _ degrees: Double, _ r: Double) {
+        private func arrow(_ c: CGPoint, _ degrees: Double, _ r: Double, _ color: NSColor) {
             let a = degrees * .pi / 180, path = NSBezierPath()
             for (k, (along, aside)) in [(1.0, 0.0), (-0.8, 0.72), (-0.45, 0), (-0.8, -0.72)].enumerated() {
                 let p = CGPoint(x: c.x + r * (along * sin(a) + aside * cos(a)), y: c.y - r * (along * cos(a) - aside * sin(a)))
                 if k == 0 { path.move(to: p) } else { path.line(to: p) }
             }
             path.close(); path.lineWidth = 3; path.lineJoinStyle = .round
-            NSColor.white.setStroke(); path.stroke(); NSColor.controlAccentColor.setFill(); path.fill()
+            NSColor.white.setStroke(); path.stroke(); color.setFill(); path.fill()
         }
         private func names() {
             var taken = spots.values.map { p in let c = camera.at(p); return CGRect(x: c.x - 6, y: c.y - 6, width: 12, height: 12) }       // names don't cover stations

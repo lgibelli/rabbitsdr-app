@@ -22,10 +22,10 @@ More at [sdrspy.com](https://sdrspy.com). SDRSpy is an independent project, not 
 - **Cleans up voices** with a neural network made for speech, [DPDFNet](https://github.com/ceva-ip/DPDFNet), live and in recordings. You choose how much noise goes, and the app remembers it, and the volume, for each frequency. Recordings are stored unfiltered.
 - **Knows famous signals**, from the DCF77 clock near Frankfurt to the transmitters that reach submarines, with the times when they are on the air.
 - **Shows who talks to whom.** A map of the stations heard in FT8 and packet radio, with a line for each exchange, wherever the stations said where they are. Messages fly across it as they arrive, and a click on a station shows only those it talked to.
-- **Shows where beacons are.** Aircraft beacons, time signals, ham radio beacons and the 18 beacons of the International Beacon Project on a map, with those you receive filled in. It shows at a glance how far short waves reach right now.
+- **Shows where beacons are.** Aircraft beacons, time signals, ham radio beacons and the 18 beacons of the International Beacon Project on a map, with those you receive filled in. Colours and times show which ones came through lately, so you see at a glance how far short waves reach right now. A click tells what a beacon sends, and links to sites that know more about it.
 - **Shows planes and ships around you** on a map, with name, speed, direction and the way they came. While it listens to them it receives nothing else, unless you have both receivers. They are never saved.
 - **Knows when weather satellites pass**, for the next 24 hours: from when to when, how high they climb and in which direction. It takes the city of your time zone, or your exact place if you enter it.
-- **Keeps what it hears on your Mac.** It goes online for two things only. While a map is open, it loads map tiles from OpenStreetMap, whose servers then see your internet address and which part of the map you look at. And once a day it gets the orbits of the weather satellites from [CelesTrak](https://celestrak.org), unless you switch those satellites off. Where you are is never sent. If you press Download for a speech model, macOS gets it from Apple. The sandbox lets it use USB and open connections, nothing else.
+- **Keeps what it hears on your Mac.** It goes online for two things only. While a map is open, it loads map tiles from OpenStreetMap, whose servers then see your internet address and which part of the map you look at. And once a day it gets the orbits of the weather satellites from [CelesTrak](https://celestrak.org), unless you switch those satellites off. Where you are is never sent. Links to other sites open in your browser, only when you click them. If you press Download for a speech model, macOS gets it from Apple. The sandbox lets it use USB and open connections, nothing else.
 
 Names come from the band plan for Europe (ITU Region 1), so they say what a frequency is normally used for. They don't prove who is transmitting.
 
@@ -36,7 +36,7 @@ Names come from the band plan for Europe (ITU Region 1), so they say what a freq
 | FM station data (RDS) | Station name, song text | On the air |
 | | Kind of programme, traffic news, alarms, other frequencies, the station’s clock | Generated signals |
 | Morse code | The text of both sides of a conversation, also when it is weak, fades or is sent unevenly by hand | [Practice recordings of the ARRL](http://www.arrl.org/code-practice-files), as they are and with noise and fading added, and generated signals |
-| Names of aircraft beacons | Their Morse identifier, also through interference | On the air |
+| Names of aircraft beacons | Their Morse identifier, also through interference | On the air on VHF. Generated signals on medium wave, which needs the Airspy HF+. |
 | FT8, FT4 | Every message, also in plain words | On the air, and 60 reference recordings from ft8_lib |
 | Packet radio, APRS | Positions, weather, messages | On the air |
 | Safety messages for ships (NAVTEX, 518 and 490 kHz) | Warnings and forecasts in full, with what they are about. Repeated ones are listed once. Letters can be wrong, so this is not for navigation. | Generated signals |
@@ -46,7 +46,7 @@ Names come from the band plan for Europe (ITU Region 1), so they say what a freq
 | Weather satellites (Meteor-M, LRPT) | Pictures of the Earth, daylight and infrared, as the satellite passes | Generated signals |
 | Times of their passes | When, how high and in which direction | 35 passes over Berlin compared with [Heavens-Above](https://www.heavens-above.com): times within 5 seconds, heights within 1° |
 | VOR navigation beacons | Your direction from the beacon, with the two waves it is measured from | On the air. The direction was right for the one beacon compared with a map. |
-| International Beacon Project | Which of the 18 beacons around the world get through | Generated signals |
+| International Beacon Project | Which of the 18 beacons around the world get through, and how many of their four dashes, from 100 watts down to a tenth of a watt | Generated signals |
 | Landing beams (ILS) | Which side of the runway line you are on | Generated signals |
 | DCF77 clock | Time and date, added up over several minutes when it is weak | Generated signals |
 | Ham radio repeaters | The call sign they send in Morse code, their low tone (CTCSS), and keys pressed on a radio (DTMF) | Generated signals with noise and voices |

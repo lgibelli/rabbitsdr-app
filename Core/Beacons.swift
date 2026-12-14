@@ -12,6 +12,30 @@ struct Beacon: Identifiable, Equatable {
     var heard: Date?
     var hz: Double?
     var snr: Float?
+    /// What was read, where that is more than the name.
+    var text: String?
+    /// How many of an international beacon's four dashes got through.
+    var dashes: Int?
+
+    /// How long ago it was received. The app comes back to the rarest ones about once an hour, so two hours mean that it gets through now.
+    enum Age: Equatable { case now, today, before }
+    func age(at time: Date = Date()) -> Age? { heard.map { let s = time.timeIntervalSince($0); return s < 2 * 3_600 ? .now : s < 86_400 ? .today : .before } }
+
+    /// Where to read more about it. These sites open in the browser, and only when somebody asks for them.
+    var links: [(name: String, url: URL)] {
+        guard kind == .aircraft, let ident = id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { return [] }
+        return [("OurAirports", "https://ourairports.com/navaids/\(ident)/"), ("Aeronautical chart", String(format: "https://skyvector.com/?ll=%.4f,%.4f&chart=301&zoom=2", latitude, longitude)),
+                ("Planes there now", String(format: "https://www.flightradar24.com/%.2f,%.2f/9", latitude, longitude))].compactMap { n, u in URL(string: u).map { (n, $0) } }
+    }
+
+    var message: String {
+        switch kind {
+        case .aircraft: (hz ?? 0) > 1e8 ? "It sends its name, \(id), in Morse code, and two waves that show in which direction from it you are." : "It sends only its name, \(id), in Morse code, again and again."
+        case .project: "It sends its call in Morse code, then four dashes, each with a tenth of the power of the one before."
+        case .ham: "It sends in Morse code: \(text ?? id)"
+        case .time: id == "DCF77" ? "It sends the date and time, one bit a second." : id == "MSF" ? "It sends the date and time in short gaps, which the app doesn’t read." : "It ticks once a second, and sends its call in Morse code twice an hour."
+        }
+    }
 }
 
 /// Where aircraft beacons are, from OurAirports. A beacon sends two or three letters only, but together with its
@@ -59,7 +83,7 @@ enum Beacons {
         for s in BeaconProject.stations {
             let h = project[s.call]
             guard let at = s.place else { continue }
-            out.append(Beacon(id: s.call, kind: .project, place: s.country, latitude: at.latitude, longitude: at.longitude, heard: h?.at, hz: h?.hz, snr: h?.snr))
+            out.append(Beacon(id: s.call, kind: .project, place: s.country, latitude: at.latitude, longitude: at.longitude, heard: h?.at, hz: h?.hz, snr: h?.snr, dashes: h?.dashes))
         }
         let named = signals.filter { $0.category == .beacon && $0.mode == .am && $0.station != nil }.map { ($0, list.find($0.station!, hz: $0.hz)) }
         // Of several that fit, the one closest to the others is right: nobody hears aircraft beacons from afar.
@@ -71,7 +95,7 @@ enum Beacons {
         // Ham beacons send their call and their locator in Morse code.
         for s in signals where s.mode == .cw && BandPlan.band(at: s.hz)?.category != .digital {
             guard let text = s.text, let (call, square) = announced(text), let a = Locator.area(square), !out.contains(where: { $0.id == call }) else { continue }
-            out.append(Beacon(id: call, kind: .ham, place: "Locator \(square)", latitude: a.south + a.height / 2, longitude: a.west + a.width / 2, heard: s.lastSeen, hz: s.hz, snr: s.snr))
+            out.append(Beacon(id: call, kind: .ham, place: "Locator \(square)", latitude: a.south + a.height / 2, longitude: a.west + a.width / 2, heard: s.lastSeen, hz: s.hz, snr: s.snr, text: text))
         }
         var seen: Set<String> = []
         return out.filter { seen.insert($0.id).inserted }
@@ -90,13 +114,52 @@ enum Beacons {
     }
 }
 
+/// The simple beacons for aircraft on medium wave, all of which fit into one look.
+enum MediumWaveBeacons {
+    static let band = 283_500.0...526_500.0
+    /// So that the band lies to one side of the middle, where receivers have a blemish.
+    static let centre = 560_000.0
+    static let bins = 131_072
+
+    /// Carriers with the same tone above and below them: that is how these beacons send their names. Medium wave is full
+    /// of carriers from power supplies, but those don't have it.
+    static func candidates(_ power: [Float], centre: Double = centre) -> [(hz: Double, snr: Float)] {
+        let width = Rate.radio / Double(power.count)
+        func bin(_ hz: Double) -> Int { Int(((hz - centre) / width).rounded()) + power.count / 2 }
+        func peak(_ hz: Double, _ near: Double) -> (bin: Int, value: Float)? {
+            let r = bin(hz - near)...bin(hz + near)
+            guard r.lowerBound >= 0, r.upperBound < power.count, let b = r.max(by: { power[$0] < power[$1] }) else { return nil }
+            return (b, power[b])
+        }
+        func quiet(_ hz: Double) -> Float {
+            let v = ((bin(hz - 250)...bin(hz - 60)).map { power[$0] } + (bin(hz + 60)...bin(hz + 250)).map { power[$0] }).sorted()
+            return max(v[v.count / 2], 1e-30)
+        }
+        var out: [(hz: Double, snr: Float)] = []
+        for f in stride(from: band.lowerBound, through: band.upperBound, by: 500) {
+            guard let c = peak(f, 90) else { continue }
+            let carrier = (Double(c.bin - power.count / 2)) * width + centre
+            for tone in [1_020.0, 400] {
+                guard let low = peak(carrier - tone, 30), let high = peak(carrier + tone, 30) else { continue }
+                let a = low.value / quiet(carrier - tone), b = high.value / quiet(carrier + tone)
+                // The carrier is stronger than its tones, and these are alike.
+                guard min(a, b) > 3, c.value > max(low.value, high.value), max(low.value, high.value) < 6 * min(low.value, high.value), abs((c.bin - low.bin) - (high.bin - c.bin)) <= 2 else { continue }
+                out.append((f, dB(min(a, b)))); break
+            }
+        }
+        // One carrier between two steps counts once.
+        return out.filter { x in !out.contains { $0.hz != x.hz && abs($0.hz - x.hz) < 600 && ($0.snr, $0.hz) > (x.snr, x.hz) } }.sorted { $0.snr > $1.snr }
+    }
+}
+
 /// Eighteen beacons around the world that share five frequencies. Each has ten seconds, then it's the next one's turn,
 /// and three minutes later the first one's again. So the time alone says who is sending, and one look shows how far short waves reach.
 enum BeaconProject {
     struct Station { var call: String, locator: String, country: String
         var place: (latitude: Double, longitude: Double)? { Locator.area(locator).map { ($0.south + $0.height / 2, $0.west + $0.width / 2) } }
     }
-    struct Heard: Codable, Equatable { var at: Date, hz: Double, snr: Float }
+    /// `dashes` says how many of the four got through: 100, 10, 1 and 0.1 watts.
+    struct Heard: Codable, Equatable { var at: Date, hz: Double, snr: Float, dashes: Int? = nil }
 
     /// In the order in which they send.
     static let stations: [Station] = [
@@ -141,10 +204,10 @@ enum BeaconProject {
 
     /// How surely the sound holds the call of station `who`, and not another. `z` is the signal at 400 samples a second,
     /// beginning `lead` seconds before the turn. Nil if it isn't there.
-    static func find(_ who: Int, in z: IQ, lead: Double = 0.3) -> (likeness: Float, snr: Float)? {
+    static func find(_ who: Int, in z: IQ, lead: Double = 0.3) -> (likeness: Float, snr: Float, dashes: Int)? {
         let rate = 400.0, hop = 4, wide = 20, count = (z.count - wide) / hop
         guard count > 700 else { return nil }
-        var best = [(r: Float, snr: Float)](repeating: (0, 0), count: stations.count)
+        var best = [(r: Float, snr: Float)](repeating: (0, 0), count: stations.count), place = (shift: 0.0, end: 0.0)
         for shift in stride(from: -100.0, through: 100, by: 10) {
             let m = Mixer(shift: -shift, rate: rate)(z)
             var a = [Float](repeating: 0, count: count)
@@ -157,13 +220,52 @@ enum BeaconProject {
                 for lag in 0..<min(count - n, Int((lead + 1.2) / 0.01)) {
                     let part = a[lag..<(lag + n)], level = vDSP.mean(part), spread = sqrt(max(vDSP.sumOfSquares(part) - Float(n) * level * level, 1e-24))
                     let r = vDSP.dot(part, s) / (spread * size)
-                    if r > best[k].r { best[k].r = r; if k == who { best[k].snr = strength(part, shape) } }
+                    if r > best[k].r { best[k].r = r; if k == who { best[k].snr = strength(part, shape); place = (shift, Double(lag) * 0.01) } }
                 }
             }
         }
         let others = best.indices.filter { $0 != who }.map { best[$0].r }.max()!
         guard best[who].r > 0.55, best[who].r > others + 0.08 else { return nil }
-        return (best[who].r, best[who].snr)
+        return (best[who].r, best[who].snr, dashes(after: place.end, of: who, near: -place.shift, in: z))
+    }
+
+    /// How many of the four dashes after the call are there. The call says how the tone lies; a dash of a second is
+    /// long enough to find it again deep in the noise.
+    private static func dashes(after begin: Double, of who: Int, near shift: Double, in z: IQ) -> Int {
+        let rate = 400.0, keys = keying(stations[who].call), last = (keys.lastIndex { $0 > 0 } ?? 0) + 1, end = begin + Double(last) * 0.01
+        /// Power of the tone at `hz` from `t` on, as if it had been there all the time.
+        func power(_ hz: Double, _ t: Double, _ length: Double, _ key: (Int) -> Bool = { _ in true }) -> Float {
+            let first = Int(t * rate), n = Int(length * rate)
+            guard first >= 0, first + n <= z.count else { return 0 }
+            var re = 0.0, im = 0.0, used = 0.0
+            for i in 0..<n where key(i) {
+                let a = -2 * .pi * hz * Double(first + i) / rate, c = cos(a), s = sin(a), x = Double(z.re[first + i]), y = Double(z.im[first + i])
+                re += x * c - y * s; im += x * s + y * c; used += 1
+            }
+            return used == 0 ? 0 : Float((re * re + im * im) / (used * used))
+        }
+        // The call was looked for in steps of 10 Hz. All of its dots and dashes together show the tone to a fraction of a hertz.
+        let tone = stride(from: shift - 8, through: shift + 8, by: 0.2).max { a, b in
+            power(a, begin, Double(last) * 0.01) { keys[min(last - 1, $0 / 4)] > 0 } < power(b, begin, Double(last) * 0.01) { keys[min(last - 1, $0 / 4)] > 0 }
+        }!
+        // Each dash lasts a second. How long the pauses are isn't written down anywhere, so the best fit counts.
+        var fit = (value: Float(-1), from: 0.0, every: 1.0)
+        for from in stride(from: end + 0.05, through: end + 0.8, by: 0.05) {
+            for every in stride(from: 1.0, through: 1.4, by: 0.05) {
+                let v = sqrt(power(tone, from, 1)) + sqrt(power(tone, from + every, 1) / 10)
+                if v > fit.value { fit = (v, from, every) }
+            }
+        }
+        var heard = 0, before = Float.infinity
+        for k in 0..<4 {
+            let t = fit.from + Double(k) * fit.every + 0.1
+            let here = power(tone, t, 0.8)
+            let beside = [-31, -24, -17, 17, 24, 31].map { power(tone + $0, t, 0.8) }.reduce(0, +) / 6
+            // Ten decibels less each time. What stays as strong is something else.
+            guard here > beside * 16, here < before / 2 else { break }
+            heard = k + 1; before = here
+        }
+        return heard
     }
     /// Power with the key down against power with the key up, in dB.
     private static func strength(_ a: ArraySlice<Float>, _ shape: [Float]) -> Float {
@@ -192,7 +294,7 @@ final class BeaconTurns: Decoder {
         let from = Int((turn - Self.lead - first) * 400), part = IQ(re: Array(z.re[from...]), im: Array(z.im[from...]))
         let start = Date(timeIntervalSince1970: turn)
         if let who = BeaconProject.turn(at: start.addingTimeInterval(1), hz: hz), let f = BeaconProject.find(who, in: part, lead: Self.lead) {
-            emit(.beacon(BeaconProject.stations[who].call, BeaconProject.Heard(at: start, hz: hz, snr: f.snr)))
+            emit(.beacon(BeaconProject.stations[who].call, BeaconProject.Heard(at: start, hz: hz, snr: f.snr, dashes: f.dashes)))
         }
         z = IQ(); began = nil
     }

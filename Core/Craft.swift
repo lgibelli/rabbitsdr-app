@@ -26,6 +26,16 @@ struct Craft: Identifiable, Equatable {
         track.append(Spot(latitude: y, longitude: x, time: time))
         if track.count > 400 { track.removeFirst(100) }
     }
+    /// Where to read more about it. These sites open in the browser, and only when somebody asks for them.
+    var links: [(name: String, url: URL)] {
+        func link(_ n: String, _ u: String) -> (name: String, url: URL)? { URL(string: u).map { (n, $0) } }
+        let flight = name?.addingPercentEncoding(withAllowedCharacters: .alphanumerics)
+        switch kind {
+        case .plane: return [flight.flatMap { link("Flightradar24", "https://www.flightradar24.com/\($0)") }, link("ADS-B Exchange", "https://globe.adsbexchange.com/?icao=\(id.lowercased())")].compactMap { $0 }
+        case .ship: return [link("MarineTraffic", "https://www.marinetraffic.com/en/ais/details/ships/mmsi:\(id)")].compactMap { $0 }
+        case .mark: return []
+        }
+    }
     /// Kilometres between two places.
     static func distance(_ a: (Double, Double), _ b: (Double, Double)) -> Double {
         let r = Double.pi / 180, h = pow(sin((b.0 - a.0) * r / 2), 2) + cos(a.0 * r) * cos(b.0 * r) * pow(sin((b.1 - a.1) * r / 2), 2)

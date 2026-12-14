@@ -66,6 +66,7 @@ struct CraftsView: View {
             if let way = c.way { Text(way) }
             if let v = c.climb, abs(v) >= 1 { Text(String(format: "%@ %.0f m a second", v > 0 ? "Climbing" : "Descending", abs(v))) }
             Text("\(c.messages) \(c.messages == 1 ? "message" : "messages"), the last one \(ago(c.lastSeen))")
+            if !model.isDemo { LinkRow(links: c.links) }
         }
         .font(.callout).padding(12).frame(maxWidth: 260, alignment: .leading).background(.regularMaterial, in: .rect(cornerRadius: 8))
     }
@@ -83,6 +84,14 @@ struct CraftsView: View {
             TableColumn("Direction") { c in Text(c.course.map(Compass.name) ?? "") }.width(min: 70, ideal: 90)
             TableColumn("Strength", value: \.snr) { c in Text("\(Int(c.snr)) dB").monospacedDigit() }.width(min: 60, ideal: 70)
         }
+    }
+}
+
+/// Other sites that know more about something on a map.
+struct LinkRow: View {
+    let links: [(name: String, url: URL)]
+    var body: some View {
+        if !links.isEmpty { HStack(spacing: 12) { ForEach(links, id: \.name) { Link($0.name, destination: $0.url).help("Opens \($0.url.host() ?? "") in your browser") } }.font(.caption) }
     }
 }
 

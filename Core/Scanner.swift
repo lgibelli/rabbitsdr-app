@@ -139,6 +139,7 @@ final class Scanner {
         if digitalOnly { return (!teletypeDue || teletypeVisit()) && digitalVisit() }
         if Date() > projectDue { projectDue = Date().addingTimeInterval(2_400); guard projectVisit() else { return false } }
         if Date() > longWaveDue { longWaveDue = Date().addingTimeInterval(3_600); guard longWaveVisit() else { return false } }
+        if Date() > mediumWaveDue { mediumWaveDue = Date().addingTimeInterval(5_400); guard mediumWaveVisit() else { return false } }
         if teletypeDue, !teletypeVisit() { return false }
         let chatter = currentPlan.isOn
         if chatter, !patrol(seconds: 45) { return false }
@@ -574,7 +575,7 @@ final class Scanner {
     private var beaconsAsked: [String: Date] = [:]
 
     /// A beacon says its name every few seconds, but often through clicks, so it takes a minute to be sure of it.
-    private func beaconVisit() -> Bool {
+    func beaconVisit() -> Bool {
         let now = Date()
         func nameless(_ s: Signal) -> Bool {
             s.category == .beacon && s.mode == .am && source.reaches(s.hz + 100_000) && s.station == nil && s.snr > 12 && now.timeIntervalSince(s.lastSeen) < 3_600 && now.timeIntervalSince(beaconsAsked[s.id] ?? .distantPast) > 6 * 3_600
@@ -588,14 +589,60 @@ final class Scanner {
         let here = signals.values.filter { nameless($0) && abs($0.hz - centre) < Detector.usable - 10_000 }.sorted { $0.snr > $1.snr }.prefix(8)
         for s in here { beaconsAsked[s.id] = now }
         let taps = here.map { tap($0, centre) }
-        while Date().timeIntervalSince(now) < 65, !interrupted {
-            guard let x = source.read() else { return false }
+        guard let seconds = listen(taps, noise) else { return false }
+        // Interrupted too early, it gets another chance.
+        if seconds < 45 { for s in here { beaconsAsked[s.id] = nil } }
+        taps.forEach { learn($0) }
+        publish()
+        return true
+    }
+    /// A little more than a minute, unless something interrupts it. Nil once the receiver is gone.
+    private func listen(_ taps: [LoopTap], _ noise: Float) -> Double? {
+        var blocks = 0
+        while blocks < 6_500, !interrupted {
+            guard let x = source.read() else { return nil }
             let time = Date()
             DispatchQueue.concurrentPerform(iterations: taps.count) { _ = taps[$0].process(x, noise: noise, at: time) }
+            blocks += 1
         }
-        // Interrupted too early, it gets another chance.
-        if Date().timeIntervalSince(now) < 45 { for s in here { beaconsAsked[s.id] = nil } }
         mergeFinishedLoops()
+        return Double(blocks) / 100
+    }
+
+    private var mediumWaveDue = Date().addingTimeInterval(700)
+
+    /// The beacons on medium wave are weak and stand among a lot of interference, so the sweep can't tell them apart.
+    func mediumWaveVisit() -> Bool {
+        let centre = MediumWaveBeacons.centre
+        guard !interrupted, source.reaches(centre), !(source is DemoSource) else { return true }
+        callbacks.activity(.decoding(MediumWaveBeacons.band.lowerBound, "beacon names"), nil)
+        source.tune(centre)
+        let fine = Spectrum(MediumWaveBeacons.bins), looks = 12
+        var sum = [Float](repeating: 0, count: fine.size), rough = sum
+        for k in 0..<looks {
+            guard !interrupted else { return true }
+            guard let x = collect(blocks: 86) else { return false }         // five pictures that overlap by half
+            if k == 0 { rough = fft.power(x) }
+            vDSP.add(sum, fine.power(x), result: &sum)
+        }
+        let now = Date(), noise = noisePerHertz(Detector.quietLevel(rough), centre)
+        var taps: [LoopTap] = []
+        for c in MediumWaveBeacons.candidates(sum) where taps.count < 12 {
+            if var s = signals.values.first(where: { $0.mode == .am && abs($0.hz - c.hz) < 600 }) {
+                // Its tone is there, so the beacon is, and its name doesn't change.
+                if s.station != nil { s.lastSeen = now; signals[s.id] = s } else { taps.append(tap(s, centre)) }
+            } else {
+                taps.append(tap(Signal(id: "\(Int((c.hz / 100).rounded()))-\(Mode.am.rawValue)", hz: c.hz, mode: .am, name: "", band: BandPlan.band(at: c.hz)?.name ?? "", category: .beacon, snr: c.snr, firstSeen: now, lastSeen: now), centre))
+            }
+        }
+        guard !taps.isEmpty else { publish(); return true }
+        guard listen(taps, noise) != nil else { return false }
+        for t in taps where t.decoded().station != nil {
+            if signals[t.signal.id] == nil { signals[t.signal.id] = t.signal }
+            signals[t.signal.id]!.lastSeen = now
+            learn(t)
+        }
+        publish()
         return true
     }
 

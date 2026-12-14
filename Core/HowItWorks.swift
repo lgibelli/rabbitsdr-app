@@ -93,7 +93,7 @@ struct HowItWorks: Equatable {
 
     static let dcf77 = HowItWorks(name: "DCF77, the clock of Central Europe", kind: "Carrier that gets weaker once a second",
         idea: """
-        At the beginning of each second the transmitter near Frankfurt lowers its power. A tenth of a second means 0, two tenths mean 1. In one minute this gives 59 bits: the time and date of the next minute, some check bits, and data about the weather.
+        At the beginning of each second the transmitter near Frankfurt lowers its power. A tenth of a second means 0, two tenths mean 1. In one minute this gives 59 bits: the time and date of the next minute, and some check bits. Fourteen more bits carried an encrypted weather forecast for clocks whose makers had paid for the key. They have been empty since June 2026.
 
         In the last second nothing happens. That is how a receiver knows that a new minute is about to begin. Atomic clocks set the time, and the radio-controlled clock on your wall listens to this signal too.
         """,
