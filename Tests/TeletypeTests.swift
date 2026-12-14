@@ -15,7 +15,7 @@ final class TeletypeTests: XCTestCase {
     private let seed = ProcessInfo.processInfo.environment["SEED"].flatMap(UInt64.init) ?? .random(in: 1...999_999_999)
     override func record(_ issue: XCTIssue) {
         var issue = issue
-        issue.compactDescription += " (seed \(seed))"
+        issue.compactDescription = "Seed \(seed): " + issue.compactDescription       // first, because some logs end at the first new line
         super.record(issue)
     }
 
@@ -130,6 +130,25 @@ final class TeletypeTests: XCTestCase {
             // A carrier that is switched on and off, as in Morse code.
             let got = receive([Bool](repeating: true, count: 4_000), at: hz, shift: 0, snr: 15) { sin($0 * 23) + sin($0 * 31) > 0 ? 1 : 0 }
             XCTAssertNil(got.text); XCTAssertEqual(got.messages, [])
+        }
+    }
+    /// The pauses of a carrier that is switched on and off once passed for the second tone, and Morse code became a text now and then.
+    func testTeletypeNeedsBothTones() {
+        var dice = Dice(seed: seed)
+        for (kind, shift) in [(Teletype.Kind.navtex, 170.0), (.weather, 450), (.weather, 85)] {
+            func share(_ up: [Bool?]) -> Float {
+                var phase = 0.0, x = IQ(re: [], im: [])
+                for k in up { for _ in 0..<12 {
+                    phase += 2 * .pi * (k == false ? -shift / 2 : shift / 2) / Teletype.rate
+                    let a = k == nil ? 0.0 : 1
+                    x.re.append(Float(a * cos(phase) + .random(in: -0.6...0.6, using: &dice))); x.im.append(Float(a * sin(phase) + .random(in: -0.6...0.6, using: &dice)))
+                } }
+                let pairs = Teletype.steps(x, shift: shift, baud: kind.baud).isPair
+                return Float(pairs.filter { $0 }.count) / Float(pairs.count)
+            }
+            XCTAssertGreaterThan(share(Teletype.sending(warning + forecast, as: kind)), 0.95)
+            // Dots and dashes, always on the upper tone.
+            XCTAssertLessThan(share((0..<600).flatMap { _ in [Bool?](repeating: true, count: Bool.random(using: &dice) ? 6 : 18) + [nil, nil, nil, nil, nil, nil] }), 0.05)
         }
     }
 

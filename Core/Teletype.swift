@@ -15,7 +15,7 @@ enum Teletype {
         return kind == .navtex ? navtex(x) : weather(x)
     }
     /// One letter as it was received: for each of the 32 that there are, the logarithm of how well it fits.
-    /// `isWhole` says whether what surrounds it was there too.
+    /// `isWhole` says whether what surrounds it was there too, and both tones.
     struct Code { var fits: [Float], time: Double, isWhole = true }
     /// Values a second, after everything else has been filtered out.
     static let rate = 1_200.0
@@ -41,7 +41,7 @@ enum Teletype {
     /// a step is clear enough. So `clear` tells how close its tone comes to its usual strength, which takes a whole one.
     static func steps(_ z: IQ, shift: Double, baud: Double) -> Steps {
         let w = Int(rate / baud), n = z.count
-        guard n > w * 20 else { return Steps(fits: [], clear: []) }
+        guard n > w * 20 else { return Steps(fits: [], clear: [], isPair: []) }
         let off = offset(z, shift, baud)
         func strength(_ hz: Double) -> [Float] {
             let x = Mixer(shift: hz, rate: rate)(z), ones = [Float](repeating: 1 / Float(w), count: w), pad = [Float](repeating: 0, count: w)
@@ -65,9 +65,12 @@ enum Teletype {
         let table = (0...60).map { k -> (share: Float, sum: Float) in
             let x = 2 * pow(1.1, Float(k)); return ((1 - 0.5 * exp(-x / 2) + mixed * x) / (x + 2), x + 2)
         }
-        let fits = (0..<n).map { i -> Float in
+        let quiets = (0..<n).map { i -> Float in
             let seen = noise[i] / max(long[i], 1e-20), sum = table.first { $0.share <= seen }?.sum ?? table.last!.sum
-            let quiet = max(long[i] / (seen > table[0].share ? 2 : sum), both[i] * 0.01, 1e-20)
+            return max(long[i] / (seen > table[0].share ? 2 : sum), both[i] * 0.01, 1e-20)
+        }
+        let fits = (0..<n).map { i -> Float in
+            let quiet = quiets[i]
             // What a tone can't show because it was hardly sent is taken from both together.
             let h = max(0, (upper[i] + 0.1 * both[i]) / (share[i] + 0.1) - 1.5 * quiet), l = max(0, (both[i] - upper[i] - quiet + 0.1 * both[i]) / (1.1 - share[i]) - 0.5 * quiet)
             func fits(_ power: Float, _ r: Float) -> Float { MorseReader.bessel(2 * power.squareRoot() * r / quiet) - power / quiet }
@@ -78,9 +81,16 @@ enum Teletype {
             let usual = a[i] > b[i] ? upper[i] / max(share[i], 0.1) : (both[i] - upper[i]) / max(1 - share[i], 0.1)
             return 0.1 * abs(fits[i]) * (0.7 + 0.3 * min(1, max(a[i], b[i]) / max(usual, 1e-20)))
         }
-        return Steps(fits: vDSP.clip(fits, to: -12...12), clear: clear)
+        // A carrier that is switched on and off, as in Morse code, has only one of the tones, and its pauses pass for the other.
+        // Both fade on their own, but hardly ever by that much for so long.
+        let wide = Int(rate * 5), ups = mean(up, wide), highs = mean(vDSP.multiply(a, up), wide), lows = mean(vDSP.multiply(b, up.map { 1 - $0 }), wide), still = mean(quiets, wide)
+        let isPair = (0..<n).map { i -> Bool in
+            let h = highs[i] / max(ups[i], 0.02) - 1.5 * still[i], l = lows[i] / max(1 - ups[i], 0.02) - 1.5 * still[i]
+            return min(h, l) > (shift > 200 ? 0.05 : 0.15) * max(h, l)
+        }
+        return Steps(fits: vDSP.clip(fits, to: -12...12), clear: clear, isPair: isPair)
     }
-    struct Steps { let fits: [Float], clear: [Float] }
+    struct Steps { let fits: [Float], clear: [Float], isPair: [Bool] }
 
     /// How far the middle between both tones is from where it should be.
     private static func offset(_ z: IQ, _ shift: Double, _ baud: Double) -> Double {
@@ -161,7 +171,7 @@ enum Teletype {
             guard s < last else { return nil }
             var one = [Float](repeating: 0, count: 32)
             fits(turn, s, &one)
-            return Code(fits: one, time: Double(s) / rate)
+            return Code(fits: one, time: Double(s) / rate, isWhole: all.isPair[s])
         }
     }
 
@@ -196,7 +206,7 @@ enum Teletype {
         let a = way(1), b = way(-1), turn: Float = a.0 >= b.0 ? 1 : -1
         return (turn > 0 ? a.1 : b.1).map { s in
             Code(fits: five.map { c in (0..<5).reduce(Float(0)) { $0 + (c[$1] ? 1 : -1) * turn * steps[s + ($1 + 1) * w] / 2 } }, time: Double(s) / rate,
-                 isWhole: turn * steps[s] < -2 && turn * steps[s + 6 * w] > 2)
+                 isWhole: turn * steps[s] < -2 && turn * steps[s + 6 * w] > 2 && all.isPair[s])
         }
     }
 
