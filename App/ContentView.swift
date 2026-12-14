@@ -73,11 +73,7 @@ struct ContentView: View {
                 MessagesView(messages: model.messages).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         case .signals(.beacon): BeaconPage()
-        case .signals(.satellite):
-            MapView().padding([.horizontal, .top], 16)
-            PassesView()
-            SatellitePictures()
-            SignalList()
+        case .signals(.satellite): SatellitePage()
         default:
             if model.page == .signals(.aircraft) { PlanesOffer() }
             MapView().padding([.horizontal, .top], 16)

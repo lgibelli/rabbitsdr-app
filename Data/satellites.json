@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "updated": "2026-12-14",
+  "satellites": [
+    { "number": 57166, "name": "Meteor-M N2-3", "about": "A Russian weather satellite. It sends a picture of the Earth below it, line by line, as it flies.",
+      "sends": [ { "khz": 137900, "mode": "lrpt", "what": "Weather pictures" }, { "khz": 137100, "mode": "lrpt", "what": "Weather pictures" } ] },
+    { "number": 59051, "name": "Meteor-M N2-4", "about": "A Russian weather satellite. It sends a picture of the Earth below it, line by line, as it flies.",
+      "sends": [ { "khz": 137900, "mode": "lrpt", "what": "Weather pictures" }, { "khz": 137100, "mode": "lrpt", "what": "Weather pictures" } ] },
+    { "number": 25544, "name": "ISS", "about": "The space station, with people on board. Radio amateurs talk to each other through its repeater. On some days it sends pictures, or an astronaut talks with a school, on 145.800 MHz.",
+      "sends": [ { "khz": 437800, "mode": "nfm", "what": "Voices, through its repeater" }, { "khz": 145800, "mode": "nfm", "what": "Pictures and school contacts, on some days" }, { "khz": 437825, "mode": "nfm", "what": "Packet radio" } ] },
+    { "number": 43017, "name": "AO-91", "about": "A cube of 10 cm with a repeater for radio amateurs. Its battery is worn out, so it works while the sun shines on it.",
+      "sends": [ { "khz": 145960, "mode": "nfm", "what": "Voices, through its repeater" } ] },
+    { "number": 27607, "name": "SO-50", "about": "A Saudi satellite from 2002 with a repeater for radio amateurs. Somebody has to switch it on from the ground, for ten minutes at a time.",
+      "sends": [ { "khz": 436795, "mode": "nfm", "what": "Voices, through its repeater" } ] },
+    { "number": 61781, "name": "AO-123", "about": "Built by students in China and Russia. It has a repeater for radio amateurs.",
+      "sends": [ { "khz": 435400, "mode": "nfm", "what": "Voices, through its repeater" } ] },
+    { "number": 7530, "name": "AO-7", "about": "Launched in 1974 and silent from 1981 to 2002, when its broken battery stopped blocking the current from the solar cells. Since then it works whenever the sun shines on it.",
+      "sends": [ { "khz": 145950, "mode": "usb", "what": "Voices and Morse code, 145.925 to 145.975 MHz" } ] },
+    { "number": 24278, "name": "FO-29", "about": "A Japanese satellite from 1996 that passes on voices and Morse code between radio amateurs.",
+      "sends": [ { "khz": 435850, "mode": "usb", "what": "Voices and Morse code, 435.800 to 435.900 MHz" }, { "khz": 435795, "mode": "cw", "what": "Its own Morse code" } ] },
+    { "number": 39444, "name": "AO-73", "about": "FUNcube-1, a cube of 10 cm built in Britain for schools. At night it passes on voices and Morse code between radio amateurs.",
+      "sends": [ { "khz": 145960, "mode": "usb", "what": "Voices and Morse code, 145.950 to 145.970 MHz" } ] },
+    { "number": 44909, "name": "RS-44", "about": "A Russian satellite that passes on voices and Morse code between radio amateurs. It flies higher than most, so its passes are long and reach far.",
+      "sends": [ { "khz": 435640, "mode": "usb", "what": "Voices and Morse code, 435.610 to 435.670 MHz" }, { "khz": 435605, "mode": "cw", "what": "Its own Morse code" } ] },
+    { "number": 43803, "name": "JO-97", "about": "A cube of 10 cm from Jordan that passes on voices and Morse code between radio amateurs.",
+      "sends": [ { "khz": 145865, "mode": "usb", "what": "Voices and Morse code, 145.855 to 145.875 MHz" } ] }
+  ]
+}

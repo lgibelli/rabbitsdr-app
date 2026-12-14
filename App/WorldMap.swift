@@ -276,7 +276,7 @@ struct WorldMap: NSViewRepresentable {
 let userAgent = "SDRSpy/\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0") (+https://sdrspy.com)"
 
 /// Map pictures from OpenStreetMap. Its rules: say who asks, keep what was loaded, load only what is being looked at.
-private final class Tiles {
+final class Tiles {
     private static let session: URLSession = {
         let c = URLSessionConfiguration.default
         c.httpAdditionalHeaders = ["User-Agent": userAgent]
@@ -303,7 +303,17 @@ private final class Tiles {
             g.draw(i, in: .init(origin: .zero, size: whole.size))
             g.restoreGState()
         }
-        wanted = Set(list.map(\.tile))
+        want(Set(list.map(\.tile)))
+    }
+    /// For whoever draws them in another way: what has arrived, and the part of it that shows this place, between 0 and 1.
+    func image(_ t: MapWindow.Tile) -> (CGImage, part: CGRect)? {
+        var up = t, depth = 0
+        while images[up] == nil, up.z > 0 { up = .init(z: up.z - 1, x: up.x / 2, y: up.y / 2); depth += 1 }
+        let n = 1 / Double(1 << depth)
+        return images[up].map { ($0, CGRect(x: Double(t.x - up.x << depth) * n, y: Double(t.y - up.y << depth) * n, width: n, height: n)) }
+    }
+    func want(_ list: Set<MapWindow.Tile>) {
+        wanted = list
         // Pictures passed on the way to somewhere else are never asked for.
         if !waiting { waiting = true; DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.waiting = false; self.load() } }
     }

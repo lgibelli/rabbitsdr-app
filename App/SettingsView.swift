@@ -32,7 +32,10 @@ struct SettingsView: View {
                     else { Text("For the times of the passes, and for how far planes and ships are from you. It stays on this Mac.") }
                 }.font(.callout).foregroundStyle(.secondary)
                 Text("The app looks for them about once a minute, but not while you listen to a frequency or to the sensors. During a pass, up to a quarter of an hour, nothing else is received. Keep the antenna away from the Mac's power adapter, which can make noise on the satellites' frequency. With the Airspy, one processor core is kept busy as well, because that can make the adapter quieter.").font(.callout).foregroundStyle(.secondary)
-                Text("Once a day it gets the satellites' orbits from celestrak.org.").font(.callout).foregroundStyle(.secondary)
+            }
+            Section("Fresh lists") {
+                Toggle("Get them once a day", isOn: $model.getsLists)
+                Text("The orbits of satellites change from day to day, and other lists now and then: which satellites work, and where the beacons for aircraft are. The app gets them from sdrspy.com, or the orbits from celestrak.org if that doesn’t answer. It sends nothing about you or what you receive. New beacons count from the next start on.").font(.callout).foregroundStyle(.secondary)
             }
             Section("Sound") {
                 Picker("Noise filter", selection: $model.filtering) { ForEach(VoiceFilter.Use.allCases) { Text($0.rawValue).tag($0) } }

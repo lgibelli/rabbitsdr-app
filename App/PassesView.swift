@@ -3,12 +3,13 @@ import SwiftUI
 /// When the weather satellites pass within the next 24 hours.
 struct PassesView: View {
     @Environment(AppModel.self) private var model
+    let show: (Pass) -> Void
     var body: some View {
         if model.watchesSatellites {
             TimelineView(.everyMinute) { time in
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .firstTextBaseline) {
-                        Text("Next passes").font(.headline)
+                        Text("Weather pictures").font(.headline)
                         InfoButton(about: .weatherSatellite)
                         Text(explanation).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         Spacer()
@@ -16,7 +17,7 @@ struct PassesView: View {
                     }
                     if model.place != nil {
                         ScrollView(.horizontal) {
-                            HStack(spacing: 10) { ForEach(model.passes(after: time.date)) { card($0, time.date) } }
+                            HStack(spacing: 10) { ForEach(model.passes(after: time.date)) { p in Button { show(p) } label: { card(p, time.date) }.buttonStyle(.plain) } }
                         }
                         .scrollIndicators(.never)
                     }
@@ -43,7 +44,8 @@ struct PassesView: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .background(here ? AnyShapeStyle(Category.satellite.color.opacity(0.25)) : AnyShapeStyle(.quaternary.opacity(0.5)), in: .rect(cornerRadius: 8))
-        .help("From the \(Compass.name(p.from)) to the \(Compass.name(p.to)), highest at \(moment(p.top)). The times are for at least \(Int(Pass.horizon))° above the horizon.")
+        .contentShape(.rect)
+        .help("Click to watch it on the globe. From the \(Compass.name(p.from)) to the \(Compass.name(p.to)), highest at \(moment(p.top)). The times are for at least \(Int(Pass.horizon))° above the horizon.")
         .accessibilityElement(children: .combine)
     }
 }

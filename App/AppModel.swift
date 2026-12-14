@@ -55,7 +55,7 @@ final class AppModel {
     var plan = ChatterPlan() { didSet { if plan != oldValue { UserDefaults.standard.set(try? JSONEncoder().encode(plan), forKey: "plan"); scanner?.follow(plan) } } }
     /// Days until recordings outside the library are deleted.
     /// Nil means never asked, and that means yes.
-    var watchesSatellites = UserDefaults.standard.object(forKey: "satellites") as? Bool ?? true { didSet { UserDefaults.standard.set(watchesSatellites, forKey: "satellites"); scanner?.watchSatellites(watchesSatellites); updateOrbits() } }
+    var watchesSatellites = UserDefaults.standard.object(forKey: "satellites") as? Bool ?? true { didSet { UserDefaults.standard.set(watchesSatellites, forKey: "satellites"); scanner?.watchSatellites(watchesSatellites) } }
     private(set) var satellite: (signal: String, state: WeatherSatellite.State, at: Date)?
     var keepDays = max(1, UserDefaults.standard.integer(forKey: "keepDays")) { didSet { UserDefaults.standard.set(keepDays, forKey: "keepDays"); store.days = keepDays; store.tidy(); mail.days = keepDays; mail.tidy() } }
     /// The general settings for the sound. A frequency can have its own, see `habits`.
@@ -105,11 +105,12 @@ final class AppModel {
         speaker.volume = volume
         speaker.finished = { [unowned self] in MainActor.assumeIsolated { self.playNext() } }
         Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in MainActor.assumeIsolated { if !self.cars.isEmpty { Car.forget(&self.cars) } } }
-        Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { _ in MainActor.assumeIsolated { self.store.tidy(); self.mail.tidy(); self.updateOrbits(); self.expectSatellites() } }
+        Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { _ in MainActor.assumeIsolated { self.store.tidy(); self.mail.tidy(); self.updateLists(); self.expectSatellites() } }
         loadBookmarks()
+        FreshList.folder = home.appending(path: "Lists"); FreshList.forget(unlessFrom: Self.version)
         if CommandLine.arguments.contains("--demo") { start(demo: true) } else { start() }
-        if let data = try? Data(contentsOf: savedOrbits) { let o = Orbit.weatherSatellites(data); if !o.isEmpty { orbits = o } }
-        updateOrbits()
+        readOrbits()
+        updateLists()
         watchForReceiver()
         #if DEBUG
         DebugSnapshot.startIfAsked()
@@ -119,8 +120,8 @@ final class AppModel {
     // MARK: Passes of the weather satellites
 
     private(set) var orbits = Orbit.builtIn
-    private var savedOrbits: URL { home.appending(path: "orbits.json") }
-    private var askedForOrbits = Date.distantPast
+    /// These and other satellites, for the globe.
+    private(set) var sky: [Flying] = []
     /// Where the user is, as typed in: a locator or degrees. Never leaves this Mac.
     var typedPlace = UserDefaults.standard.string(forKey: "place") ?? "" { didSet { UserDefaults.standard.set(typedPlace, forKey: "place") } }
     private static let zone = Globe(zone: TimeZone.current.identifier)
@@ -134,19 +135,53 @@ final class AppModel {
         scanner?.expect(place.map { p in Pass.next(orbits, over: p, after: Date(), hours: 2, atLeast: 0).map { $0.rises.addingTimeInterval(-120)...$0.sets.addingTimeInterval(120) } })
     }
 
-    /// The orbits change a little from day to day. One question a day is enough, and it doesn't say where the user is.
-    private func updateOrbits() {
-        let saved = (try? FileManager.default.attributesOfItem(atPath: savedOrbits.path))?[.modificationDate] as? Date ?? .distantPast
-        guard watchesSatellites, !isDemo, Date().timeIntervalSince(saved) > 86_400, Date().timeIntervalSince(askedForOrbits) > 3_600 else { return }
-        askedForOrbits = Date()
-        var question = URLRequest(url: Orbit.address, cachePolicy: .reloadIgnoringLocalCacheData)
+    private func readOrbits() {
+        let all = FreshList.orbits.data.map(Orbit.all) ?? Orbit.allBuiltIn, weather = all.filter { o in Orbit.builtIn.contains { $0.number == o.number } }
+        orbits = weather.isEmpty ? Orbit.builtIn : weather
+        sky = Flying.all(FreshList.satellites.data.flatMap(Satellite.list) ?? [], all)
+        if !isDemo { expectSatellites() }
+    }
+
+    // MARK: Lists that change between versions of the app
+
+    /// Whether the app asks for them. Nothing about the user is sent.
+    var getsLists = UserDefaults.standard.object(forKey: "lists") as? Bool ?? true { didSet { UserDefaults.standard.set(getsLists, forKey: "lists"); updateLists() } }
+    private var askedForLists = Date.distantPast
+    private static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+
+    /// Once a day is enough.
+    private func updateLists() {
+        guard getsLists, !isDemo, Date().timeIntervalSince(askedForLists) > 3_600 else { return }
+        askedForLists = Date()
+        for list in FreshList.allCases {
+            guard let saved = list.saved else { continue }
+            let last = (try? FileManager.default.attributesOfItem(atPath: saved.path))?[.modificationDate] as? Date ?? .distantPast
+            guard Date().timeIntervalSince(last) > 86_400 else { continue }
+            load(list.address) { data in
+                if let data, list.isSound(data) { self.keep(data, as: list) }
+                // Straight from the source, if our own site doesn't have them.
+                else if list == .orbits { for a in Orbit.addresses { self.load(a) { $0.map { self.keep($0, addingTo: list) } } } }
+            }
+        }
+    }
+    private func load(_ address: URL, then: @escaping (Data?) -> Void) {
+        // What hasn't changed since the last time isn't sent again.
+        var question = URLRequest(url: address, cachePolicy: .reloadRevalidatingCacheData)
         question.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         URLSession.shared.dataTask(with: question) { data, answer, _ in
-            guard (answer as? HTTPURLResponse)?.statusCode == 200, let data else { return }
-            let new = Orbit.weatherSatellites(data)
-            guard !new.isEmpty else { return }
-            DispatchQueue.main.async { self.orbits = new; self.expectSatellites(); try? data.write(to: self.savedOrbits, options: .atomic) }
+            DispatchQueue.main.async { then((answer as? HTTPURLResponse)?.statusCode == 200 ? data : nil) }
         }.resume()
+    }
+    private func keep(_ data: Data, as list: FreshList) {
+        list.saved.map { try? data.write(to: $0, options: .atomic) }
+        if list != .beacons { readOrbits() }
+    }
+    /// The source has the orbits in two parts.
+    private func keep(_ part: Data, addingTo list: FreshList) {
+        guard let new = try? JSONSerialization.jsonObject(with: part) as? [[String: Any]], !new.isEmpty else { return }
+        let number = { (o: [String: Any]) in o["NORAD_CAT_ID"] as? Int }, known = Set(new.compactMap(number))
+        let old = list.saved.flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] } ?? []
+        if let all = try? JSONSerialization.data(withJSONObject: new + old.filter { number($0).map { !known.contains($0) } ?? false }) { keep(all, as: list) }
     }
 
     // MARK: Receiver
@@ -208,7 +243,7 @@ final class AppModel {
             crafts: { c in main { self.received(c) } }))
         running = true
         scanner?.watchSatellites(watchesSatellites)
-        if !demo { expectSatellites() }
+        readOrbits()
         scanner?.prefer(digital: showsDigital)
         scanner?.start()
         // The Airspy can't reach the thermometers. An RTL-SDR beside it listens to nothing else.

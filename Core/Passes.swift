@@ -3,10 +3,12 @@ import Foundation
 /// Where a satellite was at one moment and how it moves, as CelesTrak publishes it every day from American radar.
 struct Orbit: Decodable {
     let title: String, epoch: String
+    /// Its number in the American catalogue of everything that flies up there.
+    var number: Int?
     /// Turns a day, and half of how that changes from day to day. Angles are in degrees.
     let turns: Double, change: Double, eccentricity: Double, tilt: Double, node: Double, perigee: Double, anomaly: Double
     enum CodingKeys: String, CodingKey {
-        case title = "OBJECT_NAME", epoch = "EPOCH", turns = "MEAN_MOTION", change = "MEAN_MOTION_DOT", eccentricity = "ECCENTRICITY"
+        case title = "OBJECT_NAME", number = "NORAD_CAT_ID", epoch = "EPOCH", turns = "MEAN_MOTION", change = "MEAN_MOTION_DOT", eccentricity = "ECCENTRICITY"
         case tilt = "INCLINATION", node = "RA_OF_ASC_NODE", perigee = "ARG_OF_PERICENTER", anomaly = "MEAN_ANOMALY"
     }
 
@@ -19,19 +21,20 @@ struct Orbit: Decodable {
     }
 
     /// The ones that send pictures. N2-2 fell silent in 2019. The list also has pieces that came off.
-    static func weatherSatellites(_ data: Data) -> [Orbit] {
-        ((try? JSONDecoder().decode([Orbit].self, from: data)) ?? []).filter { $0.title.wholeMatch(of: /METEOR-M2 [3-9]/) != nil && $0.isSound }
-    }
-    /// Whatever comes over the network may be wrong. These fly 500 to 1,500 km up, nearly in a circle.
+    static func weatherSatellites(_ data: Data) -> [Orbit] { all(data).filter { $0.title.wholeMatch(of: /METEOR-M2 [3-9]/) != nil } }
+    static func all(_ data: Data) -> [Orbit] { ((try? JSONDecoder().decode([Orbit].self, from: data)) ?? []).filter(\.isSound) }
+    /// Whatever comes over the network may be wrong. These fly 300 to 1,500 km up, nearly in a circle.
     private var isSound: Bool {
-        measured > Date(timeIntervalSince1970: 1_700_000_000) && measured < Date().addingTimeInterval(30 * 86_400) && (12.4...15.3).contains(turns) && (0..<0.05).contains(eccentricity)
+        measured > Date(timeIntervalSince1970: 1_700_000_000) && measured < Date().addingTimeInterval(30 * 86_400) && (12.4...16).contains(turns) && (0..<0.05).contains(eccentricity)
             && abs(change) < 0.01 && [tilt, node, perigee, anomaly].allSatisfy { (0...360).contains($0) }
     }
-    static let address = URL(string: "https://celestrak.org/NORAD/elements/gp.php?NAME=METEOR-M2&FORMAT=JSON")!
+    static let addresses = ["NAME=METEOR-M2", "GROUP=amateur"].map { URL(string: "https://celestrak.org/NORAD/elements/gp.php?\($0)&FORMAT=JSON")! }
     /// From 13 December 2026, for a Mac that has never been online. They get less exact by the month.
-    static let builtIn = weatherSatellites(Data("""
-        [{"OBJECT_NAME":"METEOR-M2 3","EPOCH":"2026-12-13T23:15:36.886752","MEAN_MOTION":14.24058496,"ECCENTRICITY":0.0004174,"INCLINATION":98.5853,"RA_OF_ASC_NODE":39.0404,"ARG_OF_PERICENTER":23.3788,"MEAN_ANOMALY":336.758,"MEAN_MOTION_DOT":-2.5e-7},
-         {"OBJECT_NAME":"METEOR-M2 4","EPOCH":"2026-12-13T23:26:09.132576","MEAN_MOTION":14.22446115,"ECCENTRICITY":0.00074274,"INCLINATION":98.7288,"RA_OF_ASC_NODE":305.2398,"ARG_OF_PERICENTER":18.231,"MEAN_ANOMALY":341.9133,"MEAN_MOTION_DOT":5.0e-8}]
+    static let builtIn = allBuiltIn.filter { $0.title.hasPrefix("METEOR") }
+    static let allBuiltIn = all(Data("""
+        [{"OBJECT_NAME":"METEOR-M2 3","NORAD_CAT_ID":57166,"EPOCH":"2026-12-13T23:15:36.886752","MEAN_MOTION":14.24058496,"ECCENTRICITY":0.0004174,"INCLINATION":98.5853,"RA_OF_ASC_NODE":39.0404,"ARG_OF_PERICENTER":23.3788,"MEAN_ANOMALY":336.758,"MEAN_MOTION_DOT":-2.5e-7},
+         {"OBJECT_NAME":"METEOR-M2 4","NORAD_CAT_ID":59051,"EPOCH":"2026-12-13T23:26:09.132576","MEAN_MOTION":14.22446115,"ECCENTRICITY":0.00074274,"INCLINATION":98.7288,"RA_OF_ASC_NODE":305.2398,"ARG_OF_PERICENTER":18.231,"MEAN_ANOMALY":341.9133,"MEAN_MOTION_DOT":5.0e-8},
+         {"OBJECT_NAME":"ISS (ZARYA)","NORAD_CAT_ID":25544,"EPOCH":"2026-12-14T05:25:08.403744","MEAN_MOTION":15.49870566,"ECCENTRICITY":0.0007114,"INCLINATION":51.6312,"RA_OF_ASC_NODE":129.0423,"ARG_OF_PERICENTER":127.3664,"MEAN_ANOMALY":232.7974,"MEAN_MOTION_DOT":5.703e-5}]
         """.utf8))
 
     /// In kilometres from the middle of the Earth. Z points north, and X to where the sun stands at the beginning of spring.
@@ -73,16 +76,20 @@ struct Globe: Equatable {
         name = zone.split(separator: "/").last?.replacingOccurrences(of: "_", with: " ")
     }
 
-    /// How many degrees above the horizon something is, and in which direction, clockwise from north.
-    func look(at p: SIMD3<Double>, _ time: Date) -> (height: Double, direction: Double) {
-        let rad = Double.pi / 180, days = (time.timeIntervalSince1970 - 946_728_000) / 86_400
-        let y = latitude * rad, x = (280.46061837 + 360.98564736629 * days).truncatingRemainder(dividingBy: 360) * rad + longitude * rad
+    /// How far the Earth has turned below the stars, in radians.
+    static func turned(_ time: Date) -> Double {
+        (280.46061837 + 360.98564736629 * (time.timeIntervalSince1970 - 946_728_000) / 86_400).truncatingRemainder(dividingBy: 360) * .pi / 180
+    }
+
+    /// How many degrees above the horizon something is, in which direction, clockwise from north, and how many kilometres away.
+    func look(at p: SIMD3<Double>, _ time: Date) -> (height: Double, direction: Double, distance: Double) {
+        let rad = Double.pi / 180, y = latitude * rad, x = Self.turned(time) + longitude * rad
         // The Earth is a little flat.
         let flat = 6.69437999e-3, r = Self.radius / (1 - flat * sin(y) * sin(y)).squareRoot()
         let d = p - SIMD3(r * cos(y) * cos(x), r * cos(y) * sin(x), r * (1 - flat) * sin(y))
         let up = d.x * cos(y) * cos(x) + d.y * cos(y) * sin(x) + d.z * sin(y), east = d.y * cos(x) - d.x * sin(x), north = d.z * cos(y) - sin(y) * (d.x * cos(x) + d.y * sin(x))
-        let way = atan2(east, north) / rad
-        return (asin(up / (d * d).sum().squareRoot()) / rad, way < 0 ? way + 360 : way)
+        let way = atan2(east, north) / rad, distance = (d * d).sum().squareRoot()
+        return (asin(up / distance) / rad, way < 0 ? way + 360 : way, distance)
     }
 }
 

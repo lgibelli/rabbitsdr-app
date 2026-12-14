@@ -59,8 +59,8 @@ final class AircraftBeacons {
         }
         entries = all
     }
-    static let shared = AircraftBeacons((Bundle.main.url(forResource: "navaids", withExtension: "tsv") ?? Bundle(for: AircraftBeacons.self).url(forResource: "navaids", withExtension: "tsv"))
-        .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "")
+    /// A newer list counts from the next start of the app on.
+    static let shared = AircraftBeacons(FreshList.beacons.data.map { String(decoding: $0, as: UTF8.self) } ?? "")
     var count: Int { entries.values.reduce(0) { $0 + $1.count } }
 
     /// All that fit. Several are possible, though rare.

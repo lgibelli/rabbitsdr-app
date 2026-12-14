@@ -181,6 +181,15 @@ struct HowItWorks: Equatable {
     static let sstv = HowItWorks(name: "Pictures by radio (SSTV)", kind: "One tone whose pitch is the brightness",
         idea: "The picture is sent point by point and line by line, like a very slow fax. A pitch of 1,500 Hz is black, 2,300 Hz is white, and everything between is a shade. Short beeps at 1,200 Hz show where a line begins. The parts of each colour come one after the other.\n\nOne picture takes a minute or two, but it fits through any radio made for voices.",
         reading: "The first beeps name the format, so the app knows how many lines will come and how long each one takes. Then it measures the pitch all the time and paints it.")
+    static let orbits = HowItWorks(name: "Satellites on their way", kind: "Where they are, worked out from their orbits",
+        idea: """
+        A satellite falls around the Earth all the time. The ones shown here fly 400 to 1,500 km up and need about an hour and a half for one round. Meanwhile the Earth turns below them, so every round leads over other places, and a few times a day one of them comes over you.
+
+        Their waves travel in straight lines, so you receive a satellite only while it’s above your horizon, for five to twenty minutes. The circle on the globe is the part of the Earth that can receive it at this moment. When the circle reaches you, the pass begins.
+
+        A satellite that comes towards you is heard a little above its own frequency, and one that flies away a little below, like the siren of a passing ambulance. At 437 MHz that is up to 10 kHz.
+        """,
+        reading: "Radar measures the orbits every day. From these the app works out where each satellite is now, to within some ten kilometres, and how that looks from your place. None of this is received, so a satellite on the globe may be silent. Which ones still work is known from the reports of radio amateurs.")
     static let weatherSatellite = HowItWorks(name: "Weather satellite (LRPT)", kind: "Digital, 72,000 steps a second with two bits each",
         idea: """
         The satellite flies 820 km up and scans the strip of Earth below it, line by line. It sends what it sees at once, to anybody who listens. Nothing is stored for you, so you get the part that you and the satellite can both see.

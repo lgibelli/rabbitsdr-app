@@ -141,13 +141,13 @@ struct SatellitePictures: View {
                 }
                 .padding(.horizontal, 16).padding(.vertical, 12)
             }
-            .frame(height: 250)
+            .frame(height: 210)
             Divider()
         }
     }
     private func tile(_ title: String, _ text: String, bold: Bool, @ViewBuilder _ image: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            image().frame(maxHeight: 178, alignment: .top).frame(minWidth: 120, alignment: .leading)
+            image().frame(maxHeight: 138, alignment: .top).frame(minWidth: 120, alignment: .leading)
             Text(title).fontWeight(bold ? .bold : .regular)
             Text(text).font(.callout).foregroundStyle(.secondary).lineLimit(1)
         }
