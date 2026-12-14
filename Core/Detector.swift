@@ -71,6 +71,72 @@ struct Detection {
     var hz: Double, mode: Mode, name: String, band: String, category: Category, snr: Float, bare: Bool, tolerance: Double
 }
 
+/// A switching power supply sends narrow lines at equal distances, its switching frequency, up to hundreds of megahertz.
+/// The lines wander, so each look would find other signals that don't exist. Their even spacing gives them away.
+enum Comb {
+    /// Switching frequencies that show at least four lines in a window, Hz.
+    private static let spacings = 40_000.0...226_000, reach = 340_000.0
+    /// Lines of such devices, as offsets from the middle of the window in Hz, with their strength. Stations sit at equal
+    /// distances too, but on their channels, which `isChannel` knows by the same offset.
+    static func lines(_ s: [Float], isChannel: (Double) -> Bool) -> [(hz: Double, level: Float)] {
+        let n = s.count, bin = Rate.radio / Double(n), first = Int(Double(n) / 2 - reach / bin), last = n - first
+        // Narrow peaks well above what is around them, at most one within 3 kHz. Voices are wider.
+        let block = Int(12_000 / bin)
+        let usual = stride(from: first, to: last, by: block).map { i -> Float in let p = s[i..<min(last, i + block)].sorted(); return p[p.count / 2] }
+        func around(_ i: Int) -> Float { let k = (i - first) / block; return usual[max(0, k - 1)...min(usual.count - 1, k + 1)].min()! }
+        let aside = Int(900 / bin)
+        func isNarrow(_ i: Int) -> Bool { [i - aside, i + aside].allSatisfy { 4 * (s[$0 - 1] + s[$0] + s[$0 + 1]) / 3 < s[i] } }
+        var peaks: [(hz: Double, level: Float)] = []
+        for i in first + 2..<last - 2 where s[i] > 6 * around(i) && s[i] >= s[i - 1] && s[i] > s[i + 1] && isNarrow(i) {
+            let sides = Double(s[i + 1] - s[i - 1]) / Double(s[i - 1] + s[i] + s[i + 1]), p = (hz: (Double(i - n / 2) + sides) * bin, level: s[i])
+            if let l = peaks.last, p.hz - l.hz < 3_000 { if p.level > l.level { peaks[peaks.count - 1] = p } } else { peaks.append(p) }
+        }
+        guard (4...60).contains(peaks.count) else { return [] }
+        func peak(_ hz: Double) -> Int? { peaks.indices.min { abs(peaks[$0].hz - hz) < abs(peaks[$1].hz - hz) }.flatMap { abs(peaks[$0].hz - hz) < 2.5 * bin ? $0 : nil } }
+        // Among many stations some are at equal distances by chance. This is how often, for so many lines at so many places.
+        let match = Double(peaks.count) * 5 * bin / (2 * reach)
+        let pairs = Double(peaks.indices.reduce(0) { n, i in n + peaks[(i + 1)...].count { spacings.contains($0.hz - peaks[i].hz) } })
+        func chance(_ lines: Int, of places: Int) -> Double { pairs * pow(match, Double(lines - 2)) * (lines < places ? Double(places) : 1) }
+        var combs: [Set<Int>] = []
+        for i in peaks.indices { for j in peaks.indices where j > i && spacings.contains(peaks[j].hz - peaks[i].hz) {
+            if combs.contains(where: { $0.contains(i) && $0.contains(j) }) { continue }
+            let step = peaks[j].hz - peaks[i].hz
+            var found: Set = [i, j], places = 2
+            for side in [-1.0, 1] {
+                // Each line found makes the spacing more precise.
+                var at = side < 0 ? i : j, far = 1.0
+                while true {
+                    let next = peaks[at].hz + side * step * far
+                    guard abs(next) < reach - 1_000 else { break }
+                    places += 1
+                    if let k = peak(next) { found.insert(k); at = k; far = 1 } else { far += 1; if far > 2 { break } }
+                }
+            }
+            if found.count >= 4, found.count >= places - 1, chance(found.count, of: places) < 0.05, found.count(where: { !isChannel(peaks[$0].hz) }) > found.count / 4 { combs.append(found) }
+        } }
+        return combs.flatMap { c -> [(hz: Double, level: Float)] in
+            // Often every other line is stronger. A station that happens to be on a line is stronger than all the others.
+            let most = 3 * c.map { peaks[$0].level }.sorted()[c.count - 2]
+            return c.map { peaks[$0] }.filter { $0.level <= most }
+        }
+    }
+    /// The spectrum with those lines filled up with what is around them.
+    static func without(_ s: [Float], isChannel: (Double) -> Bool) -> [Float] {
+        let found = lines(s, isChannel: isChannel)
+        guard !found.isEmpty else { return s }
+        let n = s.count, bin = Rate.radio / Double(n), far = Int(6_000 / bin)
+        var out = s
+        for l in found {
+            let at = n / 2 + Int((l.hz / bin).rounded()), near = s[max(0, at - 4 * far)...min(n - 1, at + 4 * far)].sorted(), usual = near[near.count / 2]
+            for side in [-1, 1] {
+                var i = at
+                while (0..<n).contains(i), abs(i - at) <= far, s[i] > 1.6 * usual || abs(i - at) < 3 { out[i] = usual; i += side }
+            }
+        }
+        return out
+    }
+}
+
 /// Finds signals in the averaged spectrum of one receiver window.
 struct Detector {
     static let usable = 300_000.0   // either side of the centre, clear of the filter edges
@@ -81,7 +147,15 @@ struct Detector {
     private let bin: Double
 
     init(spectrum: [Float], centre: Double, knownFloor: Float? = nil) {
-        self.spectrum = spectrum
+        let edges = centre - Detector.usable...centre + Detector.usable
+        let isFull = BandPlan.bands.contains { $0.category == .radio && $0.range.overlaps(edges) }
+        self.spectrum = isFull ? spectrum : Comb.without(spectrum) { offset in
+            BandPlan.bands.contains { b in
+                let hz = centre + offset
+                guard b.raster > 0, b.range.contains(hz) else { return false }
+                return abs(((hz - b.origin) / b.raster).rounded() * b.raster + b.origin - hz) < 400
+            }
+        }
         self.centre = centre
         bin = Rate.radio / Double(spectrum.count)
         let measured = Detector.quietLevel(spectrum)
@@ -143,6 +217,15 @@ struct Detector {
                   snr: snr, bare: bare, tolerance: tolerance)
     }
 
+    /// Wide noise, or a floor that has risen since the last look, lifts everything at once. A transmitter stands out from
+    /// the lowest spot near it, on both sides: where noise begins, one side is quiet. Even in a full band there are gaps.
+    private func standsOut(_ hz: Double, _ level: Float, by times: Float) -> Bool {
+        [-1.0, 1].allSatisfy { side in
+            let spots = stride(from: 9_000.0, through: 50_000, by: 1_000).map { hz + side * $0 }.filter { abs($0 - centre) < Self.usable + 50_000 }
+            return spots.contains { level > times * mean($0, width: 1_500) }
+        }
+    }
+
     private func channels(_ band: Band, _ a: Double, _ b: Double) -> [Detection] {
         let first = ((a - band.origin) / band.raster).rounded(.up), last = ((b - band.origin) / band.raster).rounded(.down)
         guard first <= last else { return [] }
@@ -160,6 +243,8 @@ struct Detector {
                 let p = peak(hz, within: min(band.raster / 2, 2_500))
                 let snr = dB(p.level / floor)
                 guard snr > 13, abs(p.hz - hz) <= min(band.raster / 2, 1_500) else { continue }
+                // In broadcast bands the stations overlap, so there may be no gap.
+                guard band.category == .radio || standsOut(hz, p.level, by: 8) else { continue }
                 // Ignore the sidebands of a stronger neighbour.
                 if peak(hz, within: band.raster).level > p.level * 30 { continue }
                 let side = max(mean(hz - 1_600, width: 2_000), mean(hz + 1_600, width: 2_000))
@@ -170,7 +255,7 @@ struct Detector {
             default:
                 let level = mean(hz, width: 8_000), snr = dB(level / floor)
                 let neighbours = max(mean(hz - band.raster, width: 8_000), mean(hz + band.raster, width: 8_000))
-                guard snr > 6, level >= neighbours else { continue }
+                guard snr > 6, level >= neighbours, standsOut(hz, level, by: 2.5) else { continue }
                 // Almost all power in one spot means an unmodulated carrier.
                 let p = peak(hz, within: 4_000)
                 let share = p.level * Spectrum.noiseBandwidth / (level * Float(8_000 / bin))

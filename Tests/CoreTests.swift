@@ -409,6 +409,68 @@ final class CoreTests: XCTestCase {
         }
     }
 
+    /// A window of even noise with `add` on top, which says how much stronger it is at an offset from the middle in Hz.
+    private func window(_ add: (Double) -> Double) -> [Float] { (0..<4_096).map { i in Float(1e-10 * .random(in: 0.8...1.2) * (1 + add(Double(i - 2_048) * Rate.radio / 4_096))) } }
+    /// Somebody talks: 8 kHz wide.
+    private func voice(_ hz: Double, _ at: Double, _ dB: Double) -> Double { abs(hz - at) < 4_000 ? pow(10, dB / 10) : 0 }
+    /// One line, hardly wider than a point of the spectrum.
+    private func line(_ hz: Double, _ at: Double, _ dB: Double) -> Double { let x = (hz - at) / 150; return pow(10, dB / 10) * exp(-x * x) }
+
+    /// It used to fill the list with a signal on nearly every channel.
+    func testWideNoiseIsNoRowOfSignals() {
+        for (centre, voiceHz) in [(438_900_000.0, 438_937_500.0), (124_500_000, 124_550_000)] {
+            for (from, to) in [(-400_000.0, 400_000.0), (-400_000, 60_000), (-250_000, 250_000)] {
+                // Not quite even, and 12 to 17 dB strong.
+                func noise(_ hz: Double) -> Double { hz > from && hz < to ? pow(10, 1.45 + 0.25 * sin(hz / 31_000)) : 0 }
+                XCTAssertEqual(Detector(spectrum: window(noise), centre: centre, knownFloor: 0.9e-10).find().map(\.hz), [], "noise from \(from) to \(to) at \(centre)")
+                // Somebody who talks in the middle of it is still found.
+                let found = Detector(spectrum: window { noise($0) + self.voice($0, voiceHz - centre, 28) + self.line($0, voiceHz - centre, 36) }, centre: centre, knownFloor: 0.9e-10).find()
+                XCTAssertTrue(found.contains { abs($0.hz - voiceHz) < 1 }, "\(centre), \(from)"); XCTAssertLessThanOrEqual(found.count, 2)
+            }
+        }
+    }
+
+    /// Lines at equal distances, every other one weaker, that wander from look to look.
+    func testLinesOfAPowerSupplyAreNoSignals() {
+        let centre = 167_700_000.0
+        for step in [62_300.0, 97_000, 110_200, 143_900, 160_700] { for shift in stride(from: 0.0, to: 1, by: 0.21) {
+            func comb(_ hz: Double) -> Double { let k = ((hz / step) - shift).rounded(); return line(hz, (k + shift) * step, Int(k) % 2 == 0 ? 25 : 18) }
+            XCTAssertEqual(Detector(spectrum: window(comb), centre: centre).find().map(\.hz), [], "every \(step) Hz")
+            // A real one between two lines, and a strong one wherever it is.
+            let free = ((0.5 + shift) * step / 12_500).rounded() * 12_500
+            for (at, dB) in [(free, 15.0), (62_500, 33)] {
+                let found = Detector(spectrum: window { comb($0) + self.voice($0, at, dB) }, centre: centre).find().map(\.hz)
+                XCTAssertTrue(found.contains(centre + at), "\(at) beside lines every \(step) Hz: \(found)")
+            }
+        } }
+    }
+
+    /// Among many stations some are at equal distances by chance.
+    func testManyCarriersAreNoPowerSupply() {
+        for count in [8, 15, 30, 55] {
+            var taken = 0
+            for _ in 0..<60 {
+                let at = (0..<count).map { _ in Double.random(in: -335_000...335_000) }
+                taken += Comb.lines(window { hz in at.reduce(0) { $0 + self.line(hz, $1, 22) } }) { _ in false }.isEmpty ? 0 : 1
+            }
+            XCTAssertLessThanOrEqual(taken, 6, "with \(count) carriers")
+        }
+    }
+
+    /// Stations are on a grid as well. Neither some at equal distances nor a full band may be taken for a power supply.
+    func testStationsOnAGridStay() {
+        func found(_ centre: Double, _ at: [Double], _ shape: @escaping (Double, Double, Double) -> Double) -> [Double] {
+            Detector(spectrum: window { hz in at.reduce(0) { $0 + shape(hz, $1, 24) } }, centre: centre).find().map { $0.hz - centre }
+        }
+        let three = [-100_000.0, 0, 100_000]
+        XCTAssertEqual(found(145_500_000, three, voice), three)
+        let many = stride(from: -220_000.0, through: 220_000, by: 20_000).map { $0 }       // every other channel of CB radio
+        XCTAssertEqual(found(27_185_000, many, line), many)
+        XCTAssertEqual(found(27_185_000, many, voice), many)
+        let broadcast = stride(from: -297_000.0, through: 297_000, by: 9_000).map { $0 }
+        XCTAssertGreaterThan(found(999_000, broadcast, line).count, 55)
+    }
+
     /// Spectrum of a window with DAB blocks 25 dB above the noise.
     private func dab(_ present: Set<String>, centre: Double) -> [Float] {
         (0..<4096).map { i in

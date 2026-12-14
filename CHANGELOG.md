@@ -19,6 +19,7 @@
 - Lists the frequencies it skips on the Chatter page, where Show brings them up, with what was recorded there last. Before, they were in Settings.
 - Goes back to a frequency that it skipped because it never paused, once it's silent more often than not. Before, two long noises were enough to leave a frequency out for good.
 - One wide noise, or one strong transmitter that spills over, is no longer taken for several conversations on different frequencies.
+- Keeps wide noise and the interference of switching power supplies out of the signal list. A charger or a lamp near the antenna sends narrow lines at equal distances that wander all the time, so every look found other signals that didn’t exist. In a test of eight minutes with such a device nearby, the list shrank from 1,010 entries to 174. What is in the list already goes within a day.
 - With an RTL-SDR, a very strong station no longer appears again on wrong frequencies nearby. The app now turns the receiver down where its samples overflow. This was only tried with generated signals so far.
 - Writes down what is said in the last minute heard of each signal too, not only in recorded conversations. The search finds it, and airport information (ATIS) is recognised and explained.
 - Shows how the time is read from the DCF77 clock: every bit, what it counts, and which ones were misheard. For RWM in Moscow it finds the beginning of the minute, shows what is sent when, and reads what the double pulses say about the turning of the Earth. RWM’s pulses were only tried with generated signals so far.
