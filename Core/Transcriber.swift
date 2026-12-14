@@ -30,7 +30,7 @@ enum Transcriber {
 
     /// Which of these languages to try. Pilots and controllers speak English nearly everywhere.
     static func languages(for r: Recording, from all: [String]) -> [String] {
-        guard r.kind != .picture, modes.contains(r.mode), ![.radio, .digital, .beacon].contains(r.category), r.seconds >= 2 else { return [] }
+        guard r.kind != .picture, modes.contains(r.mode), ![.radio, .digital, .image, .beacon].contains(r.category), r.seconds >= 2 else { return [] }
         return r.category == .aircraft ? all.filter(isEnglish) : all
     }
     static func isEnglish(_ language: String) -> Bool { Locale(identifier: language).language.languageCode == .english }

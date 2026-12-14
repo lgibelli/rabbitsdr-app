@@ -169,7 +169,7 @@ extension Diary.Kind {
         case .morse, .voice: Category.ham.color
         case .beacon: Category.beacon.color
         case .station: Category.radio.color
-        case .picture: Category.satellite.color
+        case .picture: Category.image.color
         case .thermometer, .tyre, .ship: Category.other.color
         }
     }

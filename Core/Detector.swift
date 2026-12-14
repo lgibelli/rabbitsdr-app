@@ -34,6 +34,10 @@ struct Signal: Identifiable, Codable, Equatable {
     var about: StationInfo?
     /// Aircraft navigation only: where the receiver is, as seen from there, when it was measured last.
     var guidance: Guidance?
+    /// When that was.
+    var guided: Date?
+    /// Whether a recording is from the visit in which the direction was measured. If not, the beacon may not be in it at all.
+    func isGuided(in loop: Loop) -> Bool { guided.map { $0 > loop.recorded.addingTimeInterval(-loop.seconds - 15) && $0 < loop.recorded.addingTimeInterval(15) } ?? false }
     /// The same for signals saved by an earlier version, which kept only the sentence in the list.
     var direction: Guidance? {
         guidance ?? text?.firstMatch(of: /^You are .* of this beacon \((\d{1,3})°\)$/).flatMap { Double($0.1) }.map { .bearing($0, spread: 0, turn: .init()) }
@@ -64,6 +68,7 @@ struct Signal: Identifiable, Codable, Equatable {
     func isHere(now: Date = Date()) -> Bool { !bare && times > 1 && now.timeIntervalSince(lastSeen) < 600 }
     /// Being in a satellite band doesn't make something a satellite.
     var title: String {
+        if category == .cb, name == band, let n = BandPlan.channelCB(hz) { return "\(name), channel \(n)" }
         guard category == .satellite, name == band, station == nil, text == nil else { return name }
         return "Unknown, in the \(band.prefix(1).lowercased())\(band.dropFirst(1)) band".replacingOccurrences(of: "satellites band", with: "satellite band")
     }

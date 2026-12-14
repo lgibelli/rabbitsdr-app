@@ -58,6 +58,7 @@ struct HowItWorks: Equatable {
         if abs(s.hz - 77_500) < 200 { return dcf77 }
         if mark?.isClock == true { return name.hasPrefix("RWM") ? rwm : clock }
         if name.hasPrefix("Standard time") { return standard }
+        if band?.category == .cb { return citizens }
         switch s.mode {
         case .lrpt: return weatherSatellite
         case .wfm: return radio
@@ -278,6 +279,13 @@ struct HowItWorks: Equatable {
     static let narrow = HowItWorks(name: "Narrow FM", kind: "FM voice, 10 to 16 kHz wide",
         idea: "The voice moves the frequency up and down by a few kHz. This is what walkie-talkies, harbours, firms and hams use over short distances. It sounds clean as long as the signal is strong enough, and then turns into noise quite suddenly.",
         reading: "The app turns the changes in frequency back into sound. Without a signal there would be only loud noise, so it stays quiet until somebody talks.")
+    static let citizens = HowItWorks(name: "CB radio", kind: "FM voice, 40 channels around 27 MHz",
+        idea: """
+        CB stands for citizens’ band: radio for everybody. Hams pass an exam and get a call sign. Here anybody can buy a radio and talk, in most of Europe without a licence or a fee. Truck drivers, farmers and hobbyists share 40 channels, most of them with 4 watts. Channel 9 was meant for emergencies, and drivers often meet on channel 19.
+
+        That usually reaches between a few kilometres and a few dozen. But these waves are almost short waves. When the sun is very active, the upper air sends them back to the ground, and the same small radio is heard a thousand kilometres away.
+        """,
+        reading: "The app listens for FM, the usual way to talk here in much of Europe. Some people use AM or single sideband instead. If a voice sounds distorted, tune in and choose another mode. Toys, remote controls and power supplies also send around 27 MHz, so not every signal here is a person.")
     static let repeater = HowItWorks(name: "Ham radio repeater", kind: "FM voice, sent again from a high place",
         idea: """
         A walkie-talkie reaches a few kilometres, because houses and hills are in the way. A repeater stands on a tower or a mountain. It listens on one frequency and at the same moment sends what it hears on another, so people who could never hear each other can talk. You hear both sides of the conversation, and for a moment after each turn only the repeater itself.

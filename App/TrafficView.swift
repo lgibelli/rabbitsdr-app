@@ -4,7 +4,7 @@ import SwiftUI
 struct MessagesPage: View {
     @Environment(AppModel.self) private var model
     @AppStorage("map") private var showsMap = true
-    @AppStorage("mapSpan") private var span = Span.hour
+    @AppStorage("mapSpan") private var span = Span.day
     @State private var band = ""
     @State private var chosen: String?
     @State private var remote = WorldMap.Remote()
@@ -41,9 +41,9 @@ struct MessagesPage: View {
             if showsMap {
                 VSplitView {
                     map(traffic).frame(maxWidth: .infinity, minHeight: 110, idealHeight: 420, maxHeight: .infinity)
-                    MessagesView(messages: list, pick: pick).frame(maxWidth: .infinity, minHeight: 90, idealHeight: 240, maxHeight: .infinity)
+                    table(list).frame(maxWidth: .infinity, minHeight: 90, idealHeight: 240, maxHeight: .infinity)
                 }
-            } else { MessagesView(messages: list, pick: pick).frame(maxWidth: .infinity, maxHeight: .infinity) }
+            } else { table(list).frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
         .onAppear {
             guard let e = model.arrive(.message) else { return }
@@ -64,9 +64,22 @@ struct MessagesPage: View {
         .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(15)); now = Date() } }
     }
 
+    /// An empty page while older messages are waiting looks as if nothing had ever been read.
+    @ViewBuilder private func table(_ list: [Message]) -> some View {
+        if list.isEmpty, let last = model.messages.first {
+            ContentUnavailableView {
+                Label(band.isEmpty ? "Nothing in the \(span.rawValue.lowercased())" : "Nothing here in the \(span.rawValue.lowercased())", systemImage: "text.bubble")
+            } description: { Text(model.messages.count == 1 ? "There is one older message, from \(clock(last.time))." : "There are \(model.messages.count) older messages, the latest from \(clock(last.time)).") }
+            actions: {
+                let wider = Span.allCases.first { $0.start < last.time } ?? .all
+                Button("Show \(wider == .all ? "Everything" : "the \(wider.rawValue)")") { band = ""; span = wider }
+            }
+        } else { MessagesView(messages: list, pick: pick) }
+    }
+
     private func summary(_ t: Traffic) -> String {
         let n = t.stations.count, l = t.links.count
-        if n == 0 { return t.unplaced == 0 ? "No stations yet" : "\(t.unplaced) \(t.unplaced == 1 ? "station" : "stations"), none of them said where it is" }
+        if n == 0 { return t.unplaced == 0 ? (model.messages.isEmpty ? "No stations yet" : "No stations in this time") : "\(t.unplaced) \(t.unplaced == 1 ? "station" : "stations"), none of them said where it is" }
         return "\(n) \(n == 1 ? "station" : "stations") on the map, \(l) \(l == 1 ? "exchange" : "exchanges")" + (t.unplaced > 0 ? ". \(t.unplaced) more didn’t say where they are." : "")
     }
 

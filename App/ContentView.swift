@@ -76,6 +76,7 @@ struct ContentView: View {
             }
         case .signals(.beacon): BeaconPage()
         case .signals(.satellite): SatellitePage()
+        case .signals(.image): ImagesPage()
         default:
             if model.page == .signals(.aircraft) { PlanesOffer() }
             MapView().padding([.horizontal, .top], 16)
@@ -85,7 +86,7 @@ struct ContentView: View {
 
     private func row(_ c: Category?, _ title: String, _ symbol: String) -> some View {
         Label { Text(title) } icon: { Image(systemName: symbol).foregroundStyle(c?.color ?? .primary) }
-            .badge(model.count(c)).tag(AppModel.Page.signals(c))
+            .badge(c == .image ? model.images.count : model.count(c)).tag(AppModel.Page.signals(c))
     }
 
     private var status: String {
@@ -186,7 +187,7 @@ private struct StripView: View {
     @State private var hover: CGPoint?
 
     private var here: [Signal] {
-        model.listed.filter { strip.range.contains($0.hz) && (model.category == nil || $0.category == model.category) }
+        model.listed.filter { strip.range.contains($0.hz) && model.belongs($0, on: model.category) }
     }
     private func position(_ s: Signal, _ size: CGSize) -> CGPoint {
         CGPoint(x: strip.fraction(s.hz) * size.width, y: height(s.snr, size))
@@ -420,7 +421,7 @@ struct SignalRow: View {
             if let loop = s.loop {
                 Label(length(loop.seconds), systemImage: "play.fill").labelStyle(.titleAndIcon).monospacedDigit()
                 Text(clock(loop.recorded)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
-            } else if s.playable, !s.bare, s.category != .digital, s.mode != .lrpt {
+            } else if s.playable, !s.bare, !s.category.isData, s.mode != .lrpt {
                 // Finding a signal takes a fifth of a second, recording it a visit of its own.
                 let gone = Date().timeIntervalSince(s.lastSeen) > 1_800
                 Text(gone ? "Not recorded" : "No recording yet").font(.caption).foregroundStyle(.tertiary)
@@ -499,7 +500,7 @@ struct PlayerView: View {
                 }
                 .frame(minWidth: 230, maxWidth: 270, alignment: .leading)
                 VStack(spacing: 8) {
-                    if model.playing == .live { WaterfallView(signal: s) } else { LoopView(signal: s); if !model.keyed.marks.isEmpty { KeysView(color: s.category.color) } }
+                    if model.playing == .live { WaterfallView(signal: s) } else { LoopView(signal: s); if !model.keyed.marks.isEmpty, model.guidance(s) == nil { KeysView(color: s.category.color) } }
                     if let words = model.playing == .loop ? model.words(s) : model.playingRecording?.words?.text, !words.isEmpty {
                         Text(words).lineLimit(3).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).help("Written down by the Mac, so expect mistakes.")
                     } else if let text = s.text, model.playing == .live ? model.guidance(s) == nil && !DecodedPanel.isTyped(s) && (s.mode != .cw || BandPlan.landmark(near: s.hz).map({ $0.teletype == nil }) == true) : !DecodedPanel.suits(s, model) {     // where it has its own place above, it isn't repeated

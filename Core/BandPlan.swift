@@ -1,13 +1,15 @@
 import Foundation
 
 enum Category: String, Codable, CaseIterable, Identifiable {
-    case radio, ham, digital, aircraft, satellite, beacon, other
+    case radio, ham, cb, digital, image, aircraft, satellite, beacon, other
     var id: String { rawValue }
     var title: String {
         switch self {
         case .radio: "Radio stations"
         case .ham: "Ham radio"
+        case .cb: "CB radio"
         case .digital: "FT8 and digital"
+        case .image: "Images"
         case .aircraft: "Aircraft"
         case .satellite: "Satellites"
         case .beacon: "Beacons and time"
@@ -18,13 +20,19 @@ enum Category: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .radio: "radio"
         case .ham: "person.wave.2"
+        case .cb: "truck.box"
         case .digital: "waveform"
+        case .image: "photo"
         case .aircraft: "airplane"
         case .satellite: "globe.europe.africa"
         case .beacon: "light.beacon.max"
         case .other: "questionmark.circle"
         }
     }
+    /// For the eyes, not for the ears: nothing to record as sound.
+    var isData: Bool { self == .digital || self == .image }
+    /// Where a signal belongs that an earlier version had put elsewhere.
+    static func current(_ s: Signal) -> Category { s.category == .other && s.band == "CB radio" ? .cb : s.category == .digital && s.name.contains("SSTV") ? .image : s.category }
 }
 
 struct Band {
@@ -81,7 +89,7 @@ enum BandPlan {
         b(21.45, 21.85, "13 m broadcast", .radio, .am, 5_000),
         b(24.89, 24.99, "12 m ham band", .ham, .usb),
         b(25.67, 26.1, "11 m broadcast", .radio, .am, 5_000),
-        b(26.96, 27.41, "CB radio", .other, .nfm, 10_000, 5_000),
+        b(26.96, 27.41, "CB radio", .cb, .nfm, 10_000, 5_000),
         b(28.0, 29.2, "10 m ham band", .ham, .usb),
         b(29.2, 29.7, "10 m ham band, FM", .ham, .nfm, 10_000),
         b(50.0, 50.5, "6 m ham band", .ham, .usb),
@@ -145,11 +153,26 @@ enum BandPlan {
         /// Where people type to each other.
         var isTyping: Bool { name == "PSK31" || name == "RTTY" }
         /// Machines talking to machines.
-        var isData: Bool { category == .digital || ["ACARS", "AIS", "VDL2"].contains { name.contains($0) } }
+        var isData: Bool { category.isData || ["ACARS", "AIS", "VDL2"].contains { name.contains($0) } }
     }
 
-    private static func digital(_ name: String, _ mode: Mode, _ mhz: Double...) -> [Landmark] {
-        mhz.map { Landmark(hz: $0 * 1e6, name: name, category: .digital, mode: mode, width: 3_000) }
+    private static func digital(_ name: String, _ mode: Mode, as category: Category = .digital, _ mhz: Double...) -> [Landmark] {
+        mhz.map { Landmark(hz: $0 * 1e6, name: name, category: category, mode: mode, width: 3_000) }
+    }
+
+    /// The number of a CB channel. They mostly go up in steps of 10 kHz, but five places between them belong to toys and remote controls,
+    /// and 23 was there before 24 and 25 were squeezed in below it.
+    static func channelCB(_ hz: Double) -> Int? {
+        let k = Int((hz / 1e4).rounded(.down)) - 2_696       // 26.965 MHz is 0
+        guard (0...44).contains(k), abs(hz - (26.965e6 + Double(k) * 1e4)) < 2_500 else { return nil }
+        switch k {
+        case 3, 8, 13, 18, 23: return nil
+        case 27: return 24
+        case 28: return 25
+        case 29: return 23
+        case 30...: return k - 4
+        default: return k + 1 - [3, 8, 13, 18, 23].count { $0 < k }
+        }
     }
 
     /// Frequencies with one well-known use.
@@ -166,7 +189,7 @@ enum BandPlan {
         + digital("RTTY", .usb, 3.583, 3.5857, 7.043, 10.1445, 14.083, 14.0857, 14.0884, 18.107, 21.083, 21.0857, 21.0884, 28.083, 28.0857)
         + [490_000, 518_000].map { Landmark(hz: $0, name: "NAVTEX, safety messages for ships", category: .digital, mode: .cw, width: 300) }
         + [147_300, 4_583_000, 7_646_000, 10_100_800, 11_039_000, 14_467_300].map { Landmark(hz: $0, name: "Teletype, German weather service", category: .digital, mode: .cw, width: 300) }
-        + digital("Pictures (SSTV)", .lsb, 3.735, 7.165) + digital("Pictures (SSTV)", .usb, 14.230, 21.340, 28.680) + [
+        + digital("Pictures (SSTV)", .lsb, as: .image, 3.735, 7.165) + digital("Pictures (SSTV)", .usb, as: .image, 14.230, 21.340, 28.680) + [
             .init(hz: 60_000, name: "MSF time signal, England", category: .beacon, mode: .cw, width: 150),
             .init(hz: 77_500, name: "DCF77 time signal, Frankfurt", category: .beacon, mode: .cw, width: 200),
             .init(hz: 17_200, name: "SAQ Grimeton, Sweden", category: .beacon, mode: .cw, width: 100),

@@ -13,6 +13,27 @@ enum Guidance: Equatable, Codable {
     struct Turn: Equatable, Codable { var north: [Float] = [], direction: [Float] = [] }
 }
 
+/// The turning beam of a VOR, slowed down so that the eye can follow. Everything that shows it takes the place from here, so it moves together.
+enum Beam {
+    /// How long a turn takes on the screen. In reality it's a thirtieth of a second.
+    static let turn = 6.0
+
+    /// Where the beam points, in degrees from north.
+    static func points(at time: Double) -> Double {
+        let part = (time / turn).truncatingRemainder(dividingBy: 1)
+        return (part < 0 ? part + 1 : part) * 360
+    }
+
+    /// How far the beacon is heard in a direction, from 0 to 1. The shape is the sum of a circle, the carrier, and the two lobes
+    /// of the turning antenna, one of which adds to it while the other takes away. `depth` is larger than the 30 % of a real beacon, or nobody would see it.
+    static func strength(towards degrees: Double, beam: Double, depth: Double = 0.45) -> Double {
+        (1 + depth * cos((degrees - beam) * .pi / 180)) / (1 + depth)
+    }
+
+    /// The flash of the north signal, which goes out in all directions as the beam passes north: how far it has come, from 0 to 1, or nothing in between.
+    static func flash(beam: Double) -> Double? { beam < 100 ? beam / 100 : nil }
+}
+
 /// Compares the tones these transmitters send. They differ by direction, which is the whole idea.
 final class Navigation: Decoder {
     private let emit: (Decoded) -> Void

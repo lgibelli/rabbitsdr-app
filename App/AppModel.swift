@@ -40,7 +40,7 @@ final class AppModel {
 
     /// Newest first.
     private(set) var messages: [Message] = []
-    private(set) var picture: (signal: String, hz: Double, picture: Picture)?
+    private(set) var picture: (signal: String, hz: Double, picture: Picture, at: Date)?
     private(set) var guidance: [String: Guidance] = [:]
     /// The time a time signal sent, and how far this Mac's clock was ahead of it.
     private(set) var clock: (time: Date, ahead: Double)?
@@ -216,6 +216,7 @@ final class AppModel {
         loadDiary()
         signals = demo ? [] : ((try? JSONDecoder().decode([Signal].self, from: Data(contentsOf: savedSignals))) ?? [])
             .filter { Date().timeIntervalSince($0.lastSeen) < Scanner.patience($0) }
+        for i in signals.indices { signals[i].category = .current(signals[i]) }
         // Versions before 0.2 didn't note when a message came. Each of them is in the list of messages, with its time.
         for i in signals.indices where signals[i].category == .digital && signals[i].said == nil { signals[i].text = nil }
         for i in signals.indices where signals[i].category == .beacon && signals[i].station?.count == 1 { signals[i].station = nil }   // misread by an earlier version
@@ -455,7 +456,7 @@ final class AppModel {
     }
     private func counts(_ c: Channel) -> Bool { (c.transmissions ?? 0) > 0 && !plan.blocks(c.hz) && !c.isConstant() }
     func usage(of s: Signal) -> Channel? {
-        guard [.am, .nfm, .usb, .lsb].contains(s.mode), ![.radio, .beacon, .digital].contains(s.category) else { return nil }
+        guard [.am, .nfm, .usb, .lsb].contains(s.mode), ![.radio, .beacon, .digital, .image].contains(s.category) else { return nil }
         return channels.filter { $0.mode == s.mode && abs($0.hz - s.hz) < (s.mode == .usb || s.mode == .lsb ? 1_500 : 60) && counts($0) }.min { abs($0.hz - s.hz) < abs($1.hz - s.hz) }
     }
     var usage: [Usage] {
@@ -536,7 +537,7 @@ final class AppModel {
         switch filteringHere {
         case .off: return false
         case .on: return true
-        case .automatic: return [.am, .nfm, .usb, .lsb].contains(s.mode) && ![.radio, .digital, .beacon].contains(s.category)
+        case .automatic: return [.am, .nfm, .usb, .lsb].contains(s.mode) && ![.radio, .digital, .image, .beacon].contains(s.category)
         }
     }
     private func applySound() { speaker.filtersVoice = isFiltering; speaker.strength = strengthHere; speaker.volume = volumeHere }
@@ -573,7 +574,7 @@ final class AppModel {
         case .slot(_, let m): add(m.sorted { ($0.snr ?? 0) > ($1.snr ?? 0) })
         case .message(let m): add([m])
         case .picture(let p):
-            picture = (s.id, s.hz, p)
+            picture = (s.id, s.hz, p, Date())
             if p.progress >= 1 {
                 store.add(Recording(id: p.id, kind: .picture, hz: s.hz, mode: s.mode, name: s.name.isEmpty ? "Picture" : s.name, band: s.band, category: s.category, start: Date(), seconds: 0, snr: s.snr, text: p.note ?? "Picture in \(p.mode) format"), picture: p)
             }
@@ -619,9 +620,11 @@ final class AppModel {
 
     /// The Morse code in the recording being played, with the time of every dot and dash, as far as it has been read.
     private(set) var keyed = KeyStrip([])
+    /// A beacon's recording was searched, and its name isn't in there.
+    private(set) var lacksName = false
     private var keysWanted = 0
     private func readKeys(_ s: Signal) {
-        keysWanted += 1; keyed = KeyStrip([])
+        keysWanted += 1; keyed = KeyStrip([]); lacksName = false
         let wanted = keysWanted, x = speaker.sound, mark = BandPlan.landmark(near: s.hz)
         let isText = s.mode == .cw && mark?.isNavy != true && mark?.teletype == nil && mark?.isClock != true, isBeacon = s.mode == .am && s.category == .beacon
         guard isText || isBeacon else { return }
@@ -635,6 +638,7 @@ final class AppModel {
                 for tones in [980.0...1_060, 380.0...420] {
                     if let name = station ?? Morse.name(x, tones: tones), case let w = Morse.find(name, in: x, tones: tones), !w.isEmpty { _ = show(w); return }
                 }
+                DispatchQueue.main.async { MainActor.assumeIsolated { if self.keysWanted == wanted { self.lacksName = true } } }
                 return
             }
             // A long conversation takes a while, so it appears piece by piece.
@@ -834,7 +838,7 @@ final class AppModel {
         case .voice:
             page = .chatter
             if let r = recordings.first(where: { $0.id.uuidString == e.about }) { play(r) }
-        case .picture: page = recordings.contains { $0.id.uuidString == e.about && $0.category != .satellite } ? .recordings : .signals(.satellite)
+        case .picture: page = .signals(.image)
         }
     }
 
@@ -872,7 +876,14 @@ final class AppModel {
     var strengths = Strengths(UserDefaults.standard.dictionary(forKey: "strengths") as? [String: Int] ?? [:]) { didSet { UserDefaults.standard.set(strengths.saved, forKey: "strengths"); arrangeAgain() } }
     private func isStrong(_ s: Signal, on c: Category?) -> Bool { strengths.shows(s, on: c) || s.id == current?.id || bookmarks.at(s) != nil }
 
-    func count(_ c: Category?) -> Int { signals.count { (c == nil || $0.category == c) && isStrong($0, on: c) && (showsAll || isWorthListing($0)) } }
+    /// Weather satellites send images, so they are on two pages.
+    func belongs(_ s: Signal, on c: Category?) -> Bool { c == nil || s.category == c || c == .image && s.mode == .lrpt }
+    /// Everything that was received as a picture, newest first.
+    var images: [Recording] { recordings.filter { $0.kind == .picture }.sorted { $0.start > $1.start } }
+    /// The one that is coming in right now.
+    var arriving: Picture? { picture.flatMap { $0.picture.progress < 1 && Date().timeIntervalSince($0.at) < 30 ? $0.picture : nil } }
+
+    func count(_ c: Category?) -> Int { signals.count { belongs($0, on: c) && isStrong($0, on: c) && (showsAll || isWorthListing($0)) } }
     /// What the map shows.
     var listed: [Signal] { signals.filter { isStrong($0, on: category) && (showsAll || isWorthListing($0)) } }
     /// How many the list leaves out because there is nothing to hear or read.
@@ -884,7 +895,7 @@ final class AppModel {
     private func matching(_ list: [Signal]) -> [Signal] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         return list.filter { s in
-            (category == nil || s.category == category)
+            belongs(s, on: category)
                 && (q.isEmpty || bookmarks.at(s)?.name?.lowercased().contains(q) == true || s.title.lowercased().contains(q) || s.station?.lowercased().contains(q) == true || s.text?.lowercased().contains(q) == true || words(s)?.lowercased().contains(q) == true || s.band.lowercased().contains(q) || megahertz(s.hz).contains(q))
         }
     }

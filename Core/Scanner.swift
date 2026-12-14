@@ -324,7 +324,7 @@ final class Scanner {
     /// Writes what was decoded next to the signal it came from.
     private func take(_ d: Decoded, from source: Signal) {
         var s = signals[source.id] ?? (source.isByHand ? byHand : nil) ?? source
-        if case .guidance(let g) = d { s.guidance = g }
+        if case .guidance(let g) = d { s.guidance = g; s.guided = Date() }
         switch d {
         case .slot(let kind, let messages):
             guard !messages.isEmpty else { return }
@@ -439,7 +439,7 @@ final class Scanner {
     private func audible() -> [Double: [Signal]] {
         let plan = currentPlan
         func elsewhere(_ s: Signal) -> Bool { plan.isOn && BandPlan.band(at: s.hz).flatMap(ChatterPlan.place).map(plan.places.contains) == true }
-        return Dictionary(grouping: signals.values.filter { worthRecording($0) && !elsewhere($0) && $0.category != .digital && !$0.isOnlyText }) { s in
+        return Dictionary(grouping: signals.values.filter { worthRecording($0) && !elsewhere($0) && !$0.category.isData && !$0.isOnlyText }) { s in
             windows.min { abs($0 - s.hz) < abs($1 - s.hz) }!
         }
     }
@@ -475,7 +475,7 @@ final class Scanner {
             t.decoders.forEach { $0.finish() }
             let sound = save(t, waiting: false), s = signals[t.signal.id] ?? t.signal
             // Unidentified hum is worth a look by the decoders, but not a recording of its own.
-            if s.category != .other || s.station != nil { archive(sound, .visit, of: s, from: start) }
+            if ![.other, .cb].contains(s.category) || s.station != nil { archive(sound, .visit, of: s, from: start) }
         }
         return true
     }
@@ -754,7 +754,7 @@ final class Scanner {
         guard !interrupted else { return true }
         // Places where something was read or at least heard lately come round more often.
         let now = Date()
-        func heard(_ p: Double) -> Bool { signals.values.contains { $0.category == .digital && abs($0.hz - p) < Detector.usable && now.timeIntervalSince($0.lastSeen) < 1_800 } }
+        func heard(_ p: Double) -> Bool { signals.values.contains { $0.category.isData && abs($0.hz - p) < Detector.usable && now.timeIntervalSince($0.lastSeen) < 1_800 } }
         let weights = Dictionary(uniqueKeysWithValues: Self.digitalPlaces.map { ($0.centre, digitalLuck[$0.centre, default: 0] > 0 ? 5.0 : heard($0.centre) ? 3 : 1) })
         let place = Self.digitalPlaces.filter { source.reaches($0.centre) }.max { a, b in
             func due(_ p: Double) -> Double { now.timeIntervalSince(digitalVisits[p] ?? began) * weights[p]! }
