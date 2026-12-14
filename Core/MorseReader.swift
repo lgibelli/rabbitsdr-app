@@ -59,6 +59,13 @@ struct MorseReader {
         return Morse.Reading(speed: first.speed, words: all, length: Double(x.count) / rate)
     }
 
+    /// The words in a short stretch with one clear tone, such as the call sign of a repeater. A zero alone is five dashes,
+    /// so there may be more of them than in a longer text.
+    static func once(_ x: [Float], tone: Double) -> [String] {
+        let still = [Float](repeating: 0, count: Int(rate)), y = still + x + still
+        return read(cut(Array(y[..<(y.count / 2_400 * 2_400)]), tone), least: 4, dashes: 0.05...0.93)?.words.map(\.text) ?? []
+    }
+
     /// Reads the first tone in which there is Morse code, at least so many letters of it.
     private static func words(_ audio: [Float], _ tones: ClosedRange<Double>, _ wanted: Double, least: Int) -> (Double, (speed: Int, words: [Morse.Word]))? {
         guard audio.count >= Int(rate * 3) else { return nil }
@@ -103,7 +110,7 @@ struct MorseReader {
         var evidence: [Float] = []
     }
 
-    private static func read(_ z: IQ, least: Int) -> (speed: Int, words: [Morse.Word])? {
+    private static func read(_ z: IQ, least: Int, dashes: ClosedRange<Double> = 0.08...0.77) -> (speed: Int, words: [Morse.Word])? {
         // Every speed from 8 to 45 words a minute is tried on the same sound.
         let units = (0..<14).map { 0.150 * pow(0.871, Double($0)) }
         var results = [(Float, Double, Path?)](repeating: (0, 0, nil), count: units.count)
@@ -122,7 +129,7 @@ struct MorseReader {
             let uneven = unevenness(closer.path)
             found.append((closer.path, closer.unit, Double(closer.path.score) * max(0.1, 1 - uneven.mark - uneven.pause)))
         }
-        for f in found.sorted(by: { $0.rank > $1.rank }) { if let w = words(f.path, f.unit, least: least) { return w } }
+        for f in found.sorted(by: { $0.rank > $1.rank }) { if let w = words(f.path, f.unit, least: least, dashes) { return w } }
         return nil
     }
     /// Now with the filter that suits this speed, the speed measured from what was found, and the phase of the tone.
@@ -379,14 +386,14 @@ struct MorseReader {
         return (spread(off(marks.filter { !$0.1 }.map(\.0)) + off(marks.filter(\.1).map(\.0))), spread(off(inner)))
     }
 
-    private static func words(_ p: Path, _ unit: Double, least: Int) -> (speed: Int, words: [Morse.Word])? {
+    private static func words(_ p: Path, _ unit: Double, least: Int, _ usualDashes: ClosedRange<Double>) -> (speed: Int, words: [Morse.Word])? {
         let uneven = unevenness(p), marks = p.marks.count, dashes = Double(p.marks.filter { nodes[$0.node].dash }.count) / Double(max(1, marks))
         // Other things that come and go fit Morse code here and there. Real Morse fits all the time, and even sloppy
         // hands keep their dots and dashes apart.
         let sure = p.score / Float(max(1, marks))
         // The fewer letters there are, and the more uneven they are, the better they have to fit.
         let few = p.ends.count < 12, demand = (few ? 9 : 7) + 40 * max(0, uneven.mark + uneven.pause - 0.25)
-        guard p.ends.count >= 3, Double(sure) > demand, uneven.mark + uneven.pause < min(0.48, 0.25 + 0.004 * Double(p.ends.count)), (0.08...0.77).contains(dashes) else { return nil }
+        guard p.ends.count >= 3, Double(sure) > demand, uneven.mark + uneven.pause < min(0.48, 0.25 + 0.004 * Double(p.ends.count)), usualDashes.contains(dashes) else { return nil }
         var out: [Morse.Word] = [], word = Morse.Word(text: "", from: 0, to: 0), at = 0
         let step = unit / Double(parts)
         // Beginners are taught to send each letter fast and to leave wide gaps. Most gaps are between letters, so the

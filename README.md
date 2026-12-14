@@ -11,7 +11,7 @@ More at [sdrspy.com](https://sdrspy.com). SDRSpy is an independent project, not 
 ## What it does
 
 - **Scans automatically.** It starts when you plug in the receiver, and you never have to tune. With an Airspy HF+ it sweeps the whole range, 9 kHz to 31 MHz and 60 to 260 MHz, in about two minutes, then keeps looking for new signals. The list shows those with something to hear or read; the rest is one click away.
-- **Records conversations.** Whenever you aren't listening live, it patrols the airband, ham radio, marine, CB and other voice bands and records when somebody talks. Stations that never pause are left out by themselves, and you can block any frequency. Recordings not heard yet are shown in bold, like new mail.
+- **Records conversations.** Whenever you aren't listening live, it patrols the airband, ham radio, marine, CB and other voice bands and records when somebody talks. It stays until the conversation is over, however long that takes, unless you switch this off. It looks at the repeaters of the 2 m and 70 cm ham bands more often than at other places. Stations that never pause are left out by themselves, and you can block any frequency. Recordings not heard yet are shown in bold, like new mail.
 - **Keeps what you want to keep.** Recordings are deleted after a number of days you choose. One click saves one to the library for good, with its frequency, time, strength and your note. FT8, FT4, packet radio, ACARS and teletype are kept as text, without the sound.
 - **Reads digital signals** and picks the right decoder by itself; see the table below. While the page with the messages is open, it looks for nothing else.
 - **Sorts what it finds** by kind: radio stations, ham radio, FT8 and digital, aircraft, satellites, beacons. Each page has a slider that hides weak signals.
@@ -48,6 +48,7 @@ Names come from the band plan for Europe (ITU Region 1), so they say what a freq
 | International Beacon Project | Which of the 18 beacons around the world get through | Generated signals |
 | Landing beams (ILS) | Which side of the runway line you are on | Generated signals |
 | DCF77 clock | Time and date, added up over several minutes when it is weak | Generated signals |
+| Ham radio repeaters | The call sign they send in Morse code, their low tone (CTCSS), and keys pressed on a radio (DTMF) | Generated signals with noise and voices |
 | Navy transmitters on very long waves | Whether it really is one. The messages are encrypted. | On the air |
 | Wireless thermometers at 433.92 MHz | Temperature, humidity | On the air, with an RTL-SDR. The Airspy HF+ stops at 260 MHz and would need a frequency converter. |
 | Tyre pressure sensors of cars at 433.92 MHz | Pressure and temperature of each wheel, for the type Toyota uses | On the air, with an RTL-SDR, and compared with [rtl_433](https://github.com/merbanan/rtl_433). Cars are never saved. |

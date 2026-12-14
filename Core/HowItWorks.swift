@@ -55,7 +55,7 @@ struct HowItWorks: Equatable {
         case .wfm: return radio
         case .cw: return morse
         case .usb, .lsb: return sideband
-        case .nfm: return narrow
+        case .nfm: return band?.isRepeaters == true || s.category == .ham && s.station != nil ? repeater : narrow
         case .am:
             // Channels are 50 kHz apart. Up to 112 MHz, those with an odd tenth of a megahertz belong to runways.
             if (108e6..<111.975e6).contains(s.hz), Int((s.hz / 50_000).rounded()) / 2 % 2 == 1 { return landing }
@@ -178,6 +178,15 @@ struct HowItWorks: Equatable {
     static let narrow = HowItWorks(name: "Narrow FM", kind: "FM voice, 10 to 16 kHz wide",
         idea: "The voice moves the frequency up and down by a few kHz. This is what walkie-talkies, harbours, firms and hams use over short distances. It sounds clean as long as the signal is strong enough, and then turns into noise quite suddenly.",
         reading: "The app turns the changes in frequency back into sound. Without a signal there would be only loud noise, so it stays quiet until somebody talks.")
+    static let repeater = HowItWorks(name: "Ham radio repeater", kind: "FM voice, sent again from a high place",
+        idea: """
+        A walkie-talkie reaches a few kilometres, because houses and hills are in the way. A repeater stands on a tower or a mountain. It listens on one frequency and at the same moment sends what it hears on another, so people who could never hear each other can talk. You hear both sides of the conversation, and for a moment after each turn only the repeater itself.
+
+        Several repeaters share each frequency, far enough apart not to disturb each other. Many send a low tone all the time, known as CTCSS, somewhere between 67 and 254 Hz. Radios filter it out, so people don’t notice it, but it tells which repeater this is. Often a radio has to send the same tone before the repeater lets it in.
+
+        By law a repeater has to say who it is. Most do it every few minutes with their call sign in Morse code.
+        """,
+        reading: "The app looks at these frequencies more often than at others, and stays until nobody has answered for half a minute. It measures the low tone once a second and compares it with the 50 usual ones. It shows a call sign only after reading the same one twice. If somebody presses keys on their radio to control the repeater, it writes those down too.")
     static let dab = HowItWorks(name: "DAB, digital radio", kind: "1,536 carriers side by side",
         idea: "One block carries a dozen or more stations at once, as data on 1,536 thin carriers, 1.5 MHz wide together.", reading: "That is wider than the app can take in at once, so it can’t play it.")
 

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Stays until a conversation is over and records all of it. Before, a recording ended after two minutes without a pause, and the receiver moved on after three. You can switch this off in Settings.
+- Looks at the repeaters of the 2 m and 70 cm ham bands much more often.
+- Identifies repeaters by the call sign they send in Morse code and their low tone (CTCSS), and shows keys pressed on a radio (DTMF).
+
 ## [0.1.0] - 2026-12-14
 
 The first version to download. It works with the Airspy HF+ and the RTL-SDR Blog V3. Other RTL-SDR receivers with an R820T tuner should work too, but weren't tried. The [README](https://github.com/lgibelli/SDRSpy#what-it-can-read) says which of the signals below were checked on the air, and which only with generated signals.

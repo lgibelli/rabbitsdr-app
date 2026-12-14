@@ -67,6 +67,8 @@ final class LoopTap {
     private var samples: [Int16] = []
     private var hang = 0
     private(set) var open = false
+    /// Whoever collects the sound fetches it after this many seconds at the latest. An hour would take 170 MB.
+    static let longest = 1_800.0
     let rds: RDS?
     let decoders: [Decoder]
     /// Told about everything that is kept, before it is turned into whole numbers.
@@ -75,6 +77,8 @@ final class LoopTap {
     private var listened: [Float] = []
     private let morse: (text: MorseText, reduce: FIR)?
     let teletype: TeletypeReader?
+    /// On the ham bands only.
+    let ear: RepeaterEar?
     /// What a beacon calls itself, and how much had been heard when it was last looked for.
     private var name: String?, named = 0
 
@@ -83,6 +87,7 @@ final class LoopTap {
         self.decoders = decoders
         demodulator = Demodulator(mode: signal.mode, offset: signal.hz - centre)
         rds = signal.mode == .wfm ? RDS() : nil
+        ear = signal.mode == .nfm && BandPlan.band(at: signal.hz)?.category == .ham ? RepeaterEar() : nil
         teletype = decoders.lazy.compactMap { $0 as? TeletypeReader }.first
         morse = signal.mode == .cw && teletype == nil ? (MorseText(), FIR(lowpass(cutoff: 10_500, rate: Rate.audio, taps: 65), by: 2)) : nil
     }
@@ -109,8 +114,9 @@ final class LoopTap {
             }
             guard open else { return y }
             hears(small)
+            ear?.hear(demodulator.plain)
             samples.append(contentsOf: small.map { Int16(max(-1, min(1, $0)) * 32_000) })
-            if samples.count > Int(600 * LoopStore.rate) { samples.removeFirst(samples.count - Int(540 * LoopStore.rate)) }
+            if samples.count > Int((Self.longest + 120) * LoopStore.rate) { samples.removeFirst(Int(60 * LoopStore.rate)) }
         }
         return y
     }

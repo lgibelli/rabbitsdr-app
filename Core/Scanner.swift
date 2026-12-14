@@ -64,6 +64,10 @@ final class Scanner {
         for s in known { signals[s.id] = s }
         for c in channels { self.channels[c.id] = c }
     }
+    private var passes: [ClosedRange<Date>]?
+    /// When weather satellites are in the sky. Without that, the receiver interrupts long conversations to look for them.
+    func expect(_ p: [ClosedRange<Date>]?) { lock.withLock { passes = p } }
+    private var maybeSatellite: Bool { let now = Date(); return lock.withLock { wantsSatellites && passes?.contains { $0.contains(now) } ?? true } }
     private var prefersDigital = false
     func prefer(digital on: Bool) { lock.withLock { prefersDigital = on } }
     func follow(_ new: ChatterPlan) { lock.withLock { plan = new } }
@@ -128,14 +132,14 @@ final class Scanner {
         let chatter = currentPlan.isOn
         if chatter, !patrol(seconds: 45) { return false }
         guard satelliteLook(), digitalVisit() else { return false }
-        for _ in 0..<24 where !interrupted { guard sweepNext() else { return false } }
+        for k in 0..<24 where !interrupted { guard sweepNext(), k % 8 != 7 || lookAtRepeaters() else { return false } }
         guard satelliteLook(), digitalVisit() else { return false }
         if chatter, !patrol(seconds: 45) { return false }
-        guard satelliteLook(), digitalVisit(), satelliteLook() else { return false }
+        guard satelliteLook(), digitalVisit(), satelliteLook(), lookAtRepeaters() else { return false }
         if digitalOnly { return true }
         // Names of beacons take a minute each time, so they don't delay every round.
         namesNext.toggle()
-        if namesNext, !beaconVisit() { return false }
+        if namesNext, !beaconVisit() || !lookAtRepeaters() { return false }
         return recordNext()
     }
 
@@ -279,9 +283,26 @@ final class Scanner {
             if let new = rds.info { s.about = s.about ?? StationInfo(); s.about!.learn(new) }
         }
         else if let station { s.station = station; s.category = .beacon }
+        else if let ear = tap.ear { identify(ear, &s, waiting: waiting) }
         if let text { s.text = text; if tap.teletype != nil { prove(&s) } }
         if s.isByHand { byHand = s } else { signals[s.id] = s }
     }
+
+    /// A repeater's name and tone. Noise and voices give a call sign by accident now and then, but not the same one twice.
+    private func identify(_ ear: RepeaterEar, _ s: inout Signal, waiting: Bool) {
+        let k = key(s.hz, s.mode)
+        var c = channels[k] ?? Channel(hz: s.hz, mode: s.mode, since: Date())
+        for call in ear.takeCalls(waiting: waiting) {
+            calls[k, default: [:]][call, default: 0] += 1
+            if calls[k]![call]! >= 2 { c.call = call }
+        }
+        if let t = ear.tone { c.tone = t }
+        guard c.call != nil || c.tone != nil else { return }
+        channels[k] = c
+        if let call = c.call { s.station = call }
+        if s.category == .ham { s.text = (c.call != nil ? "Repeater" : "Ham radio") + (c.tone.map { String(format: ", sends a low tone of %.1f Hz", $0) } ?? "") }
+    }
+    private var calls: [Int: [String: Int]] = [:]
 
     @discardableResult private func save(_ tap: LoopTap, waiting: Bool = true) -> [Int16] {
         learn(tap, waiting: waiting)
@@ -296,12 +317,12 @@ final class Scanner {
     }
 
     /// Keeps a stretch of sound as a recording of its own.
-    private func archive(_ samples: [Int16], _ kind: Recording.Kind, of signal: Signal, from start: Date, parts: Int = 1, speech: Float? = nil) {
+    private func archive(_ samples: [Int16], _ kind: Recording.Kind, of signal: Signal, from start: Date, parts: Int = 1, speech: Float? = nil, ear: RepeaterEar? = nil) {
         let s = signals[signal.id] ?? (signal.isByHand ? byHand : nil) ?? signal, seconds = Double(samples.count) / LoopStore.rate
         guard seconds >= 1 else { return }
         // What was listened to live counts as heard.
         recordings?.add(Recording(kind: kind, hz: s.hz, mode: s.mode, name: s.name.isEmpty ? BandPlan.band(at: s.hz)?.name ?? "Between bands" : s.name, station: s.station, band: s.band,
-                                  category: s.category, start: start, seconds: seconds, snr: signal.snr, parts: parts, speech: speech, text: s.text, heard: kind == .live), samples: samples)
+                                  category: s.category, start: start, seconds: seconds, snr: signal.snr, parts: parts, speech: speech, text: s.text, heard: kind == .live, tone: ear?.tone, keys: ear?.takeKeys()), samples: samples)
     }
 
     // MARK: Recording visits
@@ -321,7 +342,7 @@ final class Scanner {
         for _ in 0..<3 where !interrupted && !digitalOnly {
             let busy = audible()
             guard let centre = visits.urgent(busy) else { break }
-            guard record(centre, busy[centre]!) else { return false }
+            guard record(centre, busy[centre]!), lookAtRepeaters() else { return false }
             mergeFinishedLoops()
         }
         let busy = audible()
@@ -630,39 +651,54 @@ final class Scanner {
         var turn = 0
         while Date() < end, !interrupted, !digitalOnly {
             guard satelliteLook() else { return false }
-            let plan = currentPlan, windows = plan.windows(among: self.windows)
+            let plan = currentPlan, windows = plan.windows(among: self.windows), repeaters = plan.repeaters(among: windows)
             guard plan.isOn, !windows.isEmpty else { return true }
-            // Every other look goes to a place where people talked within the last day.
+            // Every third look goes to a repeater, and another third to places where people talked within the last day.
             let lately = channels.values.filter { $0.lastVoice.map { Date().timeIntervalSince($0) < 86_400 } == true && !plan.blocks($0.hz) }.sorted { $0.lastVoice! > $1.lastVoice! }
             var favourites: [Double] = []
             for c in lately { let w = windows.min { abs($0 - c.hz) < abs($1 - c.hz) }!; if !favourites.contains(w), Date().timeIntervalSince(stayed[w] ?? .distantPast) > 8 { favourites.append(w) }; if favourites.count == 10 { break } }
             turn += 1
             let centre: Double
-            if turn % 2 == 0, !favourites.isEmpty { busyNext += 1; centre = favourites[busyNext % favourites.count] } else {
+            if turn % 3 == 0, !repeaters.isEmpty { centre = repeaters[turn / 3 % repeaters.count] }
+            else if turn % 3 == 1, !favourites.isEmpty { busyNext += 1; centre = favourites[busyNext % favourites.count] } else {
                 // Where nothing has stirred lately, every third time round is enough.
                 repeat { patrolNext += 1 } while patrolNext / windows.count % 3 != patrolNext % 3 && Date().timeIntervalSince(stirred[windows[patrolNext % windows.count]] ?? .distantPast) > 1_800
                 centre = windows[patrolNext % windows.count]
             }
 
-            let show = Date().timeIntervalSince(lastShown) > 0.3
-            if show { lastShown = Date(); callbacks.activity(.patrolling(centre), nil) }
-            source.tune(centre)
-            var first: [IQ] = []
-            for _ in 0..<(centre < 40e6 ? 12 : 4) { guard let x = source.read() else { return false }; first.append(x) }
-            var all = IQ()
-            for x in first { all.re += x.re; all.im += x.im }
-            let spectrum = fft.power(all), found = examine(spectrum, at: centre, quick: true)
-            // Such short looks are rough; the map gets their average.
-            let smooth = averages[centre].map { old in vDSP.add(vDSP.multiply(0.8, old), vDSP.multiply(0.2, spectrum)) } ?? spectrum
-            averages[centre] = smooth
-            if show { callbacks.strip(centre, smooth, Detector.quietLevel(smooth)) }
-            let wanted = worthFollowing(found, plan)
-            look(found, at: centre)
-            if !wanted.isEmpty { stirred[centre] = Date() }
-            if !wanted.isEmpty, !stay(at: centre, wanted, first, spectrum) { return false }
-            mergeFinishedLoops()
-            if Date().timeIntervalSince(lastTold) > 5 { lastTold = Date(); callbacks.channels(Array(channels.values)); publish() }
+            guard look(at: centre, plan) else { return false }
         }
+        return true
+    }
+
+    /// Takes a moment, and stays if somebody is talking.
+    private func look(at centre: Double, _ plan: ChatterPlan) -> Bool {
+        let show = Date().timeIntervalSince(lastShown) > 0.3
+        if show { lastShown = Date(); callbacks.activity(.patrolling(centre), nil) }
+        source.tune(centre)
+        var first: [IQ] = []
+        for _ in 0..<(centre < 40e6 ? 12 : 4) { guard let x = source.read() else { return false }; first.append(x) }
+        var all = IQ()
+        for x in first { all.re += x.re; all.im += x.im }
+        let spectrum = fft.power(all), found = examine(spectrum, at: centre, quick: true)
+        // Such short looks are rough; the map gets their average.
+        let smooth = averages[centre].map { old in vDSP.add(vDSP.multiply(0.8, old), vDSP.multiply(0.2, spectrum)) } ?? spectrum
+        averages[centre] = smooth
+        if show { callbacks.strip(centre, smooth, Detector.quietLevel(smooth)) }
+        let wanted = worthFollowing(found, plan)
+        look(found, at: centre)
+        if !wanted.isEmpty { stirred[centre] = Date() }
+        if !wanted.isEmpty, !stay(at: centre, wanted, first, spectrum) { return false }
+        mergeFinishedLoops()
+        if Date().timeIntervalSince(lastTold) > 5 { lastTold = Date(); callbacks.channels(Array(channels.values)); publish() }
+        return true
+    }
+
+    /// Between other things, so that a conversation there isn't noticed only minutes later.
+    private func lookAtRepeaters() -> Bool {
+        let plan = currentPlan
+        guard plan.isOn else { return true }
+        for w in plan.repeaters(among: windows) where !interrupted && !digitalOnly { guard look(at: w, plan) else { return false } }
         return true
     }
 
@@ -682,20 +718,31 @@ final class Scanner {
     }
 
     /// Remembers which known frequencies were in use at this look.
-    private func look(_ found: [Detection], at centre: Double) {
+    /// A long conversation followed all the while says nothing about how often there is one, so those are left out.
+    private func look(_ found: [Detection], at centre: Double, except followed: Set<Int> = []) {
         let there = Set(found.map { key($0.hz, $0.mode) })
-        for (k, c) in channels where abs(c.hz - centre) < Detector.usable { channels[k]!.look(there.contains(k)) }
+        for (k, c) in channels where abs(c.hz - centre) < Detector.usable && !followed.contains(k) { channels[k]!.look(there.contains(k)) }
     }
 
     /// Follows everything in this window until it has been quiet for a while.
     private func stay(at centre: Double, _ wanted: [Detection], _ first: [IQ], _ spectrum: [Float]) -> Bool {
-        let watch = Watch(self, centre: centre, spectrum: spectrum), began = Date()
+        let watch = Watch(self, centre: centre, spectrum: spectrum), began = Date(), plan = currentPlan
         watch.follow(wanted, first)
-        var told = -1
-        while !interrupted, Date().timeIntervalSince(began) < (watch.getsPicture ? 420 : 180) {
+        var told = -1, looked = began
+        // It can take hours, so a new choice in the settings counts right away.
+        while !interrupted, !digitalOnly, currentPlan == plan {
+            let now = Date()
+            if now.timeIntervalSince(began) > (watch.getsPicture ? 420 : 180), !watch.isConversation { break }
             guard let x = source.read() else { watch.finish(); return false }
             watch.process(x)
             if watch.isIdle { break }
+            // A satellite is there for minutes only, and its pictures can't be had later.
+            if now.timeIntervalSince(looked) > 100, maybeSatellite {
+                guard satelliteLook() else { watch.finish(); return false }
+                looked = Date()
+                if looked.timeIntervalSince(now) > 15 { break }
+                source.tune(centre)
+            }
             if watch.speaking != told { told = watch.speaking; callbacks.activity(told == 0 ? .patrolling(centre) : .following(centre, told), nil) }
         }
         watch.finish()
@@ -718,6 +765,8 @@ final class Scanner {
         }
         var speaking: Int { followers.count { $0.speaks } }
         var getsPicture: Bool { followers.contains { $0.getsPicture } }
+        /// Something that may take as long as it takes.
+        var isConversation: Bool { followers.contains { $0.patience.isOpenEnded && $0.speaks } }
         var isIdle: Bool { followers.isEmpty && blocks > 150 }
 
         func follow(_ wanted: [Detection], _ first: [IQ] = []) {
@@ -732,7 +781,8 @@ final class Scanner {
                 let known = scanner.signals.values.first { $0.mode == d.mode && abs($0.hz - d.hz) <= d.tolerance && $0.mode != .usb && $0.mode != .lsb }
                 var s = known ?? Signal(id: "\(Int((d.hz / 100).rounded()))-\(d.mode.rawValue)", hz: d.hz, mode: d.mode, name: d.name, band: d.band, category: d.category, snr: d.snr, firstSeen: Date(), lastSeen: Date())
                 s.snr = d.snr
-                let f = Follower(scanner.tap(s, centre), at: Date().addingTimeInterval(-Double(recent.count) / 100))
+                if s.station == nil { s.station = scanner.channels[scanner.key(s.hz, s.mode)]?.call }
+                let f = Follower(scanner.tap(s, centre), at: Date().addingTimeInterval(-Double(recent.count) / 100), .on(s.hz, scanner.currentPlan))
                 for x in recent { f.process(x, noise: noise, at: Date()) }     // what was said before anyone noticed
                 followers.append(f)
             }
@@ -747,6 +797,8 @@ final class Scanner {
             if blocks % 10 == 0 { search(10, [.am, .nfm]) }
             if blocks % 50 == 0, recent.count == 100 { search(100, [.usb, .lsb], looked: blocks % 100 == 0) }
             if blocks % 10 == 0 { for f in followers where f.verdict != .stay { close(f) } }
+            // The sound of a very long one is put away in between.
+            if blocks % 100 == 0 { for f in followers where f.speaks && f.tap.seconds > LoopTap.longest { keep(f); f.restart(at: Date()) } }
         }
 
         private func search(_ n: Int, _ modes: Set<Mode>, looked: Bool = false) {
@@ -756,23 +808,32 @@ final class Scanner {
             self.noise = self.noise * 0.9 + scanner.noisePerHertz(Detector.quietLevel(spectrum), centre) * 0.1
             add(scanner.worthFollowing(found.filter { modes.contains($0.mode) }, scanner.currentPlan))
             if looked {
-                scanner.look(found, at: centre)
+                scanner.look(found, at: centre, except: Set(followers.filter(\.speaks).map { scanner.key($0.tap.signal.hz, $0.tap.signal.mode) }))
                 found.forEach(scanner.note)
                 scanner.callbacks.strip(centre, spectrum, Detector.quietLevel(spectrum))
             }
         }
 
+        private func keep(_ f: Follower) {
+            let s = f.tap.signal
+            if scanner.signals[s.id] == nil { scanner.signals[s.id] = s }
+            let sound = scanner.save(f.tap)
+            scanner.archive(sound, .chatter, of: s, from: f.began, parts: f.course.parts, speech: f.detector.result.best, ear: f.tap.ear)
+        }
+
         private func close(_ f: Follower) {
             followers.removeAll { $0 === f }
+            if f.speaks { keep(f) } else if f.tap.ear != nil { scanner.learn(f.tap) }
             let s = f.tap.signal, now = Date(), k = scanner.key(s.hz, s.mode), heard = f.detector.result
             var c = scanner.channels[k] ?? Channel(hz: s.hz, mode: s.mode, since: now)
             if f.speaks {
                 c.lastVoice = now
                 // Somebody who never pauses is left alone for a while, and longer each time.
-                if f.stretch > 120 { c.endless += 1; c.ignore(now: now, longest: 1_800) } else { c.rest = 0; c.endless = 0 }
-                if scanner.signals[s.id] == nil { scanner.signals[s.id] = s }
-                scanner.archive(scanner.save(f.tap), .chatter, of: s, from: f.began, parts: f.parts, speech: heard.best)
-            } else if f.hadPicture { c.rest = 0 } else if heard.judged > 0 || f.openFor > 4 { c.ignore(now: now) }
+                if f.isEndless { c.endless += 1; c.ignore(now: now, longest: 1_800) } else { c.rest = 0; c.endless = 0 }
+            } else if f.hadPicture { c.rest = 0 } else if heard.judged > 0 || f.course.openFor > 4 {
+                // A repeater that only gave its name may have a conversation the next minute.
+                c.ignore(now: now, longest: !f.patience.isHam ? 7_200 : c.lastVoice != nil || c.call != nil ? 120 : 900)
+            }
             scanner.channels[k] = c
         }
         func finish() { followers.forEach(close) }

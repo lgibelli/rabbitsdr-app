@@ -161,6 +161,10 @@ final class DemoSource: RadioSource {
         var name = ""; var text = ""
         /// Spoken instead of the tone.
         var speech = ""
+        /// Of a repeater: sent all the time, below the voice. `text` is its call sign, in Morse code near the end.
+        var low = 0.0
+        /// After three times it's silent for so long, as if the conversation was over.
+        var rest = 0.0
         var data: DemoData?
         var about = StationInfo()
     }
@@ -178,7 +182,7 @@ final class DemoSource: RadioSource {
         .init(hz: 518_000, mode: .cw, level: -68, tone: 0, data: .teletype(.navtex)), .init(hz: 7_646_000, mode: .cw, level: -66, tone: 0, data: .teletype(.weather)),
         .init(hz: 113_400_000, mode: .am, level: -60, tone: 1_020, text: "DMO       ", data: .beacon(bearing: 63)),
         .init(hz: 124_350_000, mode: .am, level: -70, tone: 700, every: 25, lasts: 8, speech: "This is a demonstration. Nobody is flying anywhere, and this tower does not exist."),
-        .init(hz: 145_650_000, mode: .nfm, level: -66, tone: 600, every: 18, lasts: 9, speech: "Hello from the demo repeater. This conversation is made up by your Mac, over."),
+        .init(hz: 145_650_000, mode: .nfm, level: -66, tone: 600, every: 18, lasts: 12, text: "Q0DEMO", speech: "Hello from the demo repeater. This conversation is made up by your Mac, over.", low: 88.5, rest: 120),
         .init(hz: 156_800_000, mode: .nfm, level: -64, tone: 600, every: 31, lasts: 8, speech: "All ships, all ships. This is only a demonstration. There is no sea behind this message."),
         .init(hz: 145_725_000, mode: .nfm, level: -74, tone: 500),
         .init(hz: 137_900_000, mode: .lrpt, level: -74, tone: 0, every: 420, lasts: 160),
@@ -253,8 +257,8 @@ final class DemoSource: RadioSource {
         let from = Int.random(in: 0..<(Self.noise.count - 2 * n))
         for i in 0..<n { x.re[i] = Self.noise[from + i]; x.im[i] = Self.noise[from + n + i] }
         for (k, s) in Self.stations.enumerated() where abs(s.hz - centre) < Rate.radio / 2 - 80_000 {
-            let into = s.every > 0 ? clock.truncatingRemainder(dividingBy: s.every) : 0
-            if into > s.lasts { continue }
+            let round = s.every > 0 ? clock.truncatingRemainder(dividingBy: 3 * s.every + s.rest) : 0, into = s.every > 0 ? round.truncatingRemainder(dividingBy: s.every) : 0
+            if into > s.lasts || s.rest > 0 && round >= 3 * s.every { continue }
             if s.mode == .lrpt { addSatellite(&x, pow(10, s.level / 20), 2 * .pi * (s.hz - centre + 1_800) / Rate.radio, &phases[k]); continue }
             let data = s.data?.block(at: started.timeIntervalSince1970 + delivered)
             let speech = s.speech.isEmpty ? [] : DemoVoice.shared.sound(s.speech)
@@ -277,7 +281,11 @@ final class DemoSource: RadioSource {
                         let bit = t * RDS.bitRate, sign = rds[Int(bit) % rds.count] == 1 ? 1.0 : -1
                         step += 2 * .pi * 4_000 * sign * sin(2 * .pi * (bit - bit.rounded(.down))) * sin(2 * .pi * 57_000 * t) / Rate.radio
                     }
-                case .nfm: step += 2 * .pi * 2_500 * audio / Rate.radio
+                case .nfm:
+                    step += 2 * .pi * 2_500 * audio / Rate.radio
+                    if s.low > 0 { step += 2 * .pi * 400 * sin(2 * .pi * s.low * t) / Rate.radio }
+                    let k = Int((into - 7.5 + Double(i) / Rate.radio) / 0.06)
+                    if into >= 7.5, k < keying.count, keying[k] { step += 2 * .pi * 1_500 * sin(2 * .pi * 900 * t) / Rate.radio }
                 case .am where !keying.isEmpty: amp *= Float(1 + (keying[Int(t / 0.15) % keying.count] ? 0.1 * sin(2 * .pi * s.tone * t) : 0))
                 case .am: amp *= Float(1 + 0.6 * audio)
                 case .cw: if !keying.isEmpty, !keying[Int(t / 0.06) % keying.count] { amp = 0 }

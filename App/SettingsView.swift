@@ -18,6 +18,8 @@ struct SettingsView: View {
                 ForEach(ChatterPlan.Place.allCases) { p in
                     Toggle(p.rawValue, isOn: Binding(get: { model.plan.places.contains(p) }, set: { if $0 { model.plan.places.insert(p) } else { model.plan.places.remove(p) } })).disabled(!model.plan.isOn)
                 }
+                Toggle("Stay until a conversation is over", isOn: $model.plan.staysUntilOver).disabled(!model.plan.isOn)
+                Text("It waits half a minute or more for an answer on the ham bands, some seconds elsewhere, and records everything, however long it takes. Meanwhile nothing else is received. Switched off, it moves on after a short silence, and after three minutes at the latest.").font(.callout).foregroundStyle(.secondary)
                 Text("The receiver hears 0.6 MHz at a time. The fewer places you choose, the less it misses.").font(.callout).foregroundStyle(.secondary)
             }
             Section("Transcripts") { SpeechSettings() }

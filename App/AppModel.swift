@@ -98,7 +98,7 @@ final class AppModel {
         speaker.volume = volume
         speaker.finished = { [unowned self] in MainActor.assumeIsolated { self.playNext() } }
         Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in MainActor.assumeIsolated { if !self.cars.isEmpty { Car.forget(&self.cars) } } }
-        Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { _ in MainActor.assumeIsolated { self.store.tidy(); self.mail.tidy(); self.updateOrbits() } }
+        Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { _ in MainActor.assumeIsolated { self.store.tidy(); self.mail.tidy(); self.updateOrbits(); self.expectSatellites() } }
         if CommandLine.arguments.contains("--demo") { start(demo: true) } else { start() }
         if let data = try? Data(contentsOf: savedOrbits) { let o = Orbit.weatherSatellites(data); if !o.isEmpty { orbits = o } }
         updateOrbits()
@@ -120,6 +120,12 @@ final class AppModel {
 
     func passes(after now: Date) -> [Pass] { watchesSatellites ? place.map { Pass.next(orbits, over: $0, after: now) } ?? [] : [] }
 
+    /// Between passes, long conversations needn't be interrupted to look for a satellite. The place may be a few hundred
+    /// kilometres off, and low passes count too.
+    private func expectSatellites() {
+        scanner?.expect(place.map { p in Pass.next(orbits, over: p, after: Date(), hours: 2, atLeast: 0).map { $0.rises.addingTimeInterval(-120)...$0.sets.addingTimeInterval(120) } })
+    }
+
     /// The orbits change a little from day to day. One question a day is enough, and it doesn't say where the user is.
     private func updateOrbits() {
         let saved = (try? FileManager.default.attributesOfItem(atPath: savedOrbits.path))?[.modificationDate] as? Date ?? .distantPast
@@ -131,7 +137,7 @@ final class AppModel {
             guard (answer as? HTTPURLResponse)?.statusCode == 200, let data else { return }
             let new = Orbit.weatherSatellites(data)
             guard !new.isEmpty else { return }
-            DispatchQueue.main.async { self.orbits = new; try? data.write(to: self.savedOrbits, options: .atomic) }
+            DispatchQueue.main.async { self.orbits = new; self.expectSatellites(); try? data.write(to: self.savedOrbits, options: .atomic) }
         }.resume()
     }
 
@@ -191,6 +197,7 @@ final class AppModel {
             channels: { c in main { self.channels = c } }))
         running = true
         scanner?.watchSatellites(watchesSatellites)
+        if !demo { expectSatellites() }
         scanner?.prefer(digital: showsDigital)
         scanner?.start()
         // The Airspy can't reach the thermometers. An RTL-SDR beside it listens to nothing else.

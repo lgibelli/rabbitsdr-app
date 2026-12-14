@@ -35,6 +35,7 @@ struct Band {
     /// Channel spacing in Hz, counted from `origin`. Zero means signals can sit anywhere.
     var raster = 0.0
     var origin = 0.0
+    var isRepeaters: Bool { name.hasSuffix("repeaters") }
 }
 
 /// European (ITU Region 1) allocations. This says what is *usually* there, not what was identified.
@@ -106,7 +107,9 @@ enum BandPlan {
         b(432.0, 432.5, "70 cm ham band, SSB", .ham, .usb),
         b(432.5, 433.05, "70 cm ham band", .ham, .nfm, 12_500),
         b(433.05, 434.79, "Wireless gadgets", .other, .nfm, 25_000),
-        b(434.79, 440.0, "70 cm ham band", .ham, .nfm, 12_500),
+        b(434.79, 438.64, "70 cm ham band", .ham, .nfm, 12_500),
+        b(438.64, 439.44, "70 cm repeaters", .ham, .nfm, 12_500),
+        b(439.44, 440.0, "70 cm ham band", .ham, .nfm, 12_500),
         b(446.0, 446.2, "PMR446 walkie-talkies", .other, .nfm, 12_500, 6_250),
         b(863.0, 870.0, "Wireless gadgets", .other, .nfm),
     ]

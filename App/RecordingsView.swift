@@ -130,7 +130,7 @@ struct RecordingRow: View {
                     else { Image(systemName: active ? "stop.fill" : "play.fill").foregroundStyle(r.category.color).frame(width: 26) }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(megahertz(r.hz)).font(.title3).fontWeight(r.heard ? .regular : .bold).monospacedDigit()
-                        Text(r.note ?? r.title).font(.callout).fontWeight(r.heard ? .regular : .semibold).foregroundStyle(r.heard ? .secondary : .primary).lineLimit(1)
+                        Text([r.note ?? r.title, r.extras].compactMap { $0 }.joined(separator: ", ")).font(.callout).fontWeight(r.heard ? .regular : .semibold).foregroundStyle(r.heard ? .secondary : .primary).lineLimit(1)
                     }
                     if let w = r.words, !w.text.isEmpty {
                         Text(w.text).font(.callout).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading).padding(.leading, 12).help("\(w.text)\n\nWritten down by the Mac, so expect mistakes.")

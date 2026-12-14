@@ -27,10 +27,19 @@ struct Recording: Identifiable, Codable, Equatable {
     /// Played at least once, like an opened letter.
     var heard = false
     var note: String?
+    /// The low tone a repeater sent, in hertz.
+    var tone: Double?
+    /// Pressed on somebody's radio, to control a repeater.
+    var keys: String?
     /// What was said in it, once the Mac has listened.
     var words: Transcript?
 
     var title: String { station ?? name }
+    /// What else came with the voices.
+    var extras: String? {
+        let all = [tone.map { String(format: "Tone %.1f Hz", $0) }, keys.map { "Keys \($0)" }].compactMap { $0 }
+        return all.isEmpty ? nil : all.joined(separator: ", ")
+    }
     var file: String { "\(id.uuidString).\(kind == .picture ? "png" : "m4a")" }
 }
 
