@@ -248,24 +248,21 @@ struct SignalList: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        @Bindable var model = model
         let shown = model.shown
         VStack(spacing: 0) {
-            HStack {
-                let more = model.unlisted
-                Text(shown.count == 1 ? "1 signal" : "\(shown.count) signals").foregroundStyle(.secondary)
-                if more > 0 {
-                    Text(model.showsAll ? "\(more) of them with nothing to hear or read" : "\(more) more with nothing to hear or read").foregroundStyle(.secondary)
-                        .help("Somebody transmitted, or something nearby caused interference, but it was gone before it could be recorded.")
-                    Button(model.showsAll ? "Hide" : "Show") { model.showsAll.toggle() }.buttonStyle(.link)
-                }
-                Spacer()
-                Picker("Sort by", selection: $model.sort) { ForEach(AppModel.Sort.allCases, id: \.self) { Text($0.rawValue) } }.fixedSize()
+            ViewThatFits(in: .horizontal) {
+                HStack { counts(shown.count); Spacer(minLength: 24); controls }
+                VStack(spacing: 6) { HStack { counts(shown.count); Spacer() }; HStack { Spacer(); controls } }
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
             if shown.isEmpty {
                 Group {
-                    if model.category == .satellite, model.firstSweep == nil {
+                    if model.weaker > 0 {
+                        ContentUnavailableView {
+                            Label("Nothing this strong", systemImage: "waveform.slash")
+                        } description: { Text(model.weaker == 1 ? "One weaker signal is hidden." : "\(model.weaker) weaker signals are hidden.") }
+                        actions: { Button("Show Any Strength") { model.strengths[model.category] = Strengths.any } }
+                    } else if model.category == .satellite, model.firstSweep == nil {
                         ContentUnavailableView("No satellite above you right now", systemImage: "cloud.sun.rain",
                                                description: Text(model.watchesSatellites ? "Weather satellites pass a few times a day, for about ten minutes. The app watches for them and keeps their pictures here."
                                                                                          : "Receiving weather pictures is switched off in Settings."))
@@ -280,6 +277,28 @@ struct SignalList: View {
                     .listStyle(.plain).scrollContentBackground(.hidden)
             }
         }
+    }
+
+    @ViewBuilder private func counts(_ n: Int) -> some View {
+        let more = model.unlisted
+        Text(n == 1 ? "1 signal" : "\(n) signals").foregroundStyle(.secondary)
+        if more > 0 {
+            Text(model.showsAll ? "\(more) of them with nothing to hear or read" : "\(more) more with nothing to hear or read").foregroundStyle(.secondary)
+                .help("Somebody transmitted, or something nearby caused interference, but it was gone before it could be recorded.")
+            Button(model.showsAll ? "Hide" : "Show") { model.showsAll.toggle() }.buttonStyle(.link)
+        }
+    }
+
+    @ViewBuilder private var controls: some View {
+        @Bindable var model = model
+        let least = model.strengths[model.category], weaker = model.weaker
+        HStack(spacing: 8) {
+            Text(least == Strengths.any ? "Any strength" : "At least \(least) dB" + (weaker > 0 ? ", \(weaker) hidden" : "")).monospacedDigit()
+            Slider(value: Binding(get: { Double(least) }, set: { model.strengths[model.category] = Int($0.rounded()) }), in: Double(Strengths.any)...Double(Strengths.most)) { Text("Least strength") }
+                .labelsHidden().frame(width: 110)
+        }
+        .help("Hides weaker signals on this page and its map. What the app has read, such as a station’s name, always stays. Everything is still received and recorded.")
+        Picker("Sort by", selection: $model.sort) { ForEach(AppModel.Sort.allCases, id: \.self) { Text($0.rawValue) } }.fixedSize()
     }
 }
 

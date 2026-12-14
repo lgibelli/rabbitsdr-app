@@ -10,7 +10,7 @@ The first version to download. It works with the Airspy HF+ and the RTL-SDR Blog
 
 - Sweeps everything the receiver hears and shows what it finds on a map. With an Airspy HF+, that is 9 kHz to 31 MHz and 60 to 260 MHz, in about two minutes.
 - Plays FM, narrow FM, AM, sideband and Morse code live. A noise filter cleans up voices, and how much noise it takes away is up to you. The app remembers that, and the volume, for each frequency.
-- Lists only signals with something to hear or read, or on the air right now. The others are one click away.
+- Lists only signals with something to hear or read, or on the air right now. The others are one click away. A slider hides weak ones, separately for each kind of signal.
 - Goes on when the receiver drops off USB for a moment.
 - With both receivers plugged in, the Airspy explores and the RTL-SDR listens for thermometers and tyres all the time.
 

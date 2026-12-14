@@ -452,11 +452,17 @@ final class AppModel {
 
     /// During the first look around nothing has a recording yet.
     private func isWorthListing(_ s: Signal) -> Bool { s.hasContent || recorded.contains(s.id) || s.isHere() || firstSweep != nil || s.id == current?.id }
-    func count(_ c: Category?) -> Int { signals.count { (c == nil || $0.category == c) && (showsAll || isWorthListing($0)) } }
+    /// How strong a signal has to be, for each page on its own. Only what is shown changes, not what is received.
+    var strengths = Strengths(UserDefaults.standard.dictionary(forKey: "strengths") as? [String: Int] ?? [:]) { didSet { UserDefaults.standard.set(strengths.saved, forKey: "strengths") } }
+    private func isStrong(_ s: Signal, on c: Category?) -> Bool { strengths.shows(s, on: c) || s.id == current?.id }
+
+    func count(_ c: Category?) -> Int { signals.count { (c == nil || $0.category == c) && isStrong($0, on: c) && (showsAll || isWorthListing($0)) } }
     /// What the map shows.
-    var listed: [Signal] { showsAll ? signals : signals.filter(isWorthListing) }
-    /// How many the list leaves out.
-    var unlisted: Int { found.count { !isWorthListing($0) } }
+    var listed: [Signal] { signals.filter { isStrong($0, on: category) && (showsAll || isWorthListing($0)) } }
+    /// How many the list leaves out because there is nothing to hear or read.
+    var unlisted: Int { found.count { isStrong($0, on: category) && !isWorthListing($0) } }
+    /// And how many because they are too weak.
+    var weaker: Int { strengths[category] == Strengths.any ? 0 : found.count { !isStrong($0, on: category) && (showsAll || isWorthListing($0)) } }
 
     private var found: [Signal] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
@@ -466,7 +472,7 @@ final class AppModel {
         }
     }
     var shown: [Signal] {
-        let list = showsAll ? found : found.filter(isWorthListing)
+        let list = found.filter { isStrong($0, on: category) && (showsAll || isWorthListing($0)) }
         switch sort {
         case .strength: return list.sorted { ($0.bare ? 0 : 1, $0.snr, $0.hz) > ($1.bare ? 0 : 1, $1.snr, $1.hz) }
         case .frequency: return list.sorted { $0.hz < $1.hz }

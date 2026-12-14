@@ -14,7 +14,7 @@ More at [sdrspy.com](https://sdrspy.com). SDRSpy is an independent project, not 
 - **Records conversations.** Whenever you aren't listening live, it patrols the airband, ham radio, marine, CB and other voice bands and records when somebody talks. Stations that never pause are left out by themselves, and you can block any frequency. Recordings not heard yet are shown in bold, like new mail.
 - **Keeps what you want to keep.** Recordings are deleted after a number of days you choose. One click saves one to the library for good, with its frequency, time, strength and your note. FT8, FT4, packet radio, ACARS and teletype are kept as text, without the sound.
 - **Reads digital signals** and picks the right decoder by itself; see the table below. While the page with the messages is open, it looks for nothing else.
-- **Sorts what it finds** by kind: radio stations, ham radio, FT8 and digital, aircraft, satellites, beacons.
+- **Sorts what it finds** by kind: radio stations, ham radio, FT8 and digital, aircraft, satellites, beacons. Each page has a slider that hides weak signals.
 - **Names what it can.** FM stations show their own name and the song text they send (RDS), and navigation beacons are named by the identifier they key.
 - **Plays any signal live** when you click it, with a waterfall of its surroundings. FM, narrow FM, AM, USB, LSB and CW.
 - **Writes down what people say** in recorded conversations, with the speech recogniser of macOS. This happens on your Mac and can be switched off. Radio is hard to understand, so expect mistakes.
