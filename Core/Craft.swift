@@ -1,0 +1,69 @@
+import Foundation
+
+/// Something that says by radio where it is: an aircraft or a ship.
+struct Craft: Identifiable, Equatable {
+    enum Kind: String { case plane, ship, mark }
+    /// What to listen for. It takes the receiver as long as it goes on.
+    enum Traffic: String, CaseIterable, Identifiable { case planes = "Planes", ships = "Ships"; var id: String { rawValue } }
+    /// Planes have a number of six hexadecimal digits, ships one of nine decimal ones. Both stay the same.
+    let id: String
+    var kind: Kind
+    var name: String?, type: String?
+    var latitude: Double?, longitude: Double?
+    /// Metres above the sea, kilometres an hour, degrees clockwise from north, and metres a second upwards.
+    var height: Double?, speed: Double?, course: Double?, climb: Double?
+    var isOnGround = false
+    /// What only ships say: their call sign, where they are going, and whether they are at anchor, for example.
+    var call: String?, destination: String?, doing: String?
+    var snr: Float = 0, lastSeen = Date(), placed: Date?, messages = 0
+    /// Where it has been, oldest first.
+    var track: [Spot] = []
+    struct Spot: Equatable { let latitude: Double, longitude: Double, time: Date }
+
+    mutating func move(to y: Double, _ x: Double, at time: Date) {
+        latitude = y; longitude = x; placed = time
+        if let l = track.last, time.timeIntervalSince(l.time) < 4 || l.latitude == y && l.longitude == x { return }
+        track.append(Spot(latitude: y, longitude: x, time: time))
+        if track.count > 400 { track.removeFirst(100) }
+    }
+    /// Kilometres between two places.
+    static func distance(_ a: (Double, Double), _ b: (Double, Double)) -> Double {
+        let r = Double.pi / 180, h = pow(sin((b.0 - a.0) * r / 2), 2) + cos(a.0 * r) * cos(b.0 * r) * pow(sin((b.1 - a.1) * r / 2), 2)
+        return 12_742 * asin(min(1, h.squareRoot()))
+    }
+}
+
+/// Listens for planes or ships, and for nothing else, until told to stop.
+enum CraftWatch {
+    /// A little above both channels of ships, because the middle of what is received has a small blemish.
+    static let sea = 162_100_000.0
+    /// Planes say something twice a second, so after a minute they are gone. Ships at anchor may be silent for three minutes.
+    static func patience(_ t: Craft.Traffic) -> Double { t == .planes ? 60 : 600 }
+
+    /// False once the receiver is gone.
+    static func run(_ source: RadioSource, _ what: Craft.Traffic, until over: () -> Bool, tell: ([Craft]) -> Void) -> Bool {
+        var told = Date.distantPast
+        func due() -> Bool { let now = Date(); guard now.timeIntervalSince(told) > 1 else { return false }; told = now; return true }
+        switch what {
+        case .planes:
+            guard let rate = source.tuneToPlanes() else { return true }
+            let ear = PlaneReceiver(rate: rate)
+            var planes = Planes()
+            while !over() {
+                guard let x = source.read() else { return false }
+                for h in ear.process(x, at: Date()) { planes.add(h) }
+                if due() { planes.forget(before: Date().addingTimeInterval(-patience(what))); tell(Array(planes.all.values)) }
+            }
+        case .ships:
+            source.tune(sea)
+            let ears = AIS.channels.map { ShipReceiver(offset: $0 - sea) }
+            var ships = Ships()
+            while !over() {
+                guard let x = source.read() else { return false }
+                for h in ears.flatMap({ $0.process(x, at: Date()) }) { ships.add(h) }
+                if due() { ships.forget(before: Date().addingTimeInterval(-patience(what))); tell(Array(ships.all.values)) }
+            }
+        }
+        return true
+    }
+}

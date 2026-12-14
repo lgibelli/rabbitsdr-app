@@ -238,6 +238,8 @@ final class RTLSource: RadioSource {
     private var usb: OpaquePointer?, chips: RTLChips?
     private let lock = NSCondition()
     private var re: [Float] = [], im: [Float] = []
+    /// All samples as they come, which are three times as many. Pulses of half a microsecond need them.
+    private var isWide = false
     private var alive = true, hz: Double?, astray = false
     private var zero: (x: Float, y: Float) = (0, 0), fresh = 0
     private let filters = (FIR(lowpass(cutoff: 384_000, rate: RTLSource.rate, taps: 63), by: 3), FIR(lowpass(cutoff: 384_000, rate: RTLSource.rate, taps: 63), by: 3))
@@ -273,25 +275,28 @@ final class RTLSource: RadioSource {
         guard b.count == 6 * Rate.block else { return }
         var x = [Float](repeating: 0, count: b.count / 2), y = x
         for i in x.indices { x[i] = (Float(b[2 * i]) - 127.5) / 128; y[i] = (Float(b[2 * i + 1]) - 127.5) / 128 }
-        var a = filters.0(x), z = filters.1(y)
+        let wide = lock.withLock { isWide }
+        var a = wide ? x : filters.0(x), z = wide ? y : filters.1(y)
         lock.lock()
         // The converter's zero is never exactly zero, which looks like a steady signal in the middle. It's followed so slowly that only that goes.
         let pace: Float = fresh > 0 ? 0.5 : 0.01
         fresh = max(0, fresh - 1)
         zero.x += pace * (vDSP.mean(a) - zero.x); zero.y += pace * (vDSP.mean(z) - zero.y)
         a = vDSP.add(-zero.x, a); z = vDSP.add(-zero.y, z)
-        if re.count > Int(Rate.radio) { re.removeAll(keepingCapacity: true); im.removeAll(keepingCapacity: true) }      // the reader stalled
+        if re.count > Int(wide ? Self.rate : Rate.radio) { re.removeAll(keepingCapacity: true); im.removeAll(keepingCapacity: true) }      // the reader stalled
         re += a; im += z
         lock.signal()
         lock.unlock()
     }
 
-    func tune(_ hz: Double) {
+    func tune(_ hz: Double) { go(to: hz, wide: false) }
+    func tuneToPlanes() -> Double? { go(to: ModeS.hz, wide: true); return astray ? nil : Self.rate }
+    private func go(to hz: Double, wide: Bool) {
         guard covers(hz) else { return }
         self.hz = hz
         astray = (try? chips?.tune(hz)) == nil && (try? chips?.tune(hz)) == nil
         // What is still on its way belongs to the old frequency, and the tuner has to find the right gain.
-        lock.lock(); re.removeAll(keepingCapacity: true); im.removeAll(keepingCapacity: true); fresh = Self.settling; lock.unlock()
+        lock.lock(); isWide = wide; re.removeAll(keepingCapacity: true); im.removeAll(keepingCapacity: true); fresh = Self.settling; lock.unlock()
         for _ in 0..<Self.settling { if take(within: 0.5) == nil { return } }
     }
     static let settling = 8      // blocks of 10 ms
@@ -308,7 +313,7 @@ final class RTLSource: RadioSource {
             Thread.sleep(forTimeInterval: 0.25)
             guard Self.isConnected, open() else { continue }
             astray = false
-            if let hz { tune(hz) }
+            if let hz { go(to: hz, wide: isWide) }
             if !astray, let x = take(within: 1) { return x }
         }
         lock.withLock { alive = false }
@@ -318,9 +323,10 @@ final class RTLSource: RadioSource {
         lock.lock()
         defer { lock.unlock() }
         let limit = Date(timeIntervalSinceNow: seconds)
-        while re.count < Rate.block { if !alive || !lock.wait(until: limit) { return nil } }
-        let out = IQ(re: Array(re[..<Rate.block]), im: Array(im[..<Rate.block]))
-        re.removeFirst(Rate.block); im.removeFirst(Rate.block)
+        let n = isWide ? 3 * Rate.block : Rate.block
+        while re.count < n { if !alive || !lock.wait(until: limit) { return nil } }
+        let out = IQ(re: Array(re[..<n]), im: Array(im[..<n]))
+        re.removeFirst(n); im.removeFirst(n)
         return out
     }
     func close() {

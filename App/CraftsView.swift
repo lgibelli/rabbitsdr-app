@@ -1,0 +1,100 @@
+import SwiftUI
+
+/// Planes or ships around here, on a map and as a list.
+struct CraftsView: View {
+    @Environment(AppModel.self) private var model
+    @AppStorage("traffic") private var kind = Craft.Traffic.planes
+    @State private var chosen: String?
+    @State private var remote = WorldMap.Remote()
+    @State private var order = [KeyPathComparator(\Craft.title)]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            controls.padding(16)
+            Divider()
+            if model.crafts.isEmpty {
+                ContentUnavailableView(model.watching == nil ? "Nothing heard yet" : "Waiting for the first \(kind == .planes ? "plane" : "ship")", systemImage: kind == .planes ? "airplane" : "ferry",
+                                       description: Text(model.watching == nil ? "Start listening to see who is around." : kind == .planes
+                                           ? "Every aircraft with the usual equipment sends several times a second. Their waves travel in straight lines, so an antenna at a window sees only part of the sky."
+                                           : "Moving ships send every few seconds, those at anchor every three minutes. Far from the sea and from large rivers there is nothing to hear."))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                VSplitView {
+                    map.frame(maxWidth: .infinity, minHeight: 140, idealHeight: 420, maxHeight: .infinity)
+                    table.frame(maxWidth: .infinity, minHeight: 110, idealHeight: 240, maxHeight: .infinity)
+                }
+            }
+        }
+        .onChange(of: kind) { chosen = nil; if model.watching != nil { model.watch(model.canWatch(kind) ? kind : nil) }; model.forgetCrafts() }
+        .onChange(of: model.crafts.contains { $0.id == chosen }) { _, there in if !there { chosen = nil } }
+    }
+
+    private var controls: some View {
+        HStack(alignment: .top, spacing: 16) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Text(kind == .planes ? "Aircraft say by radio who and where they are, at 1090 MHz." : "Ships say by radio who they are and where they are going, at 161.975 and 162.025 MHz.")
+                    InfoButton(about: kind == .planes ? .planes : .ships)
+                }
+                if !model.canWatch(kind) { Text("The Airspy HF+ stops at 260 MHz. Planes need an RTL-SDR.").foregroundStyle(.secondary) }
+                if model.watching != nil, !model.hasSensorReceiver { Text("Meanwhile nothing else is received.").foregroundStyle(.secondary); MissedPass() }
+            }
+            Spacer()
+            Picker("Show", selection: $kind) { ForEach(Craft.Traffic.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).labelsHidden().fixedSize()
+            if model.watching != nil { Button("Stop Listening") { model.watch(nil) } }
+            else { Button("Listen") { model.watch(kind) }.buttonStyle(.borderedProminent).disabled(!model.running || !model.canWatch(kind)) }
+        }
+    }
+
+    private var map: some View {
+        let placed = model.crafts.filter { $0.latitude != nil }
+        return WorldMap(places: placed.map { .init(id: $0.id, latitude: $0.latitude!, longitude: $0.longitude!, filled: $0.kind != .mark, rank: $0.height ?? $0.speed ?? 0, label: $0.title, heading: $0.kind == .mark ? nil : $0.course) },
+                        lines: [], trails: placed.filter { $0.id == chosen || chosen == nil }.map { $0.track.map { ($0.latitude, $0.longitude) } }, chosen: $chosen, remote: remote, closest: 110)
+            .overlay(alignment: .topLeading) { if let c = model.crafts.first(where: { $0.id == chosen }) { card(c).padding(12) } }
+            .modifier(MapFurniture(remote: remote, all: "Show All", isEmpty: placed.isEmpty))
+            .overlay { if placed.isEmpty { Text("Nobody has said where they are yet.").padding(8).background(.regularMaterial, in: .rect(cornerRadius: 6)) } }
+    }
+
+    private func card(_ c: Craft) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack { Text(c.title).font(.headline).textSelection(.enabled); Spacer(minLength: 12); Button("Close", systemImage: "xmark") { chosen = nil }.labelStyle(.iconOnly).buttonStyle(.borderless) }
+            if let t = c.type { Text(t) }
+            if c.name != nil { Text(c.kind == .plane ? "Number \(c.id), which belongs to the aircraft and never changes" : "Number \(c.id)").fixedSize(horizontal: false, vertical: true) }
+            if let call = c.call { Text("Call sign \(call)") }
+            if let d = c.doing { Text(d) }
+            if let d = c.destination { Text("Going to \(d)") }
+            if let way = c.way { Text(way) }
+            if let v = c.climb, abs(v) >= 1 { Text(String(format: "%@ %.0f m a second", v > 0 ? "Climbing" : "Descending", abs(v))) }
+            Text("\(c.messages) \(c.messages == 1 ? "message" : "messages"), the last one \(ago(c.lastSeen))")
+        }
+        .font(.callout).padding(12).frame(maxWidth: 260, alignment: .leading).background(.regularMaterial, in: .rect(cornerRadius: 8))
+    }
+
+    private var table: some View {
+        Table(model.crafts.sorted(using: order), selection: $chosen, sortOrder: $order) {
+            TableColumn("Name", value: \.title) { c in Text(c.title).fontWeight(.semibold) }.width(min: 90, ideal: 130)
+            TableColumn("Kind", value: \.sortType) { c in Text(c.type ?? (c.kind == .mark ? "Buoy or station on land" : "")).foregroundStyle(.secondary) }.width(min: 80, ideal: 130)
+            if kind == .planes {
+                TableColumn("Height", value: \.sortHeight) { c in Text(c.isOnGround ? "On the ground" : c.height.map { "\(Int($0).formatted()) m" } ?? "").monospacedDigit().help(c.height.map { "\(Int(($0 / 0.3048 / 25).rounded()) * 25) feet" } ?? "") }.width(min: 70, ideal: 90)
+            } else {
+                TableColumn("Going to", value: \.sortDestination) { c in Text(c.destination ?? "") }.width(min: 80, ideal: 140)
+            }
+            TableColumn("Speed", value: \.sortSpeed) { c in Text(c.speed.map { kind == .planes ? "\(Int($0)) km/h" : String(format: "%.1f knots", $0 / 1.852) } ?? "").monospacedDigit() }.width(min: 70, ideal: 90)
+            TableColumn("Direction") { c in Text(c.course.map(Compass.name) ?? "") }.width(min: 70, ideal: 90)
+            TableColumn("Strength", value: \.snr) { c in Text("\(Int(c.snr)) dB").monospacedDigit() }.width(min: 60, ideal: 70)
+        }
+    }
+}
+
+extension Craft {
+    var title: String { name ?? id }
+    var sortType: String { type ?? "" }
+    var sortHeight: Double { isOnGround ? -1 : height ?? -2 }
+    var sortDestination: String { destination ?? "" }
+    var sortSpeed: Double { speed ?? -1 }
+    /// Speed, direction and height in one line.
+    var way: String? {
+        let parts = [speed.map { v in kind == .plane ? "\(Int(v)) km/h" : String(format: "%.1f knots", v / 1.852) }, course.map { "towards the \(Compass.name($0))" }, isOnGround ? "on the ground" : height.map { "\(Int($0).formatted()) m high" }].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    }
+}

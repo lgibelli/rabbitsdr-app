@@ -42,7 +42,8 @@ struct HowItWorks: Equatable {
         if name.contains("FT4") { return ft4 }
         if name.contains("SSTV") { return sstv }
         if name.contains("ACARS") { return acars }
-        if name.contains("AIS") || name.contains("VDL2") { return unread }
+        if name.contains("AIS") { return ships }
+        if name.contains("VDL2") { return unread }
         if name.contains("APRS") || name.contains("packet") { return packet }
         if let t = mark?.teletype { return t.kind == .navtex ? navtex : teletype }
         if mark?.isNavy == true { return navy }
@@ -125,6 +126,24 @@ struct HowItWorks: Equatable {
     static let acars = HowItWorks(name: "ACARS, text messages of airliners", kind: "Two tones on AM, 2,400 bits a second",
         idea: "Airliners and their companies exchange short texts: departure times, weather, reports about the engines. The bits travel as tones of 1,200 and 2,400 Hz on the same kind of AM signal that carries voices. The higher tone means that a bit is the same as the last one, the lower one that it isn’t.\n\nOne message takes less than a second. By ear it’s a short rasp.",
         reading: "The app follows the tones and works out the checksum of the whole message. If it fits, the text is shown with the aircraft and the flight.")
+    static let planes = HowItWorks(name: "ADS-B, aircraft that say where they are", kind: "Pulses of half a microsecond at 1090 MHz",
+        idea: """
+        An airliner works out its position from navigation satellites and tells everybody around it, twice a second: position and height in one message, speed and direction in another, and its flight number every few seconds. Radar stations, other aircraft and you all hear the same.
+
+        Everybody shares one frequency and nobody waits for a turn. So each message is very short, a tenth of a millisecond for 112 bits. A bit is one microsecond long: a pulse in its first half means 1, in its second half 0. If two messages collide, both are lost, but the next ones come in a moment.
+
+        To save space, a position is only the place inside a zone about 700 km wide. Every other message uses zones of a slightly different size, and only one place on Earth fits both.
+        """,
+        reading: "The app looks for the four pulses at the start of every message, reads the bits and works out the checksum of 24 bits. From an aircraft it already knows, it can repair up to four wrong ones. These waves travel in straight lines, so you receive a plane 300 km away if it’s high and nothing is in between, but not one behind the next house.")
+    static let ships = HowItWorks(name: "AIS, ships that say where they are", kind: "Two pitches, 9,600 bits a second",
+        idea: """
+        Large ships have to say by radio who and where they are, and many small ones do it too. In narrow waters they see each other this way behind a bend or in fog. Buoys and lighthouses also use it.
+
+        Two channels are divided into turns of 27 milliseconds, 2,250 in a minute. Nobody hands them out. Each ship listens, picks a turn that is free, and announces which one it will take next, so that the others keep away from it.
+
+        Fast ships send every two seconds, ships at anchor every three minutes. Name and destination come every six minutes.
+        """,
+        reading: "The app listens to both channels at once and finds the bits at five places within each, because it doesn’t know exactly when a ship begins. It shows a message only if the checksum fits. The destination is typed in by the crew, so it can be old or a joke.")
     static let navtex = HowItWorks(name: "NAVTEX, safety messages for ships", kind: "Two tones, 100 steps a second",
         idea: """
         Coast stations all over the world share this frequency, so they take turns of ten minutes. Their warnings and forecasts reach ships a few hundred kilometres away.

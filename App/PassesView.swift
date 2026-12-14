@@ -53,7 +53,7 @@ struct MissedPass: View {
     @Environment(AppModel.self) private var model
     var body: some View {
         TimelineView(.everyMinute) { time in
-            if let p = model.passes(after: time.date).first(where: { $0.height >= 30 }), p.rises.timeIntervalSince(time.date) < 2 * 3_600 {
+            if !model.isDemo, let p = model.passes(after: time.date).first(where: { $0.height >= 30 }), p.rises.timeIntervalSince(time.date) < 2 * 3_600 {
                 Label("A weather satellite passes from \(p.begins) to \(moment(p.sets)), \(Int(p.height.rounded()))° high. To get its picture, stop listening here by then.", systemImage: "cloud.sun.rain")
                     .fixedSize(horizontal: false, vertical: true)
             }

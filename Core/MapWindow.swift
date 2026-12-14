@@ -38,10 +38,10 @@ struct MapWindow: Equatable {
         x += before.x - after.x; y += before.y - after.y
         settle()
     }
-    /// Shows all of these, with room for their names, but never less than some 1500 km.
-    mutating func fit(_ places: [CGPoint]) {
+    /// Shows all of these, with room for their names, but never less than some 1500 km, unless `closest` is larger.
+    mutating func fit(_ places: [CGPoint], closest: Double = 24) {
         guard let left = places.map(\.x).min(), let right = places.map(\.x).max(), let top = places.map(\.y).min(), let bottom = places.map(\.y).max() else { return }
-        scale = min(24 * size.width, max(50, size.width - 180) / max(right - left, 1e-9), max(50, size.height - 90) / max(bottom - top, 1e-9))
+        scale = min(closest * size.width, max(50, size.width - 180) / max(right - left, 1e-9), max(50, size.height - 90) / max(bottom - top, 1e-9))
         x = (left + right) / 2; y = (top + bottom) / 2
         settle()
     }

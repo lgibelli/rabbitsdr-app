@@ -3,7 +3,7 @@ import SwiftUI
 @MainActor @Observable
 final class AppModel {
     enum Playing: Hashable { case live, loop, recording(Recording.ID) }
-    enum Page: Hashable { case signals(Category?), sensors, chatter, recordings, library, messages, famous }
+    enum Page: Hashable { case signals(Category?), sensors, crafts, chatter, recordings, library, messages, famous }
     enum Sort: String, CaseIterable { case strength = "Strength", frequency = "Frequency", recent = "Last heard" }
 
     private(set) var signals: [Signal] = []
@@ -24,6 +24,7 @@ final class AppModel {
     var page: Page? = .signals(nil) {
         didSet {
             if oldValue == .sensors, page != .sensors { stopSensors() }
+            if oldValue == .crafts, page != .crafts { watch(nil); forgetCrafts() }
             scanner?.prefer(digital: showsDigital)
         }
     }
@@ -174,7 +175,7 @@ final class AppModel {
         hf.clear()
         vhf = Strip(range: (chosen == .rtlsdr ? 48e6 : 60e6)...260e6)
         uhf = chosen == .rtlsdr ? Strip(range: 430e6...450e6) : nil
-        sensors = []; strangers = []; cars = []
+        sensors = []; strangers = []; cars = []; crafts = []; watched = nil
         session += 1
         let id = session, speaker = speaker
         // Everything from the scanner's thread is handed to the main thread, and ignored once a newer session began.
@@ -194,14 +195,15 @@ final class AppModel {
             burst: { b in main { self.received(b) } },
             tyre: { t in main { Car.add(t, to: &self.cars) } },
             decoded: { s, d in main { self.received(d, from: s) } },
-            channels: { c in main { self.channels = c } }))
+            channels: { c in main { self.channels = c } },
+            crafts: { c in main { self.received(c) } }))
         running = true
         scanner?.watchSatellites(watchesSatellites)
         if !demo { expectSatellites() }
         scanner?.prefer(digital: showsDigital)
         scanner?.start()
         // The Airspy can't reach the thermometers. An RTL-SDR beside it listens to nothing else.
-        if chosen == .airspy, RTLSource.isConnected, let second = try? RTLSource() { sensorWatch = SensorWatch(second, burst: { b in main { self.received(b) } }, tyre: { t in main { Car.add(t, to: &self.cars) } }) }
+        if chosen == .airspy, RTLSource.isConnected, let second = try? RTLSource() { sensorWatch = SensorWatch(second, burst: { b in main { self.received(b) } }, tyre: { t in main { Car.add(t, to: &self.cars) } }, crafts: { c in main { self.received(c) } }) }
     }
     private(set) var receiver = Receiver.airspy
     /// Nil for whichever is plugged in.
@@ -446,6 +448,25 @@ final class AppModel {
         scanner?.listenForSensors(true, converted: converted * 1e6)
     }
     func stopSensors() { scanner?.listenForSensors(false) }
+
+    // MARK: Planes and ships
+
+    /// Those heard within the last minutes. They are never saved.
+    private(set) var crafts: [Craft] = []
+    /// What the second receiver was asked to listen for, if there is one.
+    private var watched: Craft.Traffic?
+    var watching: Craft.Traffic? { if hasSensorReceiver { return watched }; if case .crafts(let t) = activity { return t }; return nil }
+    func canWatch(_ t: Craft.Traffic) -> Bool { t == .ships || isDemo || receiver == .rtlsdr || hasSensorReceiver }
+
+    func watch(_ t: Craft.Traffic?) {
+        guard t == nil || running && canWatch(t!) else { return }
+        if t != nil, t != watching { forgetCrafts() }       // after stopping, the last ones stay in sight
+        if let sensorWatch { watched = t; sensorWatch.watch(t); return }
+        if t != nil { stopPlaying() } else if watching == nil { return }
+        scanner?.watch(t)
+    }
+    func forgetCrafts() { crafts = [] }
+    private func received(_ c: [Craft]) { if watching != nil, page == .crafts { crafts = c } }
 
     private func received(_ b: Burst) {
         if let r = Sensors.read(b) {

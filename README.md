@@ -23,6 +23,7 @@ More at [sdrspy.com](https://sdrspy.com). SDRSpy is an independent project, not 
 - **Knows famous signals**, from the DCF77 clock near Frankfurt to the transmitters that reach submarines, with the times when they are on the air.
 - **Shows who talks to whom.** A map of the stations heard in FT8 and packet radio, with a line for each exchange, wherever the stations said where they are. Messages fly across it as they arrive, and a click on a station shows only those it talked to.
 - **Shows where beacons are.** Aircraft beacons, time signals, ham radio beacons and the 18 beacons of the International Beacon Project on a map, with those you receive filled in. It shows at a glance how far short waves reach right now.
+- **Shows planes and ships around you** on a map, with name, speed, direction and the way they came. While it listens to them it receives nothing else, unless you have both receivers. They are never saved.
 - **Knows when weather satellites pass**, for the next 24 hours: from when to when, how high they climb and in which direction. It takes the city of your time zone, or your exact place if you enter it.
 - **Keeps what it hears on your Mac.** It goes online for two things only. While a map is open, it loads map tiles from OpenStreetMap, whose servers then see your internet address and which part of the map you look at. And once a day it gets the orbits of the weather satellites from [CelesTrak](https://celestrak.org), unless you switch those satellites off. Where you are is never sent. If you press Download for a speech model, macOS gets it from Apple. The sandbox lets it use USB and open connections, nothing else.
 
@@ -49,6 +50,8 @@ Names come from the band plan for Europe (ITU Region 1), so they say what a freq
 | Landing beams (ILS) | Which side of the runway line you are on | Generated signals |
 | DCF77 clock | Time and date, added up over several minutes when it is weak | Generated signals |
 | Ham radio repeaters | The call sign they send in Morse code, their low tone (CTCSS), and keys pressed on a radio (DTMF) | Generated signals with noise and voices |
+| Aircraft positions (ADS-B, 1090 MHz) | Flight number, kind, height, speed and place of each aircraft, on a map. Needs an RTL-SDR. | Published messages and generated signals |
+| Ship positions (AIS) | Name, kind, speed, destination and place of each ship, on a map. Not for navigation. | Published messages and generated signals |
 | Navy transmitters on very long waves | Whether it really is one. The messages are encrypted. | On the air |
 | Wireless thermometers at 433.92 MHz | Temperature, humidity | On the air, with an RTL-SDR. The Airspy HF+ stops at 260 MHz and would need a frequency converter. |
 | Tyre pressure sensors of cars at 433.92 MHz | Pressure and temperature of each wheel, for the type Toyota uses | On the air, with an RTL-SDR, and compared with [rtl_433](https://github.com/merbanan/rtl_433). Cars are never saved. |
@@ -57,8 +60,8 @@ Names come from the band plan for Europe (ITU Region 1), so they say what a freq
 
 - It can follow conversations only within 600 kHz at a time, so while it listens in one place it misses the others.
 - DAB blocks are shown on the map but can't be played, because they are wider than this receiver can hear at once. Amateur television is too wide for the same reason.
-- AIS, VDL2 and digital voice (DMR, D-STAR and others) are not decoded.
-- While a weather satellite passes, up to a quarter of an hour, nothing else is received. You can switch this off in Settings. The app doesn't look for satellites while you listen to a frequency or to the sensors.
+- VDL2 and digital voice (DMR, D-STAR and others) are not decoded.
+- While a weather satellite passes, up to a quarter of an hour, nothing else is received. You can switch this off in Settings. The app doesn't look for satellites while you listen to a frequency, to the sensors, or to planes and ships.
 - Keep the antenna away from the Mac's power adapter. With an antenna touching the adapter of a MacBook Air M5, there were 10 dB of noise on the satellites' frequency whenever the Mac had little to do. It was gone when the antenna was moved. Work for one processor core silenced it too, so with the Airspy the app keeps one core busy during a pass.
 
 ## Requirements
@@ -80,10 +83,10 @@ Only one program can use the receiver at a time, so close other radio apps first
 
 What an RTL-SDR changes:
 
-- It hears 0.5 to 14.5 MHz and everything from 24 MHz up. Of the part above 260 MHz, the app looks at the 70 cm ham band, PMR446 walkie-talkies and the gadgets around 433 and 868 MHz.
+- It hears 0.5 to 14.5 MHz and everything from 24 MHz up. Of the part above 260 MHz, the app looks at the 70 cm ham band, PMR446 walkie-talkies and the gadgets around 433 and 868 MHz. Planes at 1090 MHz have a page of their own.
 - It misses long wave, NAVTEX, the DCF77 clock, the navy transmitters, and 14.5 to 24 MHz with the 17 m and 15 m ham bands.
 - It takes about three minutes for the first look at everything, and is less sensitive on short wave.
-- If both receivers are plugged in, the Airspy explores and the RTL-SDR listens for wireless thermometers and tyre sensors. You can choose another one in the Receiver menu. This has not been tried with both at once yet.
+- If both receivers are plugged in, the Airspy explores and the RTL-SDR listens for wireless thermometers and tyre sensors, or for planes and ships when you open their page. You can choose another one in the Receiver menu. This has not been tried with both at once yet.
 
 For other receivers on a Mac there are [SDR++](https://github.com/AlexandreRouma/SDRPlusPlus), [Gqrx](https://github.com/gqrx-sdr/gqrx) and [SDRangel](https://github.com/f4exb/sdrangel). You tune them yourself. SDRSpy goes through the whole range on its own and lists what is on the air.
 

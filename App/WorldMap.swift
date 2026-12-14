@@ -11,6 +11,10 @@ struct WorldMap: NSViewRepresentable {
         var filled = true
         /// Where it gets crowded, only the names with the highest rank are written.
         var rank = 0.0
+        /// What is written beside it, if not its id.
+        var label: String?
+        /// Where it is going, in degrees. It's drawn as an arrow then.
+        var heading: Double?
     }
     struct Line: Equatable {
         var from: String, to: String
@@ -27,8 +31,12 @@ struct WorldMap: NSViewRepresentable {
     }
 
     let places: [Place], lines: [Line]
+    /// Where something has been, as pairs of latitude and longitude.
+    var trails: [[(Double, Double)]] = []
     @Binding var chosen: String?
     let remote: Remote
+    /// How many windows side by side would show the whole world when everything there is lies close together.
+    var closest = 24.0
 
     func makeNSView(context: Context) -> Canvas { let v = Canvas(); remote.view = v; return v }
     /// As large as there is room for, never more.
@@ -36,14 +44,16 @@ struct WorldMap: NSViewRepresentable {
     func updateNSView(_ v: Canvas, context: Context) {
         remote.view = v
         v.choose = { chosen = $0 }
-        v.show(places, lines, chosen)
+        v.closest = closest
+        v.show(places, lines, trails.map { $0.map { MapWindow.project($0.0, $0.1) } }, chosen)
     }
 
     // MARK: Drawing
 
     final class Canvas: NSView {
         var choose: (String?) -> Void = { _ in }
-        private var places: [Place] = [], lines: [Line] = [], chosen: String?
+        private var places: [Place] = [], lines: [Line] = [], trails: [[CGPoint]] = [], chosen: String?
+        fileprivate var closest = 24.0
         private var spots: [String: CGPoint] = [:], ways: [String: [CGPoint]] = [:]
         fileprivate var camera = MapWindow()
         private var before: MapWindow?            // what was shown before one station was picked out
@@ -67,24 +77,24 @@ struct WorldMap: NSViewRepresentable {
             super.setFrameSize(s)
             guard s.width > 1, s.height > 1 else { return }
             camera.size = s; before?.size = s; glide = nil
-            if untouched { camera.fit(Array(spots.values)) }
+            if untouched { camera.fit(Array(spots.values), closest: closest) }
             needsDisplay = true
         }
 
-        func show(_ p: [Place], _ l: [Line], _ c: String?) {
-            guard p != places || l != lines || c != chosen else { return }
+        func show(_ p: [Place], _ l: [Line], _ t: [[CGPoint]], _ c: String?) {
+            guard p != places || l != lines || t != trails || c != chosen else { return }
             let new = c != chosen
             if p != places { spots = Dictionary(p.map { ($0.id, MapWindow.project($0.latitude, $0.longitude)) }, uniquingKeysWith: { a, _ in a }) }
             let at = Dictionary(p.map { ($0.id, ($0.latitude, $0.longitude)) }, uniquingKeysWith: { a, _ in a })
             ways = Dictionary(l.compactMap { l in at[l.from].flatMap { a in at[l.to].map { (l.from + " " + l.to, MapWindow.way(a, $0)) } } }, uniquingKeysWith: { a, _ in a })
-            (places, lines, chosen) = (p, l, c)
+            (places, lines, trails, chosen) = (p, l, t, c)
             if new {
                 flights = []
                 if c != nil {
                     if before == nil { before = camera }
-                    if !spots.values.allSatisfy(camera.shows) { var to = camera; to.fit(Array(spots.values)); move(to) }
+                    if !spots.values.allSatisfy(camera.shows) { var to = camera; to.fit(Array(spots.values), closest: closest); move(to) }
                 } else if let b = before { before = nil; move(b) }
-            } else if untouched, c == nil { camera.fit(Array(spots.values)) }
+            } else if untouched, c == nil { camera.fit(Array(spots.values), closest: closest) }
             window?.invalidateCursorRects(for: self)
             needsDisplay = true
         }
@@ -95,6 +105,7 @@ struct WorldMap: NSViewRepresentable {
             tiles.draw(camera.tiles)
             NSColor.white.withAlphaComponent(0.2).setFill(); bounds.fill(using: .sourceOver)      // paler, so that the stations stand out
             for l in lines { if let w = ways[l.from + " " + l.to] { stroke(w, l.fresh ? .systemOrange : .controlAccentColor, l.fresh || chosen != nil ? 3 : 1.5, l.opacity) } }
+            for t in trails where t.count > 1 { stroke(t, .controlAccentColor, 2, 0.55) }
             for p in places { dot(p) }
             names()
         }
@@ -112,15 +123,25 @@ struct WorldMap: NSViewRepresentable {
         }
         private func dot(_ p: Place) {
             let c = camera.at(spots[p.id]!), r = p.id == chosen ? 7.5 : 5
+            if let h = p.heading { return arrow(c, h, r * 1.7) }
             func circle(_ r: Double) -> NSBezierPath { NSBezierPath(ovalIn: .init(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)) }
             NSColor.white.setFill(); circle(r + 1.5).fill()
             NSColor.controlAccentColor.set()
             if p.filled { circle(r).fill() } else { let ring = circle(r - 1); ring.lineWidth = 2; ring.stroke() }
         }
+        private func arrow(_ c: CGPoint, _ degrees: Double, _ r: Double) {
+            let a = degrees * .pi / 180, path = NSBezierPath()
+            for (k, (along, aside)) in [(1.0, 0.0), (-0.8, 0.72), (-0.45, 0), (-0.8, -0.72)].enumerated() {
+                let p = CGPoint(x: c.x + r * (along * sin(a) + aside * cos(a)), y: c.y - r * (along * cos(a) - aside * sin(a)))
+                if k == 0 { path.move(to: p) } else { path.line(to: p) }
+            }
+            path.close(); path.lineWidth = 3; path.lineJoinStyle = .round
+            NSColor.white.setStroke(); path.stroke(); NSColor.controlAccentColor.setFill(); path.fill()
+        }
         private func names() {
             var taken = spots.values.map { p in let c = camera.at(p); return CGRect(x: c.x - 6, y: c.y - 6, width: 12, height: 12) }       // names don't cover stations
             for p in places.sorted(by: { ($0.id == chosen ? 1 : 0, $0.rank, $0.id) > ($1.id == chosen ? 1 : 0, $1.rank, $1.id) }) {
-                let c = camera.at(spots[p.id]!), text = Self.tag(p.id, .black), s = text.size()
+                let c = camera.at(spots[p.id]!), text = Self.tag(p.label ?? p.id, .black), s = text.size()
                 guard bounds.contains(c) else { continue }
                 // To the right, or wherever else there is room.
                 let w = s.width + 6, h = s.height + 2
@@ -139,7 +160,7 @@ struct WorldMap: NSViewRepresentable {
         // MARK: Moving
 
         func zoom(_ factor: Double) { var to = glide?.to ?? camera; to.zoom(factor, at: .init(x: bounds.midX, y: bounds.midY)); untouched = false; move(to) }
-        func fit() { guard !spots.isEmpty else { return }; untouched = chosen == nil; var to = camera; to.fit(Array(spots.values)); move(to) }
+        func fit() { guard !spots.isEmpty else { return }; untouched = chosen == nil; var to = camera; to.fit(Array(spots.values), closest: closest); move(to) }
         private func touch(_ change: (inout MapWindow) -> Void) { untouched = false; glide = nil; change(&camera); needsDisplay = true; air.needsDisplay = true; window?.invalidateCursorRects(for: self) }
         private func move(_ to: MapWindow) {
             guard window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { camera = to; needsDisplay = true; return }

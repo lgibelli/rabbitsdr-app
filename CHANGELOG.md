@@ -4,6 +4,7 @@
 
 - Stays until a conversation is over and records all of it. Before, a recording ended after two minutes without a pause, and the receiver moved on after three. You can switch this off in Settings.
 - Looks at the repeaters of the 2 m and 70 cm ham bands much more often.
+- Shows planes and ships around you on a map, with name, height, speed and direction. Planes (ADS-B) need an RTL-SDR, ships (AIS) work with both receivers. They were only tried with published messages and generated signals so far.
 - Identifies repeaters by the call sign they send in Morse code and their low tone (CTCSS), and shows keys pressed on a radio (DTMF).
 
 ## [0.1.0] - 2026-12-14

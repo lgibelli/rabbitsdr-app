@@ -1,0 +1,148 @@
+import XCTest
+
+final class CraftTests: XCTestCase {
+    private func bytes(_ hex: String) -> [UInt8] { stride(from: 0, to: hex.count, by: 2).map { UInt8(hex.dropFirst($0).prefix(2), radix: 16)! } }
+    private func gaussian() -> Double { (-2 * log(Double.random(in: 1e-12...1))).squareRoot() * cos(2 * .pi * .random(in: 0...1)) }
+
+    // MARK: Planes
+
+    /// Examples from "The 1090 Megahertz Riddle" by Junzi Sun.
+    func testPublishedMessagesOfPlanes() {
+        func news(_ hex: String) -> ModeS.News { let b = bytes(hex); XCTAssertEqual(ModeS.rest(b), 0, hex); return ModeS.news(b) }
+        XCTAssertEqual(news("8D406B902015A678D4D220AA4BDA"), .name("EZY85MH", nil))
+        guard case .motion(let v, let d, let c) = news("8D485020994409940838175B284F") else { return XCTFail() }
+        XCTAssertEqual(v!, 159.2 * 1.852, accuracy: 0.1); XCTAssertEqual(d!, 182.88, accuracy: 0.01); XCTAssertEqual(c!, -832 * 0.00508, accuracy: 0.001)
+        guard case .motion(let air, let heading, _) = news("8DA05F219B06B6AF189400CBC33F") else { return XCTFail() }
+        XCTAssertEqual(air!, 375 * 1.852, accuracy: 0.1); XCTAssertEqual(heading!, 243.98, accuracy: 0.01)
+        guard case .place(false, let y0, let x0, let h, false, _, _) = news("8D40621D58C382D690C8AC2863A7"), case .place(true, let y1, let x1, _, false, _, _) = news("8D40621D58C386435CC412692AD6") else { return XCTFail() }
+        XCTAssertEqual(h!, 38_000 * 0.3048, accuracy: 0.1)
+        let p = ModeS.place(even: (y0, x0), odd: (y1, x1), latestIsOdd: false)!
+        XCTAssertEqual(p.0, 52.2572, accuracy: 0.0001); XCTAssertEqual(p.1, 3.91937, accuracy: 0.0001)
+        XCTAssertEqual(ModeS.news(bytes("20001838CA3804")), .height(38_000 * 0.3048))
+    }
+    func testPlacesComeBackAsTheyWereSent() {
+        for _ in 0..<5_000 {
+            let y = Double.random(in: -86...86), x = Double.random(in: -180...179.99), feet = Int.random(in: 0...1_800) * 25
+            guard case .place(_, let y0, let x0, let h, _, _, _) = ModeS.news(ModeS.position(1, y, x, feet: feet, isOdd: false)), case .place(_, let y1, let x1, _, _, _, _) = ModeS.news(ModeS.position(1, y, x, feet: feet, isOdd: true)) else { return XCTFail() }
+            XCTAssertEqual(h!, Double(feet) * 0.3048, accuracy: 0.01)
+            let both = ModeS.place(even: (y0, x0), odd: (y1, x1), latestIsOdd: Bool.random())!, one = ModeS.place((y1, x1), isOdd: true, near: (y + 0.5, x))!
+            XCTAssertLessThan(Craft.distance(both, (y, x)), 0.02); XCTAssertLessThan(Craft.distance(one, (y, x)), 0.02)
+        }
+    }
+    /// How many of these bursts are read, and whether any is wrong. `snr` is for the whole width of the receiver.
+    private func read(_ snr: Double) -> (Double, wrong: Int) {
+        let rate = RTLSource.rate, n = Int(rate / 10), ear = PlaneReceiver(rate: rate), a = pow(10, snr / 20)
+        var sent = 0, right = 0, wrong = 0
+        for _ in 0..<6 {
+            var re = (0..<n).map { _ in 0.7071 * gaussian() }, im = (0..<n).map { _ in 0.7071 * gaussian() }, when = 0.001, all: [ModeS.News] = []
+            while when < 0.099 {
+                let m = Bool.random() ? ModeS.position(0xF0D000 + .random(in: 0..<10), 52, 13, feet: 30_000, isOdd: true) : ModeS.motion(0xF0D000 + .random(in: 0..<10), east: 300, north: -200, climb: 640)
+                all.append(ModeS.news(m)); sent += 1
+                let begin = when * rate, phase = Double.random(in: 0...6.28), spin = Double.random(in: -0.5...0.5)
+                for p in ModeS.pulses(m) {
+                    let from = begin + p.lowerBound * rate / 1e6, to = begin + p.upperBound * rate / 1e6
+                    for i in Int(from)...Int(to) { let s = min(Double(i + 1), to) - max(Double(i), from); if s > 0 { re[i] += a * s * cos(phase + spin * Double(i)); im[i] += a * s * sin(phase + spin * Double(i)) } }
+                }
+                when += Double.random(in: 0.0003...0.002)
+            }
+            for h in ear.process(IQ(re: re.map(Float.init), im: im.map(Float.init)), at: Date()) { if all.contains(h.news) { right += 1 } else { wrong += 1 } }
+        }
+        return (Double(right) / Double(sent), wrong)
+    }
+    func testBurstsAreReadInNoise() {
+        let strong = read(25), weak = read(13), none = read(-60)
+        XCTAssertGreaterThan(strong.0, 0.97); XCTAssertEqual(strong.wrong, 0)
+        XCTAssertGreaterThan(weak.0, 0.7); XCTAssertEqual(weak.wrong, 0)
+        XCTAssertEqual(none.0, 0); XCTAssertEqual(none.wrong, 0)
+    }
+    func testAWrongPlaceDoesNotStay() {
+        var planes = Planes()
+        let start = Date()
+        func hear(_ y: Double, _ x: Double, _ t: Double) { for odd in [false, true] { planes.add(.init(id: 1, news: ModeS.news(ModeS.position(1, y, x, feet: 10_000, isOdd: odd)), snr: 20, time: start.addingTimeInterval(t + (odd ? 0.5 : 0)))) } }
+        hear(52, 13, 0); hear(52.01, 13, 5)
+        XCTAssertEqual(planes.all[1]!.latitude!, 52.01, accuracy: 0.001)
+        hear(54, 13, 6)         // nobody flies 200 km in a second
+        XCTAssertEqual(planes.all[1]!.latitude!, 52.01, accuracy: 0.001)
+        hear(54, 13, 7); hear(54, 13, 8)        // unless it was the first place that was wrong
+        XCTAssertEqual(planes.all[1]!.latitude!, 54, accuracy: 0.001)
+    }
+
+    // MARK: Ships
+
+    /// Examples from "AIVDM/AIVDO protocol decoding" by Eric S. Raymond, in their usual text form.
+    func testPublishedMessagesOfShips() {
+        func news(_ s: String) -> (id: Int, news: [AIS.News])? {
+            let bits = s.utf8.flatMap { c -> [UInt8] in var v = Int(c) - 48; if v > 40 { v -= 8 }; return (0..<6).reversed().map { UInt8(v >> $0 & 1) } }
+            return AIS.news(stride(from: 0, to: bits.count / 8 * 8, by: 8).map { bits[$0..<$0 + 8].reduce(0) { $0 << 1 | $1 } })
+        }
+        let a = news("177KQJ5000G?tO`K>RA1wUbN0TKH")!
+        XCTAssertEqual(a.id, 477_553_000)
+        guard case .place(let y, let x, let v, let c, let doing, _) = a.news[0] else { return XCTFail() }
+        XCTAssertEqual(y!, 47.58283, accuracy: 1e-5); XCTAssertEqual(x!, -122.34583, accuracy: 1e-5); XCTAssertEqual(v, 0); XCTAssertEqual(c, 51); XCTAssertEqual(doing, "Moored")
+        let b = news("55?MbV02;H;s<HtKR20EHE:0@T4@Dn2222222216L961O5Gf0NSQEp6ClRp888888888880")!
+        XCTAssertEqual(b.id, 351_759_000)
+        XCTAssertEqual(b.news, [.details(name: "EVER DIADEM", call: "3FOF8", type: "Cargo ship", destination: "NEW YORK", draught: 12.2)])
+    }
+    func testAShipLeavesAWrongPlace() {
+        var ships = Ships()
+        let start = Date()
+        func hear(_ y: Double, _ t: Double) { let m = AIS.news(AIS.position(200_000_001, y, 12, knots: 10, course: 0))!; ships.add(.init(id: m.id, news: m.news, snr: 20, time: start.addingTimeInterval(t))) }
+        hear(54, 0); hear(56, 5)
+        XCTAssertEqual(ships.all[200_000_001]!.latitude!, 54, accuracy: 0.001)
+        hear(56, 10); hear(56, 15)
+        XCTAssertEqual(ships.all[200_000_001]!.latitude!, 56, accuracy: 0.001)
+    }
+    private func shipsRead(_ snr: Double, off: Double) -> (Int, wrong: Int) {
+        let ear = ShipReceiver(offset: -75_000), a = (pow(10, snr / 10) * 12_500 / Rate.radio).squareRoot()
+        var right = 0, wrong = 0, clock = Date()
+        for k in 0..<30 {
+            clock += 1      // the same message again at once would be taken for an echo
+            let m = k % 3 == 0 ? AIS.details(200_000_001, name: "DEMO FERRY", type: 60, destination: "NOWHERE") : AIS.position(200_000_001, 54.3, 12.1, knots: 11, course: 200), want = AIS.news(m)!.news
+            let wave = AIS.sound(m, rate: Rate.radio), n = Rate.block * 8, begin = Int.random(in: 0..<n - wave.count)
+            var re = (0..<n).map { _ in 0.7071 * gaussian() }, im = (0..<n).map { _ in 0.7071 * gaussian() }, turn = 0.0
+            for (i, v) in wave.enumerated() { turn += (v - 75_000 + off) / Rate.radio; re[begin + i] += a * cos(2 * .pi * turn); im[begin + i] += a * sin(2 * .pi * turn) }
+            for b in stride(from: 0, to: n, by: Rate.block) {
+                clock += 0.01
+                for h in ear.process(IQ(re: re[b..<b + Rate.block].map(Float.init), im: im[b..<b + Rate.block].map(Float.init)), at: clock) { if h.news == want { right += 1 } else { wrong += 1 } }
+            }
+        }
+        return (right, wrong)
+    }
+    func testShipsAreReadInNoise() {
+        for off in [0.0, -700, 700] {
+            let strong = shipsRead(20, off: off), weak = shipsRead(15, off: off)
+            XCTAssertEqual(strong.0, 30); XCTAssertEqual(strong.wrong, 0)
+            XCTAssertGreaterThan(weak.0, 20); XCTAssertEqual(weak.wrong, 0)
+        }
+        XCTAssertEqual(shipsRead(-60, off: 0).0, 0)
+    }
+
+    // MARK: The made-up traffic, from the antenna to the list
+
+    func testDemoPlanesArriveWhereTheyAre() {
+        let radio = DemoSource(realtime: false), rate = radio.tuneToPlanes()!, ear = PlaneReceiver(rate: rate), start = Date()
+        var planes = Planes()
+        for i in 0..<1_200 { let t = start.addingTimeInterval(Double(i) * 0.01); for h in ear.process(radio.read()!, at: t) { planes.add(h) } }
+        XCTAssertEqual(Set(planes.all.values.compactMap(\.name)), ["DEMO1", "DEMO2", "FAKE7", "NOWHERE", "UPNDOWN"])
+        let one = planes.all[0xF0D001]!
+        XCTAssertEqual(one.latitude!, 26.1, accuracy: 0.01); XCTAssertEqual(one.longitude!, -79.19, accuracy: 0.03)
+        XCTAssertEqual(one.height!, 36_000 * 0.3048, accuracy: 1); XCTAssertEqual(one.course!, 81.9, accuracy: 0.2); XCTAssertEqual(one.type, "Airliner")
+        XCTAssertGreaterThan(one.track.count, 1)
+        // Back to everything else afterwards.
+        radio.tune(99_800_000)
+        XCTAssertEqual(radio.read()!.count, Rate.block)
+    }
+    func testDemoShipsArriveWhereTheyAre() {
+        // Somewhere else first: the ships must not all send at once when somebody comes to listen late.
+        let radio = DemoSource(realtime: false), ears = AIS.channels.map { ShipReceiver(offset: $0 - CraftWatch.sea) }, start = Date()
+        radio.tune(99_800_000)
+        for _ in 0..<3_000 { _ = radio.read() }
+        radio.tune(CraftWatch.sea)
+        var ships = Ships()
+        for i in 0..<1_200 { let x = radio.read()!; for h in ears.flatMap({ $0.process(x, at: start.addingTimeInterval(Double(i) * 0.01)) }) { ships.add(h) } }
+        XCTAssertEqual(Set(ships.all.values.compactMap(\.name)), ["DEMO FERRY", "SINE WAVE", "NOT A SHIP", "MADE UP", "DEMO BUOY"])
+        let one = ships.all[200_000_001]!
+        XCTAssertEqual(one.latitude!, 26.05, accuracy: 0.01); XCTAssertEqual(one.type, "Passenger ship"); XCTAssertEqual(one.destination, "NOWHERE"); XCTAssertEqual(one.speed!, 18.5 * 1.852, accuracy: 0.1)
+        XCTAssertEqual(ships.all[992_000_001]!.kind, .mark)
+    }
+}

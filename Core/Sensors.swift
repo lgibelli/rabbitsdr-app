@@ -83,21 +83,32 @@ final class PulseCatcher {
     private func clear() { pulses = []; top = 0; sum = 0; count = 0; turn = (0, 0) }
 }
 
-/// Listens for thermometers and tyres all the time, on a second receiver, while the first one explores.
+/// Listens for thermometers and tyres all the time, on a second receiver, while the first one explores. It can look
+/// for planes and ships instead.
 final class SensorWatch {
     private let source: RadioSource, lock = NSLock()
-    private var isStopped = false
-    init(_ source: RadioSource, burst: @escaping (Burst) -> Void, tyre: @escaping (TyreCatcher.Heard) -> Void) {
+    private var isStopped = false, wanted: Craft.Traffic?
+    init(_ source: RadioSource, burst: @escaping (Burst) -> Void, tyre: @escaping (TyreCatcher.Heard) -> Void, crafts: @escaping ([Craft]) -> Void) {
         self.source = source
         let t = Thread { [self] in
             defer { source.close() }
-            guard source.tuneToSensors(converted: nil) else { return }
-            let catcher = PulseCatcher(tyre: tyre)
-            while !lock.withLock({ isStopped }), let x = source.read() { catcher.process(x).forEach(burst) }
+            while !lock.withLock({ isStopped }) {
+                let now = lock.withLock { wanted }
+                func over() -> Bool { lock.withLock { isStopped || wanted != now } }
+                if let now {
+                    guard CraftWatch.run(source, now, until: over, tell: crafts) else { return }
+                    lock.withLock { if wanted == now { wanted = nil } }
+                } else {
+                    guard source.tuneToSensors(converted: nil) else { return }
+                    let catcher = PulseCatcher(tyre: tyre)
+                    while !over() { guard let x = source.read() else { return }; catcher.process(x).forEach(burst) }
+                }
+            }
         }
         t.qualityOfService = .utility
         t.start()
     }
+    func watch(_ crafts: Craft.Traffic?) { lock.withLock { wanted = crafts } }
     func stop() { lock.withLock { isStopped = true } }
 }
 

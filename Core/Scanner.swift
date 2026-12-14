@@ -5,7 +5,7 @@ import Foundation
 /// to record the rest, and drops all that the moment the user wants to listen to something.
 final class Scanner {
     enum Activity: Equatable {
-        case sweeping(Double), recording(Double, Int), listening(Double), sensors, paused, stopped(String)
+        case sweeping(Double), recording(Double, Int), listening(Double), sensors, crafts(Craft.Traffic), paused, stopped(String)
         case patrolling(Double), following(Double, Int), decoding(Double, String)
     }
     struct Callbacks {
@@ -19,6 +19,7 @@ final class Scanner {
         var tyre: (TyreCatcher.Heard) -> Void = { _ in }
         var decoded: (Signal, Decoded) -> Void = { _, _ in }
         var channels: ([Channel]) -> Void = { _ in }
+        var crafts: ([Craft]) -> Void = { _ in }
     }
 
     static let step = 2 * Detector.usable
@@ -40,7 +41,7 @@ final class Scanner {
     private let lock = NSLock()
     private var target: (hz: Double, mode: Mode)?
     private var targetChanged = false
-    private var isPaused = false, isStopped = false, wantsSensors = false, converted: Double?
+    private var isPaused = false, isStopped = false, wantsSensors = false, converted: Double?, wantsCrafts: Craft.Traffic?
 
     private var signals: [String: Signal] = [:]
     private var floors: [Double: Float] = [:]
@@ -79,21 +80,25 @@ final class Scanner {
         t.stackSize = 4 << 20
         t.start()
     }
-    func listen(_ hz: Double, _ mode: Mode) { lock.withLock { target = (hz, mode); wantsSensors = false; targetChanged = true } }
+    func listen(_ hz: Double, _ mode: Mode) { lock.withLock { target = (hz, mode); wantsSensors = false; wantsCrafts = nil; targetChanged = true } }
     func stopListening() { lock.withLock { target = nil; targetChanged = true } }
     /// Stay where the sensors are until told otherwise.
     func listenForSensors(_ on: Bool, converted hz: Double? = nil) {
-        lock.withLock { wantsSensors = on; converted = hz; if on { target = nil }; targetChanged = true }
+        lock.withLock { wantsSensors = on; converted = hz; if on { target = nil; wantsCrafts = nil }; targetChanged = true }
+    }
+    /// Stay with the planes or the ships until told otherwise.
+    func watch(_ crafts: Craft.Traffic?) {
+        lock.withLock { wantsCrafts = crafts; if crafts != nil { target = nil; wantsSensors = false }; targetChanged = true }
     }
     func pause(_ on: Bool) { lock.withLock { isPaused = on } }
     func stop() { lock.withLock { isStopped = true } }
 
-    private var interrupted: Bool { lock.withLock { isStopped || isPaused || wantsSensors || target != nil } }
+    private var interrupted: Bool { lock.withLock { isStopped || isPaused || wantsSensors || wantsCrafts != nil || target != nil } }
 
     private func run() {
         var sincePublish = Date.distantPast
         while true {
-            let (stopped, paused, wanted, sensors) = lock.withLock { (isStopped, isPaused, target, wantsSensors) }
+            let (stopped, paused, wanted, sensors, crafts) = lock.withLock { (isStopped, isPaused, target, wantsSensors, wantsCrafts) }
             if stopped { return }
             mergeFinishedLoops()
             if Date().timeIntervalSince(sincePublish) > 0.4 { publish(); sincePublish = Date() }
@@ -102,6 +107,12 @@ final class Scanner {
                 ok = live(wanted.hz, wanted.mode)
             } else if sensors {
                 ok = watchSensors()
+            } else if let crafts {
+                lock.withLock { targetChanged = false }
+                callbacks.activity(.crafts(crafts), nil)
+                ok = CraftWatch.run(source, crafts, until: { lock.withLock { targetChanged || isStopped } }, tell: callbacks.crafts)
+                // It ends by itself only where this receiver can't go.
+                lock.withLock { if !targetChanged, !isStopped { wantsCrafts = nil } }
             } else if paused {
                 callbacks.activity(.paused, nil)
                 ok = source.read() != nil

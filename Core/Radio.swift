@@ -13,9 +13,13 @@ protocol RadioSource: AnyObject {
     /// Tunes so that 433.92 MHz arrives `PulseCatcher.offset` below the centre. False if it can't be reached.
     /// `converted` is where an external converter puts that frequency.
     func tuneToSensors(converted: Double?) -> Bool
+    /// Tunes to 1090 MHz, where aircraft send pulses of half a microsecond. From then on `read` delivers as many samples
+    /// a second as this says, until `tune` is called again. Nil if it can't be reached.
+    func tuneToPlanes() -> Double?
 }
 
 extension RadioSource {
+    func tuneToPlanes() -> Double? { nil }
     func covers(_ hz: Double) -> Bool { coverage.contains { $0.contains(hz) } }
     /// Whether everything around this centre arrives. The lowest window reaches below what any receiver hears.
     func reaches(_ centre: Double) -> Bool { covers(centre) && covers(centre + Detector.usable) && (centre < 2 * Detector.usable || covers(centre - Detector.usable)) }
@@ -188,6 +192,9 @@ final class DemoSource: RadioSource {
         .init(hz: 137_900_000, mode: .lrpt, level: -74, tone: 0, every: 420, lasts: 160),
     ]
     private var centre = 100e6
+    private let traffic = DemoTraffic()
+    private var hearsPlanes = false
+    func tuneToPlanes() -> Double? { tune(ModeS.hz); hearsPlanes = true; return RTLSource.rate }
     private var clock = 0.0
     private var phases = [Double](repeating: 0, count: stations.count)
     private static let rds = stations.map { $0.name.isEmpty ? [] : RDS.transmission(programme: 0xF000, name: $0.name, text: $0.text, info: $0.about) }
@@ -201,7 +208,7 @@ final class DemoSource: RadioSource {
 
     init(realtime: Bool = true) { self.realtime = realtime }
 
-    func tune(_ hz: Double) { centre = hz; started = Date(); delivered = 0 }
+    func tune(_ hz: Double) { centre = hz; started = Date(); delivered = 0; hearsPlanes = false }
     func tuneToSensors(converted: Double?) -> Bool { tune(433.92e6 + PulseCatcher.offset); return true }
     var coverage: [ClosedRange<Double>] { AirspySource.coverage }
 
@@ -252,6 +259,10 @@ final class DemoSource: RadioSource {
     }
 
     func read() -> IQ? {
+        if hearsPlanes {
+            defer { wait(0.01) }
+            return traffic.planes(at: clock, samples: 3 * Rate.block, rate: RTLSource.rate)
+        }
         let n = Rate.block
         var x = IQ(re: [Float](repeating: 0, count: n), im: [Float](repeating: 0, count: n))
         let from = Int.random(in: 0..<(Self.noise.count - 2 * n))
@@ -299,10 +310,14 @@ final class DemoSource: RadioSource {
             phases[k].formTruncatingRemainder(dividingBy: 2 * .pi)
         }
         if abs(centre - 433.92e6) < 300_000 { addSensors(&x) }
-        clock += Double(n) / Rate.radio
-        delivered += Double(n) / Rate.radio
-        if realtime { Thread.sleep(forTimeInterval: max(0, delivered - Date().timeIntervalSince(started))) }
+        if abs(centre - 162e6) < 250_000 { traffic.addShips(&x, at: clock, centre: centre) }
+        wait(Double(n) / Rate.radio)
         return x
+    }
+    private func wait(_ seconds: Double) {
+        clock += seconds
+        delivered += seconds
+        if realtime { Thread.sleep(forTimeInterval: max(0, delivered - Date().timeIntervalSince(started))) }
     }
 
     func close() {}
