@@ -145,7 +145,7 @@ final class RecordingTests: XCTestCase {
     // MARK: Famous signals
 
     func testTimetable() {
-        let vatican = Famous.all.first { $0.name == "Radio Vaticana" }!
+        let all = Famous.list(FreshList.famous.builtIn!)!, vatican = all.first { $0.name == "Radio Vaticana" }!
         func utc(_ day: Int, _ hour: Int, _ minute: Int) -> Date { DateComponents(calendar: .init(identifier: .gregorian), timeZone: .gmt, year: 2026, month: 12, day: day, hour: hour, minute: minute).date! }
         XCTAssertEqual(vatican.onAir(utc(14, 17, 20)).map(\.what), ["French for Africa", "English"])     // a Monday
         XCTAssertEqual(vatican.onAir(utc(13, 6, 30)).map(\.what), ["Mass in Latin"])                    // a Sunday
@@ -153,7 +153,25 @@ final class RecordingTests: XCTestCase {
         XCTAssertEqual(vatican.next(after: utc(14, 3, 0))?.slot.what, "Russian")
         XCTAssertEqual(vatican.next(after: utc(14, 3, 0))?.starts, utc(14, 5, 0))
         XCTAssertTrue(vatican.onAir(DateComponents(calendar: .init(identifier: .gregorian), timeZone: .gmt, year: 2027, month: 4, day: 5, hour: 17, minute: 20).date!).isEmpty)
-        for f in Famous.all { for p in f.places { XCTAssertTrue(AirspySource.covers(p.hz), "\(f.name) \(p.hz)") } }
+        for f in all { for p in f.places { XCTAssertTrue(AirspySource.covers(p.hz), "\(f.name) \(p.hz)") } }
+        XCTAssertEqual(all.count, 15); XCTAssertEqual(vatican.slots.count, 33)
+        XCTAssertEqual(all.first { $0.name == "Weather satellites" }?.places.map(\.hz).sorted(), BandPlan.weatherSatellites.sorted())
+        for f in all { XCTAssertNotNil(NSImage(systemSymbolName: f.symbol, accessibilityDescription: nil), f.symbol) }
+    }
+    func testNewsAreShownUntilTheyAreOver() {
+        let saq = Famous.list(FreshList.famous.builtIn!)!.first { $0.name == "SAQ Grimeton" }!, end = ISO8601DateFormatter().date(from: "2026-12-24T10:00:00Z")!
+        XCTAssertEqual(saq.advice(end.addingTimeInterval(-60)), saq.news?.text); XCTAssertEqual(saq.advice(end.addingTimeInterval(60)), saq.tip)
+    }
+    func testDamagedListsOfFamousStationsAreRefused() throws {
+        let data = FreshList.famous.builtIn!, text = String(decoding: data, as: UTF8.self)
+        XCTAssertTrue(FreshList.famous.isSound(data))
+        for (a, b) in [("\"khz\": 77.5", "\"khz\": 0"), ("\"05:00\"", "\"25:00\""), ("\"05:20\", \"what\": \"Russian\"", "\"04:20\", \"what\": \"Russian\""), ("\"days\": [7]", "\"days\": [8]"), ("\"mode\": \"lrpt\"", "\"mode\": \"tv\""), ("\"name\": \"The Buzzer\"", "\"name\": \"RWM Moscow\""), ("2027-03-28T00:00:00Z", "spring")] {
+            let bad = text.replacingOccurrences(of: a, with: b)
+            XCTAssertNotEqual(bad, text, a); XCTAssertFalse(FreshList.famous.isSound(Data(bad.utf8)), b)
+        }
+        XCTAssertFalse(FreshList.famous.isSound(data.prefix(5_000)))
+        // What a later version adds doesn't disturb this one.
+        XCTAssertTrue(FreshList.famous.isSound(Data(text.replacingOccurrences(of: "\"group\"", with: "\"link\": \"x\", \"group\"").utf8)))
     }
 }
 

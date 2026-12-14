@@ -5,7 +5,7 @@ struct FamousView: View {
 
     private var groups: [(String, [Famous])] {
         let q = model.query.trimmingCharacters(in: .whitespaces).lowercased()
-        let list = Famous.all.filter { f in q.isEmpty || f.name.lowercased().contains(q) || f.story.lowercased().contains(q) || f.group.lowercased().contains(q) }
+        let list = model.famous.filter { f in q.isEmpty || f.name.lowercased().contains(q) || f.story.lowercased().contains(q) || f.group.lowercased().contains(q) }
         var out: [(String, [Famous])] = []
         for f in list { if let i = out.firstIndex(where: { $0.0 == f.group }) { out[i].1.append(f) } else { out.append((f.group, [f])) } }
         return out
@@ -39,11 +39,12 @@ private struct FamousRow: View {
     var body: some View {
         let onAir = famous.onAir(now)
         HStack(alignment: .top, spacing: 14) {
-            Image(systemName: famous.symbol).font(.title2).foregroundStyle(.secondary).frame(width: 30)
+            // A newer list may name a symbol that this version of macOS doesn’t have.
+            Image(systemName: NSImage(systemSymbolName: famous.symbol, accessibilityDescription: nil) == nil ? "star" : famous.symbol).font(.title2).foregroundStyle(.secondary).frame(width: 30)
             VStack(alignment: .leading, spacing: 8) {
                 Text(famous.name).font(.headline)
                 Text(famous.story).fixedSize(horizontal: false, vertical: true)
-                Text(famous.tip).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(famous.advice(now)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if !famous.places.isEmpty { Flow(spacing: 8) { ForEach(famous.places, id: \.self) { button($0.hz, $0.mode, $0.label) } } }
                 ForEach(onAir, id: \.what) { s in
                     HStack(spacing: 10) {

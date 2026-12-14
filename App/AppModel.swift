@@ -111,7 +111,7 @@ final class AppModel {
         loadBookmarks()
         FreshList.folder = home.appending(path: "Lists"); FreshList.forget(unlessFrom: Self.version)
         if CommandLine.arguments.contains("--demo") { start(demo: true) } else { start() }
-        readOrbits()
+        readOrbits(); famous = Famous.newest
         updateLists()
         watchForReceiver()
         #if DEBUG
@@ -124,6 +124,7 @@ final class AppModel {
     private(set) var orbits = Orbit.builtIn
     /// These and other satellites, for the globe.
     private(set) var sky: [Flying] = []
+    private(set) var famous: [Famous] = []
     /// Where the user is, as typed in: a locator or degrees. Never leaves this Mac.
     var typedPlace = UserDefaults.standard.string(forKey: "place") ?? "" { didSet { UserDefaults.standard.set(typedPlace, forKey: "place") } }
     private static let zone = Globe(zone: TimeZone.current.identifier)
@@ -176,7 +177,11 @@ final class AppModel {
     }
     private func keep(_ data: Data, as list: FreshList) {
         list.saved.map { try? data.write(to: $0, options: .atomic) }
-        if list != .beacons { readOrbits() }
+        switch list {
+        case .satellites, .orbits: readOrbits()
+        case .famous: famous = Famous.newest
+        case .beacons: break        // from the next start on
+        }
     }
     /// The source has the orbits in two parts.
     private func keep(_ part: Data, addingTo list: FreshList) {

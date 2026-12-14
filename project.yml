@@ -23,6 +23,7 @@ targetTemplates:
       - { path: Vendor/dpdfnet/dpdfnet8_8khz.onnx, buildPhase: resources }
       - { path: Vendor/ourairports/navaids.tsv, buildPhase: resources }
       - { path: Data/satellites.json, buildPhase: resources }
+      - { path: Data/famous.json, buildPhase: resources }
 targets:
   SDRSpy:
     type: application

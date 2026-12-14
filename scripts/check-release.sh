@@ -14,5 +14,5 @@ done
 outside=$(otool -L "$app/Contents/MacOS/SDRSpy" | tail -n +2 | awk '{print $1}' | grep -vE '^(/System/Library|/usr/lib)/' || true)
 [ -z "$outside" ] || fail "depends on libraries that are not part of macOS: $outside"
 
-for file in LICENSE THIRD-PARTY.txt dpdfnet8_8khz.onnx navaids.tsv; do [ -s "$app/Contents/Resources/$file" ] || fail "missing $file"; done
+for file in LICENSE THIRD-PARTY.txt dpdfnet8_8khz.onnx navaids.tsv satellites.json famous.json; do [ -s "$app/Contents/Resources/$file" ] || fail "missing $file"; done
 echo "OK: sandboxed, only USB and outgoing connections, no outside libraries, notices and noise filter included"

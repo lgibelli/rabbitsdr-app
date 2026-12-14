@@ -3,7 +3,7 @@ import Foundation
 /// Lists that change between two versions of the app. sdrspy.com has the newest ones, and the app asks once a day.
 /// It comes with a copy of each, for a Mac that has never been online.
 enum FreshList: String, CaseIterable {
-    case satellites = "satellites.json", orbits = "orbits.json", beacons = "navaids.tsv"
+    case satellites = "satellites.json", orbits = "orbits.json", beacons = "navaids.tsv", famous = "famous.json"
 
     /// The number is the format. Lists that an older app couldn't read get a new one.
     var address: URL { URL(string: "https://sdrspy.com/data/1/\(rawValue)")! }
@@ -17,6 +17,7 @@ enum FreshList: String, CaseIterable {
         return switch self {
         case .satellites: Satellite.list(d) != nil
         case .orbits: !Orbit.weatherSatellites(d).isEmpty
+        case .famous: Famous.list(d) != nil
         case .beacons: AircraftBeacons(String(decoding: d, as: UTF8.self)).count > 8_000
         }
     }

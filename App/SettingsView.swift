@@ -35,7 +35,7 @@ struct SettingsView: View {
             }
             Section("Fresh lists") {
                 Toggle("Get them once a day", isOn: $model.getsLists)
-                Text("The orbits of satellites change from day to day, and other lists now and then: which satellites work, and where the beacons for aircraft are. The app gets them from sdrspy.com, or the orbits from celestrak.org if that doesn’t answer. It sends nothing about you or what you receive. New beacons count from the next start on.").font(.callout).foregroundStyle(.secondary)
+                Text("The orbits of satellites change from day to day, and other lists now and then: which satellites work, where the beacons for aircraft are, and when famous stations are on the air. The app gets them from sdrspy.com, or the orbits from celestrak.org if that doesn’t answer. It sends nothing about you or what you receive. New beacons count from the next start on.").font(.callout).foregroundStyle(.secondary)
             }
             Section("Sound") {
                 Picker("Noise filter", selection: $model.filtering) { ForEach(VoiceFilter.Use.allCases) { Text($0.rawValue).tag($0) } }
