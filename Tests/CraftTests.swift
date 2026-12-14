@@ -59,6 +59,18 @@ final class CraftTests: XCTestCase {
         XCTAssertGreaterThan(weak.0, 0.7); XCTAssertEqual(weak.wrong, 0)
         XCTAssertEqual(none.0, 0); XCTAssertEqual(none.wrong, 0)
     }
+    /// On the air this happened twice in 100 seconds.
+    func testAPlaneHeardOnceIsNotShown() {
+        var planes = Planes()
+        let start = Date()
+        func hear(_ id: UInt32, _ t: Double, name: String? = nil) { planes.add(.init(id: id, news: name.map { .name($0, nil) } ?? .seen, snr: 8, time: start.addingTimeInterval(t))) }
+        hear(1, 0, name: "DEMO1"); hear(2, 0.1)
+        XCTAssertTrue(planes.all.isEmpty)
+        hear(1, 0.5)
+        XCTAssertEqual(planes.all.count, 1); XCTAssertEqual(planes.all[1]?.name, "DEMO1"); XCTAssertEqual(planes.all[1]?.messages, 2)
+        planes.forget(before: start.addingTimeInterval(0.3)); hear(2, 300)
+        XCTAssertNil(planes.all[2])
+    }
     func testAWrongPlaceDoesNotStay() {
         var planes = Planes()
         let start = Date()

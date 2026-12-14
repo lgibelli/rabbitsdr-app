@@ -277,7 +277,19 @@ struct Planes {
     private(set) var all: [UInt32: Craft] = [:]
     private var grids: [UInt32: (even: (Int, Int, Date)?, odd: (Int, Int, Date)?, ground: Bool, misses: Int)] = [:]
 
+    /// Heard once only.
+    private var doubtful: [UInt32: PlaneReceiver.Heard] = [:]
+
+    /// The checksum fits once a minute or so in what isn't a message at all. No such plane is heard again, and real ones
+    /// send several times a second, so a plane counts from its second message.
     mutating func add(_ h: PlaneReceiver.Heard) {
+        if all[h.id] == nil {
+            guard let first = doubtful.removeValue(forKey: h.id) else { doubtful[h.id] = h; return }
+            take(first)
+        }
+        take(h)
+    }
+    private mutating func take(_ h: PlaneReceiver.Heard) {
         var c = all[h.id] ?? Craft(id: String(format: "%06X", h.id), kind: .plane)
         defer { all[h.id] = c }
         c.lastSeen = h.time; c.messages += 1
@@ -315,5 +327,5 @@ struct Planes {
             c.move(to: place.0, place.1, at: h.time)
         }
     }
-    mutating func forget(before: Date) { all = all.filter { $0.value.lastSeen > before }; grids = grids.filter { all[$0.key] != nil } }
+    mutating func forget(before: Date) { all = all.filter { $0.value.lastSeen > before }; grids = grids.filter { all[$0.key] != nil }; doubtful = doubtful.filter { $0.value.time > before } }
 }

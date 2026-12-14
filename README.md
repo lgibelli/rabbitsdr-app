@@ -8,6 +8,10 @@ More at [sdrspy.com](https://sdrspy.com). SDRSpy is an independent project, not 
 
 *The screenshot shows the built-in demo. Its stations are made up.*
 
+## Download
+
+**[SDRSpy.dmg](https://github.com/lgibelli/SDRSpy/releases/latest/download/SDRSpy.dmg)** is the latest release, signed and notarised by Apple. It needs a Mac with Apple silicon and macOS 27. What the [changelog](CHANGELOG.md) lists as unreleased isn’t in it yet.
+
 ## What it does
 
 - **Scans automatically.** It starts when you plug in the receiver, and you never have to tune. With an Airspy HF+ it sweeps the whole range, 9 kHz to 31 MHz and 60 to 260 MHz, in about two minutes, then keeps looking for new signals. The list shows those with something to hear or read; the rest is one click away.
@@ -50,7 +54,7 @@ Names come from the band plan for Europe (ITU Region 1), so they say what a freq
 | Landing beams (ILS) | Which side of the runway line you are on | Generated signals |
 | DCF77 clock | Time and date, added up over several minutes when it is weak | Generated signals |
 | Ham radio repeaters | The call sign they send in Morse code, their low tone (CTCSS), and keys pressed on a radio (DTMF) | Generated signals with noise and voices |
-| Aircraft positions (ADS-B, 1090 MHz) | Flight number, kind, height, speed and place of each aircraft, on a map. Needs an RTL-SDR. | Published messages and generated signals |
+| Aircraft positions (ADS-B, 1090 MHz) | Flight number, kind, height, speed and place of each aircraft, on a map. Needs an RTL-SDR. | On the air, published messages and generated signals |
 | Ship positions (AIS) | Name, kind, speed, destination and place of each ship, on a map. Not for navigation. | Published messages and generated signals |
 | Navy transmitters on very long waves | Whether it really is one. The messages are encrypted. | On the air |
 | Wireless thermometers at 433.92 MHz | Temperature, humidity | On the air, with an RTL-SDR. The Airspy HF+ stops at 260 MHz and would need a frequency converter. |
@@ -104,7 +108,7 @@ xcodegen generate
 open SDRSpy.xcodeproj
 ```
 
-Every push is tested and built by GitHub Actions. The app it produces is not notarised, so macOS will warn before opening it.
+Every push is tested and built by GitHub Actions. The app it produces is not notarised, so macOS will warn before opening it. The [download](#download) is.
 
 ## Thermometers it understands
 
