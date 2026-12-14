@@ -71,10 +71,29 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(decode(113_400_000, seconds: 25).station, "DMO")
     }
 
+    private struct Dice: RandomNumberGenerator {      // SplitMix64
+        var seed: UInt64
+        mutating func next() -> UInt64 {
+            seed &+= 0x9E37_79B9_7F4A_7C15
+            var z = seed
+            z = (z ^ z >> 30) &* 0xBF58_476D_1CE4_E5B9; z = (z ^ z >> 27) &* 0x94D0_49BB_1331_11EB
+            return z ^ z >> 31
+        }
+    }
+    private lazy var firstSeed = ProcessInfo.processInfo.environment["SEED"].flatMap(UInt64.init) ?? .random(in: 1...999_999_999)
+    private lazy var seed = firstSeed
+    override func record(_ issue: XCTIssue) {
+        var issue = issue
+        issue.compactDescription += " (seed \(firstSeed))"
+        super.record(issue)
+    }
     /// Morse code at 24 kHz with noise; `snr` in dB within 2,500 Hz. `strength` can change over time.
     private func sending(_ text: String, wpm: Double, tone: Double = 700, snr: Double, uneven: Double = 0, strength: (Double) -> Double = { _ in 1 }) -> [Float] {
+        // Other noise each time finds what nobody thought of, and the seed allows to repeat it: TEST_RUNNER_SEED=… xcodebuild test
+        var dice = Dice(seed: seed)
+        defer { seed += 1 }
         var at = 0.5, marks: [(Double, Double)] = []
-        func length(_ units: Double) -> Double { units * 1.2 / wpm * (1 + .random(in: -uneven...uneven)) }
+        func length(_ units: Double) -> Double { units * 1.2 / wpm * (1 + .random(in: -uneven...uneven, using: &dice)) }
         let signs = Dictionary(uniqueKeysWithValues: Morse.alphabet.map { ($0.value, $0.key) })
         for c in text {
             guard let s = signs[c] else { at += length(4); continue }
@@ -82,7 +101,7 @@ final class CoreTests: XCTestCase {
             at += length(2)
         }
         let noise = 0.1 / (2).squareRoot() / pow(10, snr / 20) * (12_000 / 2_500).squareRoot() * (3).squareRoot()
-        var x = (0..<Int((at + 1) * 24_000)).map { _ in Float(.random(in: -noise...noise)) }
+        var x = (0..<Int((at + 1) * 24_000)).map { _ in Float(.random(in: -noise...noise, using: &dice)) }
         for (a, b) in marks { for i in Int(a * 24_000)..<Int(b * 24_000) { let t = Double(i) / 24_000; x[i] += Float(0.1 * strength(t) * min(1, (t - a) * 200, (b - t) * 200) * sin(2 * .pi * tone * t)) } }
         return x
     }

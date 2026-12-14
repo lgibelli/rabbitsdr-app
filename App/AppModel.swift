@@ -211,7 +211,7 @@ final class AppModel {
     private func received(_ s: [Signal]) {
         signals = s.filter { !$0.isByHand }
         // What was tuned to by hand may turn out to be a signal that is in the list.
-        if let c = current, let fresh = s.first(where: { $0.id == c.id && (!c.isByHand || $0.hz == c.hz && $0.mode == c.mode) }) ?? (c.isByHand ? signals.nearest(to: c.hz, c.mode) : nil) { current = fresh }
+        if let c = current, let fresh = s.first(where: { $0.id == c.id && (!c.isByHand || $0.hz == c.hz && $0.mode == c.mode) }) ?? (c.isByHand && playing == .live ? signals.nearest(to: c.hz, c.mode) : nil) { current = fresh }
         if Date().timeIntervalSince(lastSave) > 30 { save() }
     }
 

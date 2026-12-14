@@ -18,7 +18,7 @@ struct ContentView: View {
                 Section("Discover") {
                     Label("Famous signals", systemImage: "star").tag(AppModel.Page.famous)
                     Label("Messages", systemImage: "text.bubble").badge(model.messages.count).tag(AppModel.Page.messages)
-                    Label("Thermometers and tyres", systemImage: "thermometer.medium").badge(model.sensors.count + model.cars.count).tag(AppModel.Page.sensors)
+                    Label("Sensors", systemImage: "thermometer.medium").badge(model.sensors.count + model.cars.count).tag(AppModel.Page.sensors)
                 }
             }
             .navigationSplitViewColumnWidth(min: 190, ideal: 210)
