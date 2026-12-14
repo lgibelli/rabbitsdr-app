@@ -50,6 +50,9 @@ struct Signal: Identifiable, Codable, Equatable {
         guard category == .satellite, name == band, station == nil, text == nil else { return name }
         return "Unknown, in the \(band.prefix(1).lowercased())\(band.dropFirst(1)) band".replacingOccurrences(of: "satellites band", with: "satellite band")
     }
+    /// The id of whatever somebody tuned to by hand.
+    static let byHand = "manual"
+    var isByHand: Bool { id == Self.byHand }
     /// Nothing but short texts that the app reads: FT8, FT4, packet radio and ACARS. Their sound isn't worth keeping.
     var isOnlyText: Bool { BandPlan.landmark(near: hz).map { $0.isText && $0.mode == mode } ?? false }
 }
@@ -225,5 +228,14 @@ struct Detector {
             return Detection(hz: block.hz, mode: .none, name: "DAB block \(block.name)", band: "DAB digital radio",
                              category: .radio, snr: contrast, bare: false, tolerance: 100_000)
         }
+    }
+}
+
+extension Sequence<Signal> {
+    /// The signal somebody means who tunes to `hz`. Voices and Morse code are tuned in steps of 50 Hz,
+    /// so there another signal has to be nearer than that, or the steps would have no effect.
+    func nearest(to hz: Double, _ mode: Mode) -> Signal? {
+        let reach = [.usb, .lsb, .cw].contains(mode) ? 25.0 : 300
+        return filter { $0.mode == mode && $0.playable && !$0.isByHand && abs($0.hz - hz) < reach }.min { abs($0.hz - hz) < abs($1.hz - hz) }
     }
 }

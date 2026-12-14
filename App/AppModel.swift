@@ -209,8 +209,9 @@ final class AppModel {
     func togglePause() { scanner?.pause(!paused) }
 
     private func received(_ s: [Signal]) {
-        signals = s
-        if let c = current, let fresh = s.first(where: { $0.id == c.id }) { current = fresh }
+        signals = s.filter { !$0.isByHand }
+        // What was tuned to by hand may turn out to be a signal that is in the list.
+        if let c = current, let fresh = s.first(where: { $0.id == c.id && (!c.isByHand || $0.hz == c.hz && $0.mode == c.mode) }) ?? (c.isByHand ? signals.nearest(to: c.hz, c.mode) : nil) { current = fresh }
         if Date().timeIntervalSince(lastSave) > 30 { save() }
     }
 
@@ -236,10 +237,10 @@ final class AppModel {
 
     func listen(hz: Double, mode: Mode? = nil) {
         guard receiver.covers(hz) else { return }
-        let band = BandPlan.band(at: hz), mode = mode ?? band?.mode ?? .am
+        let band = BandPlan.band(at: hz), mode = mode ?? BandPlan.usualMode(at: hz)
         guard mode != .none else { return }
-        if mode == current?.mode || current == nil, let known = signals.first(where: { abs($0.hz - hz) < 50 && $0.mode == mode }) { return listen(known) }
-        listen(Signal(id: "manual", hz: hz, mode: mode, name: BandPlan.landmark(near: hz)?.name ?? band?.name ?? "Between bands", band: band?.name ?? "",
+        if let known = signals.nearest(to: hz, mode) { return listen(known) }
+        listen(Signal(id: Signal.byHand, hz: hz, mode: mode, name: BandPlan.landmark(near: hz)?.name ?? band?.name ?? "Between bands", band: band?.name ?? "",
                       category: band?.category ?? .other, snr: 0, firstSeen: Date(), lastSeen: Date()))
     }
 
@@ -264,7 +265,7 @@ final class AppModel {
         playing = .recording(r.id)
         mark([r], heard: true)
         current = signals.first { $0.mode == r.mode && abs($0.hz - r.hz) < 50 }
-            ?? Signal(id: "manual", hz: r.hz, mode: r.mode, name: r.name, band: r.band, category: r.category, snr: r.snr, firstSeen: r.start, lastSeen: r.start)
+            ?? Signal(id: Signal.byHand, hz: r.hz, mode: r.mode, name: r.name, band: r.band, category: r.category, snr: r.snr, firstSeen: r.start, lastSeen: r.start)
         applySound()
     }
     /// After one recording comes the one received next.

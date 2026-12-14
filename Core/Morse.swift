@@ -3,12 +3,15 @@ import Foundation
 
 /// Reads Morse code from sound. Works on a stretch of audio at once, which lets it measure the
 /// sender's speed first, and says nothing at all when the sound doesn't look like Morse.
+/// Messages are read by `MorseReader`. Beacons, which repeat their name all day, have their own way here.
 enum Morse {
+    struct Word: Equatable { var text: String, from: Double, to: Double }       // in seconds
     struct Reading: Equatable {
-        var text: String
         var speed: Int            // words a minute
-        /// Words with a pause on both sides, so certainly not cut off.
-        var whole: [String]
+        var words: [Word]
+        /// How many seconds were read.
+        var length: Double
+        var text: String { words.map(\.text).joined(separator: " ") }
     }
 
     static let alphabet: [String: Character] = {
@@ -23,8 +26,7 @@ enum Morse {
 
     /// `audio` at 24 kHz. `tones` is where the tone can be.
     static func read(_ audio: [Float], tones: ClosedRange<Double>) -> Reading? {
-        guard let (tone, x) = strongest(audio, tones) else { return nil }
-        return read(level: strength(x, tone), beacon: false)
+        MorseReader.read(audio, tones: tones)
     }
 
     /// The name of a navigation beacon: the same two to four letters again and again, always in the same rhythm.
@@ -34,7 +36,7 @@ enum Morse {
         // Clicks and voices are as strong beside the tone as on it; the Morse is not.
         let below = strength(x, tone - 160), above = strength(x, tone + 160)
         var level = zip(strength(x, tone), zip(below, above)).map { max(0, $0 - max($1.0, $1.1)) }
-        func names(_ l: [Float]) -> [String] { read(level: l, beacon: true)?.whole.filter { (2...4).contains($0.count) } ?? [] }
+        func names(_ l: [Float]) -> [String] { whole(l).filter { (2...4).contains($0.count) } }
         let plain = Dictionary(grouping: names(level), by: { $0 }).max { $0.value.count < $1.value.count }
         if let plain, plain.value.count > 1 { return plain.key }
 
@@ -96,12 +98,12 @@ enum Morse {
         return (lags[i] * 10 - 10...lags[i] * 10 + 10).max { likeness(v, $0) < likeness(v, $1) }
     }
 
-    /// Reads the strength of a tone, 500 values a second.
-    private static func read(level: [Float], beacon: Bool) -> Reading? {
-        guard level.count > 500 else { return nil }
+    /// The words with a pause on both sides, so certainly not cut off, from the strength of a tone, 500 values a second.
+    private static func whole(_ level: [Float]) -> [String] {
+        guard level.count > 500 else { return [] }
         let sorted = level.sorted()
         let quiet = sorted[sorted.count / 4], loud = sorted[sorted.count * 98 / 100]
-        guard loud > quiet * 3.5 else { return nil }       // a steady tone or plain noise
+        guard loud > quiet * 3.5 else { return [] }       // a steady tone or plain noise
 
         // Short-wave signals fade, so judge each moment against its surroundings.
         let e = level, reach = 400
@@ -113,35 +115,30 @@ enum Morse {
             let on = v > max(0.45 * blockTop[i / 100], 0.3 * loud)
             if runs.last?.on == on { runs[runs.count - 1].ms += 2 } else { runs.append((on, 2)) }
         }
-        // Drop clicks and dropouts too short for any operator. Beacons send slowly: their dots and gaps last about 100 ms or more.
+        // Drop clicks and dropouts. Beacons send slowly: their dots and gaps last about 100 ms or more.
         var clean: [(on: Bool, ms: Double)] = []
-        func drop(_ on: Bool, below limit: Double) {
+        for (on, limit) in [(false, 60.0), (true, 50.0)] {
             clean = []
-            for r in runs {
-                if let l = clean.last, l.on == r.on || r.on == on && r.ms < limit { clean[clean.count - 1].ms += r.ms } else { clean.append(r) }
-            }
+            for r in runs { if let l = clean.last, l.on == r.on || r.on == on && r.ms < limit { clean[clean.count - 1].ms += r.ms } else { clean.append(r) } }
             runs = clean
-        }
-        if beacon { drop(false, below: 60); drop(true, below: 50) } else {
-            for r in runs { if let l = clean.last, l.on == r.on || r.ms < 12 { clean[clean.count - 1].ms += r.ms } else { clean.append(r) } }
         }
         if clean.first?.on == false { clean.removeFirst() } else if !clean.isEmpty { clean.removeFirst(min(2, clean.count)) }   // cut off by the start
         if clean.last?.on == true { clean.removeLast() }
         let marks = clean.filter(\.on).map(\.ms).sorted()
-        guard marks.count >= 5 else { return nil }
+        guard marks.count >= 5 else { return [] }
 
         // Two lengths of mark, one about three times the other.
         let low = marks[marks.count / 10], high = marks[marks.count * 9 / 10]
-        guard high > low * 1.8 else { return nil }
+        guard high > low * 1.8 else { return [] }
         let border = (low * high).squareRoot()
         let short = marks.filter { $0 < border }, long = marks.filter { $0 >= border }
         let dot = short[short.count / 2], dash = long[long.count / 2]
-        guard (2.1...4.6).contains(dash / dot), (20...260).contains(dot) else { return nil }
+        guard (2.1...4.6).contains(dash / dot), (20...260).contains(dot) else { return [] }
         let fits = marks.filter { abs($0 - dot) < dot * 0.4 || abs($0 - dash) < dash * 0.3 }.count
-        guard Double(fits) >= Double(marks.count) * 0.85 else { return nil }
+        guard Double(fits) >= Double(marks.count) * 0.85 else { return [] }
         let unit = (dot + dash / 3) / 2
         let inner = clean.filter { !$0.on && $0.ms < 2 * unit }.map(\.ms)
-        guard !inner.isEmpty, Double(inner.filter { abs($0 - unit) < unit * 0.5 }.count) >= Double(inner.count) * 0.75 else { return nil }
+        guard !inner.isEmpty, Double(inner.filter { abs($0 - unit) < unit * 0.5 }.count) >= Double(inner.count) * 0.75 else { return [] }
 
         var words: [(text: String, whole: Bool)] = [], word = "", sign = "", started = false
         func endSign() { if !sign.isEmpty { word.append(alphabet[sign] ?? "\u{FFFD}"); sign = "" } }
@@ -152,17 +149,12 @@ enum Morse {
         }
         endSign()
         if !word.isEmpty { words.append((word, false)) }
-        let text = words.map(\.text).joined(separator: " "), letters = text.filter { $0 != " " }
+        let letters = words.map(\.text).joined()
         let unknown = letters.filter { $0 == "\u{FFFD}" }.count
         // Noise mostly turns into E and T.
         let simple = letters.filter { $0 == "E" || $0 == "T" }.count
-        // Any steady pulsing turns into the same letters over and over, which real text rarely has side by side.
-        let doubled = zip(letters, letters.dropFirst()).filter { $0 == $1 }.count
-        // It also has far more dashes than text does, where even "CQ CQ CQ" stays below two thirds.
-        guard beacon || letters.count < 8 || doubled * 3 <= letters.count && Double(long.count) < 0.72 * Double(marks.count) else { return nil }
-        guard letters.count >= 2, unknown * 8 <= letters.count, simple * 2 <= letters.count else { return nil }
-        return Reading(text: text.replacingOccurrences(of: "\u{FFFD}", with: "·"), speed: Int((1_200 / unit).rounded()),
-                       whole: words.filter { $0.whole && !$0.text.contains("\u{FFFD}") }.map(\.text))
+        guard letters.count >= 2, unknown * 8 <= letters.count, simple * 2 <= letters.count else { return [] }
+        return words.filter { $0.whole && !$0.text.contains("\u{FFFD}") }.map(\.text)
     }
 
     /// On and off times of a message in units of one dot, for the demo and the tests.

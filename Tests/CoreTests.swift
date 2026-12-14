@@ -71,6 +71,97 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(decode(113_400_000, seconds: 25).station, "DMO")
     }
 
+    /// Morse code at 24 kHz with noise; `snr` in dB within 2,500 Hz. `strength` can change over time.
+    private func sending(_ text: String, wpm: Double, tone: Double = 700, snr: Double, uneven: Double = 0, strength: (Double) -> Double = { _ in 1 }) -> [Float] {
+        var at = 0.5, marks: [(Double, Double)] = []
+        func length(_ units: Double) -> Double { units * 1.2 / wpm * (1 + .random(in: -uneven...uneven)) }
+        let signs = Dictionary(uniqueKeysWithValues: Morse.alphabet.map { ($0.value, $0.key) })
+        for c in text {
+            guard let s = signs[c] else { at += length(4); continue }
+            for m in s { let d = length(m == "." ? 1 : 3); marks.append((at, at + d)); at += d + length(1) }
+            at += length(2)
+        }
+        let noise = 0.1 / (2).squareRoot() / pow(10, snr / 20) * (12_000 / 2_500).squareRoot() * (3).squareRoot()
+        var x = (0..<Int((at + 1) * 24_000)).map { _ in Float(.random(in: -noise...noise)) }
+        for (a, b) in marks { for i in Int(a * 24_000)..<Int(b * 24_000) { let t = Double(i) / 24_000; x[i] += Float(0.1 * strength(t) * min(1, (t - a) * 200, (b - t) * 200) * sin(2 * .pi * tone * t)) } }
+        return x
+    }
+    /// How much of `sent` is missing or wrong in `got`, from 0 to 1. Spaces don't count.
+    private func errors(_ got: String?, _ sent: String) -> Double {
+        let a = Array(sent.filter { !$0.isWhitespace }), b = Array((got ?? "").filter { !$0.isWhitespace })
+        var row = Array(0...b.count)
+        for i in 1...a.count { var before = row[0]; row[0] = i; for j in stride(from: 1, through: b.count, by: 1) { let t = row[j]; row[j] = min(row[j] + 1, row[j - 1] + 1, before + (a[i - 1] == b[j - 1] ? 0 : 1)); before = t } }
+        return Double(row[b.count]) / Double(a.count)
+    }
+    private let contact = "CQ CQ DE DEMO DEMO K DEMO DE TEST GM TNX FER CALL UR RST 579 NAME ANNA QTH OSLO"
+
+    func testWeakMorseIsRead() {
+        XCTAssertLessThan(errors(Morse.read(sending(contact, wpm: 20, snr: -6), tones: 450...950)?.text, contact), 0.08)
+    }
+    func testMorseSentByHandIsRead() {
+        for wpm in [12.0, 20, 32] { XCTAssertLessThan(errors(Morse.read(sending(contact, wpm: wpm, snr: 5, uneven: 0.3), tones: 450...950)?.text, contact), 0.08, "\(wpm)") }
+    }
+    func testFadingMorseIsRead() {
+        let x = sending(contact, wpm: 20, snr: 8) { 0.6 + 0.45 * sin(2 * .pi * 0.15 * $0) }
+        XCTAssertLessThan(errors(Morse.read(x, tones: 450...950)?.text, contact), 0.12)
+    }
+    /// While somebody listens, the sound mostly ends in the middle of a letter. Half an O used to be shown as an E.
+    func testALetterAppearsOnlyOnceItIsComplete() {
+        let x = sending(contact, wpm: 20, snr: 20)
+        for cut in stride(from: 12.0, to: 26, by: 0.37) {
+            let shown = (Morse.read(Array(x[..<Int(cut * 24_000)]), tones: 450...950)?.text ?? "-").filter { $0 != " " }
+            XCTAssertTrue(contact.filter { $0 != " " }.hasPrefix(shown), "\(cut): \(shown)")
+        }
+    }
+    func testMorseIsReadBesideALouderStation() {
+        let x = sending(contact, wpm: 20, snr: 10), y = sending("THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG 1234567890 THE QUICK BROWN FOX", wpm: 22, tone: 880, snr: 10)
+        let both = zip(x, y).map { $0 + 3 * $1 }
+        XCTAssertLessThan(errors(Morse.read(both, tones: 450...950)?.text, String(contact.prefix(contact.count * both.count / x.count))), 0.1)
+    }
+    /// Two who send at different speeds, a little apart and one much weaker, over longer than is read at once.
+    func testAMorseConversationStaysWhileListening() {
+        let turns = [(contact, 24.0, 700.0, 1.0), ("TEST DE DEMO R R GM ANNA UR 559 IN KIEL NAME TOM RIG 100W ES DIPOLE K", 17, 725, 0.5), ("DEMO DE TEST R FB TOM WX RAIN 73 ES GL SK", 24, 700, 1)]
+        let heard = MorseText()
+        var all: [Float] = [], shown = ""
+        for (text, wpm, tone, level) in turns { all += sending(text, wpm: wpm, tone: tone, snr: 8) { _ in level } + (0..<72_000).map { _ in .random(in: -0.02...0.02) } }
+        for at in stride(from: 0, to: all.count, by: 48_000) {
+            heard.hear(Array(all[at..<min(all.count, at + 48_000)])); heard.read(waiting: true)
+            let now = heard.text ?? ""
+            if shown.count > 80 { XCTAssertTrue(now.hasPrefix(String(shown.dropLast(80)))) }      // what was read long ago stays as it is
+            shown = now
+        }
+        XCTAssertLessThan(errors(shown, turns.map(\.0).joined(separator: " ")), 0.06, shown)
+        XCTAssertGreaterThanOrEqual(shown.split(separator: "\n").count, 3, shown)
+    }
+
+    /// It used to be filed under a signal of its own that nobody ever saw.
+    func testWhatIsReadAfterTuningByHandIsShown() {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        // 120 Hz beside the station, where no signal was found, so this is tuned by hand.
+        let read = expectation(description: "text"), hz = 14_030_120.0
+        read.assertForOverFulfill = false
+        let scanner = Scanner(source: DemoSource(realtime: false), loops: LoopStore(folder: folder), callbacks: .init(signals: { all in
+            if all.contains(where: { $0.isByHand && $0.hz == hz && $0.text?.contains("DEMO") == true }) { read.fulfill() }
+        }))
+        scanner.listen(hz, .cw)
+        scanner.start()
+        wait(for: [read], timeout: 60)
+        scanner.stop()
+    }
+    /// The buttons move by 50 Hz. A known signal nearby must not pull them back.
+    func testFineTuningLeavesTheSignal() {
+        func signal(_ hz: Double, _ mode: Mode) -> Signal { Signal(id: "\(hz)", hz: hz, mode: mode, name: "", band: "", category: .ham, snr: 20, firstSeen: Date(), lastSeen: Date()) }
+        let known = [signal(14_250_010, .usb), signal(999_000, .am)]
+        XCTAssertEqual(known.nearest(to: 14_250_000, .usb)?.hz, 14_250_010)
+        XCTAssertNil(known.nearest(to: 14_250_060, .usb))
+        XCTAssertNil(known.nearest(to: 14_250_000, .cw))
+        XCTAssertEqual(known.nearest(to: 999_200, .am)?.hz, 999_000)
+    }
+    func testTuningByHandPicksTheUsualMode() {
+        XCTAssertEqual([14_030_000, 14_250_000, 7_100_000, 9_996_000, 145_500_000, 98_000_000].map(BandPlan.usualMode), [.cw, .usb, .lsb, .cw, .nfm, .wfm])
+    }
+
     /// As heard from a real beacon: clicks every half second, as strong as the Morse tone, used to count as dots.
     func testBeaconNameIsReadThroughClicks() {
         let round = 24_000 * 15 / 2, keys = Morse.keying("DMO"), dot = 2_400

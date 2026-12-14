@@ -300,7 +300,7 @@ private struct SignalRow: View {
                             .font(.callout).foregroundStyle(s.station != nil && s.mode == .wfm ? .primary : .secondary).lineLimit(1)
                     }
                     if let text = s.text {
-                        Text(text).font(s.mode == .cw ? .callout.monospaced() : .callout).foregroundStyle(.secondary)
+                        Text(text.onOneLine).font(s.mode == .cw ? .callout.monospaced() : .callout).foregroundStyle(.secondary)
                             .lineLimit(1).truncationMode(s.mode == .cw ? .head : .tail).padding(.leading, 12).help(text)
                     }
                     Spacer(minLength: 8)
@@ -385,8 +385,8 @@ struct PlayerView: View {
                     if model.playing == .live { WaterfallView(signal: s) } else { LoopView() }
                     if let w = model.playingRecording?.words, !w.text.isEmpty {
                         Text(w.text).lineLimit(3).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).help("Written down by the Mac, so expect mistakes.")
-                    } else if let text = s.text {
-                        Text(text).font(s.mode == .cw ? .body.monospaced() : .body).lineLimit(1).truncationMode(s.mode == .cw ? .head : .tail)
+                    } else if let text = s.text, model.playing != .live || s.mode != .cw || BandPlan.landmark(near: s.hz) != nil {     // live Morse code has its own place above
+                        Text(text.onOneLine).font(s.mode == .cw ? .body.monospaced() : .body).lineLimit(1).truncationMode(s.mode == .cw ? .head : .tail)
                             .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                     }
                     if s.mode == .wfm, let about = s.about, let line = about.line(at: Date()) {
@@ -424,7 +424,7 @@ struct PlayerView: View {
                         } label: { Label("Noise filter", systemImage: model.isFiltering ? "person.wave.2.fill" : "person.wave.2") }
                         .labelStyle(.iconOnly).fixedSize().help(model.isFiltering ? "The noise filter is on" : "The noise filter is off for this signal")
                         if let r = model.playingRecording { ShareLink(item: model.file(r)) { Label("Share", systemImage: "square.and.arrow.up") }.labelStyle(.iconOnly) }
-                        else if s.loop != nil, s.id != "manual" { ShareLink(item: model.loopFile(s)) { Label("Share", systemImage: "square.and.arrow.up") }.labelStyle(.iconOnly) }
+                        else if s.loop != nil, !s.isByHand { ShareLink(item: model.loopFile(s)) { Label("Share", systemImage: "square.and.arrow.up") }.labelStyle(.iconOnly) }
                         Button("Stop", systemImage: "stop.fill") { model.stopPlaying() }
                     }
                 }

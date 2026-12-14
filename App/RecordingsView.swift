@@ -134,7 +134,7 @@ struct RecordingRow: View {
                     }
                     if let w = r.words, !w.text.isEmpty {
                         Text(w.text).font(.callout).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading).padding(.leading, 12).help("\(w.text)\n\nWritten down by the Mac, so expect mistakes.")
-                    } else if let t = r.text, r.kind != .chatter { Text(t).font(.callout).foregroundStyle(.secondary).lineLimit(1).padding(.leading, 12).help(t) }
+                    } else if let t = r.text, r.kind != .chatter { Text(t.onOneLine).font(.callout).foregroundStyle(.secondary).lineLimit(1).padding(.leading, 12).help(t) }
                     Spacer(minLength: 8)
                     Text(r.kind == .picture ? "" : length(r.seconds)).fontWeight(r.heard ? .regular : .semibold).monospacedDigit().frame(width: 72, alignment: .trailing)
                     VStack(alignment: .trailing, spacing: 2) {

@@ -121,6 +121,10 @@ enum BandPlan {
                                                21.0...21.07, 24.89...24.915, 28.0...28.07].map { ($0.lowerBound * 1e6)...($0.upperBound * 1e6) }
 
     static func band(at hz: Double) -> Band? { bands.first { $0.range.contains(hz) } }
+    /// What is most likely to be heard at a frequency that somebody tunes to by hand.
+    static func usualMode(at hz: Double) -> Mode {
+        landmark(near: hz)?.mode ?? (morse.contains { $0.contains(hz) } ? .cw : band(at: hz)?.mode ?? .am)
+    }
 
     struct Landmark {
         let hz: Double; let name: String; let category: Category; let mode: Mode; var width = 400.0

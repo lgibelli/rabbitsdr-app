@@ -188,7 +188,9 @@ final class Scanner {
         }
     }
 
-    private func publish() { callbacks.signals(Array(signals.values)) }
+    /// What somebody tuned to by hand, if it isn't one of the signals found by the receiver itself.
+    private var byHand: Signal?
+    private func publish() { callbacks.signals(Array(signals.values) + (byHand.map { [$0] } ?? [])) }
 
     /// How long a signal stays in the list after it was last there. Interference turns up somewhere else all the
     /// time, and every signal has a minute of sound on disk.
@@ -225,13 +227,13 @@ final class Scanner {
 
     /// Writes what was decoded next to the signal it came from.
     private func take(_ d: Decoded, from source: Signal) {
-        var s = signals[source.id] ?? source
+        var s = signals[source.id] ?? (source.isByHand ? byHand : nil) ?? source
         switch d {
         case .slot(let kind, let messages):
             guard !messages.isEmpty else { return }
             let calls = messages.map(\.text).joined(separator: "   ")
             s.text = "\(messages.count) \(messages.count == 1 ? "message" : "messages"): \(calls)"
-            if s.id == "manual" { break }
+            if s.isByHand { break }
             s.name = kind.rawValue; s.category = .digital; s.snr = max(s.snr, 10)
         case .message(let m):
             s.text = [m.from, m.text].compactMap { $0 }.joined(separator: ": ")
@@ -258,27 +260,29 @@ final class Scanner {
             s.name = mark.name; s.category = mark.category
             s.station = mark.name.split(separator: ", ").last.map(String.init)
         }
-        guard s.id != "manual" else { return }
+        guard !s.isByHand else { if byHand?.hz == s.hz { byHand = s }; return }
         s.lastSeen = Date()
         s.bare = false
         signals[s.id] = s
     }
 
-    private func learn(_ tap: LoopTap) {
-        let (station, text) = tap.decoded()
+    private func learn(_ tap: LoopTap, waiting: Bool = true) {
+        let (station, text) = tap.decoded(waiting: waiting)
+        guard var s = tap.signal.isByHand ? byHand : signals[tap.signal.id] else { return }
         if let rds = tap.rds {
-            signals[tap.signal.id]?.heard(names: rds.takeNames())
-            if let new = rds.info, var s = signals[tap.signal.id] { s.about = s.about ?? StationInfo(); s.about!.learn(new); signals[s.id] = s }
+            s.heard(names: rds.takeNames())
+            if let new = rds.info { s.about = s.about ?? StationInfo(); s.about!.learn(new) }
         }
-        else if let station { signals[tap.signal.id]?.station = station; signals[tap.signal.id]?.category = .beacon }
-        if let text { signals[tap.signal.id]?.text = text }
+        else if let station { s.station = station; s.category = .beacon }
+        if let text { s.text = text }
+        if s.isByHand { byHand = s } else { signals[s.id] = s }
     }
 
-    @discardableResult private func save(_ tap: LoopTap) -> [Int16] {
-        learn(tap)
+    @discardableResult private func save(_ tap: LoopTap, waiting: Bool = true) -> [Int16] {
+        learn(tap, waiting: waiting)
         let id = tap.signal.id, when = Date(), samples = tap.take()
         if tap.signal.isOnlyText { return [] }
-        if id != "manual" {
+        if !tap.signal.isByHand {
             loops.append(samples, to: id) { [self] seconds in
                 lock.withLock { finished.append((id, .init(recorded: when, seconds: seconds))) }
             }
@@ -288,7 +292,7 @@ final class Scanner {
 
     /// Keeps a stretch of sound as a recording of its own.
     private func archive(_ samples: [Int16], _ kind: Recording.Kind, of signal: Signal, from start: Date, parts: Int = 1, speech: Float? = nil) {
-        let s = signals[signal.id] ?? signal, seconds = Double(samples.count) / LoopStore.rate
+        let s = signals[signal.id] ?? (signal.isByHand ? byHand : nil) ?? signal, seconds = Double(samples.count) / LoopStore.rate
         guard seconds >= 1 else { return }
         // What was listened to live counts as heard.
         recordings?.add(Recording(kind: kind, hz: s.hz, mode: s.mode, name: s.name.isEmpty ? BandPlan.band(at: s.hz)?.name ?? "Between bands" : s.name, station: s.station, band: s.band,
@@ -334,9 +338,10 @@ final class Scanner {
             guard let x = source.read() else { return false }
             DispatchQueue.concurrentPerform(iterations: taps.count) { _ = taps[$0].process(x, noise: noise) }
         }
+        DispatchQueue.concurrentPerform(iterations: taps.count) { taps[$0].readMorse() }
         for t in taps {
             t.decoders.forEach { $0.finish() }
-            let sound = save(t), s = signals[t.signal.id] ?? t.signal
+            let sound = save(t, waiting: false), s = signals[t.signal.id] ?? t.signal
             // Unidentified hum is worth a look by the decoders, but not a recording of its own.
             if s.category != .other || s.station != nil { archive(sound, .visit, of: s, from: start) }
         }
@@ -728,9 +733,12 @@ final class Scanner {
 
         let plan = currentPlan
         let near = signals.values.filter { worthRecording($0) && abs($0.hz - centre) < 290_000 }
-        let known = signals.values.first { $0.mode == mode && abs($0.hz - hz) < 300 && $0.playable }
+        let known = signals.values.nearest(to: hz, mode)
         let band = BandPlan.band(at: hz)
-        let me = tap(known ?? Signal(id: "manual", hz: hz, mode: mode, name: BandPlan.landmark(near: hz)?.name ?? "", band: band?.name ?? "", category: band?.category ?? .other, snr: 0, firstSeen: Date(), lastSeen: Date()), centre, live: true)
+        let mine = known ?? Signal(id: Signal.byHand, hz: hz, mode: mode, name: BandPlan.landmark(near: hz)?.name ?? "", band: band?.name ?? "", category: band?.category ?? .other, snr: 0, firstSeen: Date(), lastSeen: Date())
+        byHand = known == nil ? mine : nil
+        defer { byHand = nil }
+        let me = tap(mine, centre, live: true)
         let others = near.filter { $0.id != known?.id && (!plan.isOn || BandPlan.band(at: $0.hz).flatMap(ChatterPlan.place) == nil) }.prefix(7).map { tap($0, centre) }
         let taps = [me] + others
         // Conversations next to the one being listened to are recorded as well.
@@ -740,9 +748,10 @@ final class Scanner {
         defer {
             watch?.finish()
             for t in taps { t.decoders.forEach { $0.finish() } }
-            session += save(me)
+            DispatchQueue.concurrentPerform(iterations: taps.count) { taps[$0].readMorse() }
+            session += save(me, waiting: false)
             keep()
-            others.forEach { save($0) }
+            others.forEach { save($0, waiting: false) }
         }
 
         while true {
@@ -771,11 +780,11 @@ final class Scanner {
             }
             sinceSave += 1
             if sinceSave % 25 == 0, lock.withLock({ !inbox.isEmpty }) { mergeFinishedLoops() }
-            if sinceSave % 200 == 0 { learn(me); publish() }
+            if sinceSave % 200 == 0 { learn(me, waiting: false); publish() }
             if sinceSave >= 1_000 {   // every 10 s, so "the last minute" really is
                 sinceSave = 0
-                if me.seconds > 1 { session += save(me) }
-                for t in others where t.seconds > 1 { save(t) }
+                if me.seconds > 1 { session += save(me, waiting: false) }
+                for t in others where t.seconds > 1 { save(t, waiting: false) }
                 if session.count > Int(600 * LoopStore.rate) { keep() }
                 mergeFinishedLoops()
                 publish()

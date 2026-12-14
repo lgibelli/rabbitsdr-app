@@ -135,7 +135,7 @@ private struct MorseView: View {
             ScrollView { Text(text).font(.title2.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(16) }.defaultScrollAnchor(.bottom)
         } else {
             ContentUnavailableView("Listening for Morse code", systemImage: "ellipsis",
-                                   description: Text("Letters appear here once the sender’s speed is clear, usually after ten seconds."))
+                                   description: Text("Letters appear here once the sender’s speed is clear, usually after ten seconds. A new line means a pause, often because the other one begins."))
         }
     }
 }

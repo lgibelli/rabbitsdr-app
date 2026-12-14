@@ -71,8 +71,9 @@ final class LoopTap {
     let decoders: [Decoder]
     /// Told about everything that is kept, before it is turned into whole numbers.
     var hears: ([Float]) -> Void = { _ in }
-    /// Longer than a loop's visit, so that slow identifiers fit in.
+    /// For the names of beacons. Longer than a loop's visit, so that slow identifiers fit in.
     private var listened: [Float] = []
+    private let morse: (text: MorseText, reduce: FIR)?
     /// What a beacon calls itself, and how much had been heard when it was last looked for.
     private var name: String?, named = 0
 
@@ -81,6 +82,7 @@ final class LoopTap {
         self.decoders = decoders
         demodulator = Demodulator(mode: signal.mode, offset: signal.hz - centre)
         rds = signal.mode == .wfm ? RDS() : nil
+        morse = signal.mode == .cw ? (MorseText(), FIR(lowpass(cutoff: 10_500, rate: Rate.audio, taps: 65), by: 2)) : nil
     }
 
     /// `noise` is the power one hertz of empty spectrum carries.
@@ -93,13 +95,15 @@ final class LoopTap {
         let always = signal.mode == .wfm || signal.mode == .usb && signal.category == .digital || signal.mode == .cw
         hang = demodulator.power > quiet * 3 ? 50 : max(0, hang - 1)   // stays open half a second after speech
         open = always || hang > 0
-        let mayBeMorse = signal.mode == .cw || signal.mode == .am && BandPlan.band(at: signal.hz)?.category == .beacon
-        if open || mayBeMorse {
+        // Evening out the loudness would lift the noise in every pause, so Morse code is read from the sound before that.
+        if let morse { morse.text.hear(morse.reduce(demodulator.plain)) }
+        let mayBeBeacon = signal.mode == .am && BandPlan.band(at: signal.hz)?.category == .beacon
+        if open || mayBeBeacon {
             let small = reduce(y)
-            if mayBeMorse {
+            if mayBeBeacon {
                 listened += small
-                let most = signal.mode == .cw ? 40.0 : 75       // a beacon's name is read from several rounds
-                if listened.count > Int(LoopStore.rate * most) { listened.removeFirst(listened.count - Int(LoopStore.rate * (most - 10))) }
+                // A beacon's name is read from several rounds.
+                if listened.count > Int(LoopStore.rate * 75) { listened.removeFirst(listened.count - Int(LoopStore.rate * 65)) }
             }
             guard open else { return y }
             hears(small)
@@ -110,10 +114,11 @@ final class LoopTap {
     }
 
     /// What the transmission says about itself, as far as it has been understood.
-    func decoded() -> (station: String?, text: String?) {
+    /// Reading Morse code takes a moment, which mustn't hold up the sound. Without `waiting`, this is what had been read before.
+    func decoded(waiting: Bool = true) -> (station: String?, text: String?) {
         if let rds { return (rds.name, rds.text) }
+        if let morse { morse.text.read(waiting: waiting); return (nil, morse.text.text) }
         guard !listened.isEmpty else { return (nil, nil) }
-        if signal.mode == .cw { return (nil, Morse.read(listened, tones: 450...950)?.text) }
         // Beacons repeat two or three letters, keyed at 1020 Hz, or 400 Hz on some older ones.
         if listened.count > named + Int(LoopStore.rate * 3) || listened.count < named {
             named = listened.count
@@ -121,6 +126,9 @@ final class LoopTap {
         }
         return (name, nil)
     }
+
+    /// Reads all Morse code up to now.
+    func readMorse() { morse?.text.read(waiting: true) }
 
     /// A short silence, where a longer one was left out.
     func pause(_ seconds: Double) { samples += [Int16](repeating: 0, count: Int(seconds * LoopStore.rate)) }
