@@ -129,12 +129,16 @@ enum BandPlan {
     struct Landmark {
         let hz: Double; let name: String; let category: Category; let mode: Mode; var width = 400.0
         /// Down here power supplies make noise everywhere, so a name counts only after the signal has proved it.
-        var needsProof: Bool { hz < 100_000 }
+        var needsProof: Bool { hz < 100_000 || teletype != nil }
+        /// Read letter by letter, for as long as it takes.
+        var teletype: (kind: Teletype.Kind, shift: Double)? {
+            name.hasPrefix("NAVTEX") ? (.navtex, 170) : name.hasPrefix("Teletype") ? (.weather, hz < 200_000 ? 85 : 450) : nil
+        }
         var isNavy: Bool { name.hasPrefix("Submarine") }
         var isProject: Bool { name == "International beacon project" }
         var isClock: Bool { name.contains("time signal") }
         /// Texts that the app can read, so it needs to keep no sound.
-        var isText: Bool { ["FT8", "FT4", "APRS", "ACARS", "packet"].contains { name.contains($0) } }
+        var isText: Bool { teletype != nil || ["FT8", "FT4", "APRS", "ACARS", "packet"].contains { name.contains($0) } }
         /// Machines talking to machines.
         var isData: Bool { category == .digital || ["ACARS", "AIS", "VDL2"].contains { name.contains($0) } }
     }
@@ -152,6 +156,8 @@ enum BandPlan {
         } +
         digital("FT8", .usb, 1.840, 3.573, 5.357, 7.074, 10.136, 14.074, 18.100, 21.074, 24.915, 28.074, 144.174)
         + digital("FT4", .usb, 10.140, 14.080, 18.104, 21.140, 24.919, 28.180)
+        + [490_000, 518_000].map { Landmark(hz: $0, name: "NAVTEX, safety messages for ships", category: .digital, mode: .cw, width: 300) }
+        + [147_300, 4_583_000, 7_646_000, 10_100_800, 11_039_000, 14_467_300].map { Landmark(hz: $0, name: "Teletype, German weather service", category: .digital, mode: .cw, width: 300) }
         + digital("Pictures (SSTV)", .lsb, 3.735, 7.165) + digital("Pictures (SSTV)", .usb, 14.230, 21.340, 28.680) + [
             .init(hz: 60_000, name: "MSF time signal, England", category: .beacon, mode: .cw, width: 150),
             .init(hz: 77_500, name: "DCF77 time signal, Frankfurt", category: .beacon, mode: .cw, width: 200),

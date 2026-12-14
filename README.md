@@ -12,7 +12,7 @@ More at [sdrspy.com](https://sdrspy.com). SDRSpy is an independent project, not 
 
 - **Scans automatically.** It starts when you plug in the receiver, and you never have to tune. With an Airspy HF+ it sweeps the whole range, 9 kHz to 31 MHz and 60 to 260 MHz, in about two minutes, then keeps looking for new signals. The list shows those with something to hear or read; the rest is one click away.
 - **Records conversations.** Whenever you aren't listening live, it patrols the airband, ham radio, marine, CB and other voice bands and records when somebody talks. Stations that never pause are left out by themselves, and you can block any frequency. Recordings not heard yet are shown in bold, like new mail.
-- **Keeps what you want to keep.** Recordings are deleted after a number of days you choose. One click saves one to the library for good, with its frequency, time, strength and your note. FT8, FT4, packet radio and ACARS are kept as text, without the sound.
+- **Keeps what you want to keep.** Recordings are deleted after a number of days you choose. One click saves one to the library for good, with its frequency, time, strength and your note. FT8, FT4, packet radio, ACARS and teletype are kept as text, without the sound.
 - **Reads digital signals** and picks the right decoder by itself; see the table below. While the page with the messages is open, it looks for nothing else.
 - **Sorts what it finds** by kind: radio stations, ham radio, FT8 and digital, aircraft, satellites, beacons.
 - **Names what it can.** FM stations show their own name and the song text they send (RDS), and navigation beacons are named by the identifier they key.
@@ -36,6 +36,8 @@ Names come from the band plan for Europe (ITU Region 1), so they say what a freq
 | Names of aircraft beacons | Their Morse identifier, also through interference | On the air |
 | FT8, FT4 | Every message, also in plain words | On the air, and 60 reference recordings from ft8_lib |
 | Packet radio, APRS | Positions, weather, messages | On the air |
+| Safety messages for ships (NAVTEX, 518 and 490 kHz) | Warnings and forecasts in full, with what they are about. Repeated ones are listed once. | Generated signals |
+| Teletype of the German weather service | The forecasts and measurements as they are sent | Generated signals |
 | Aircraft text messages (ACARS) | The text, with aircraft and flight | Generated signals |
 | Pictures (SSTV) | The picture, line by line: Martin, Scottie, Robot and PD formats | Generated signals and files made by [PySSTV](https://github.com/dnet/pySSTV) |
 | Weather satellites (Meteor-M, LRPT) | Pictures of the Earth, daylight and infrared, as the satellite passes | Generated signals |
@@ -74,7 +76,7 @@ Only one program can use the receiver at a time, so close other radio apps first
 What an RTL-SDR changes:
 
 - It hears 0.5 to 14.5 MHz and everything from 24 MHz up. Of the part above 260 MHz, the app looks at the 70 cm ham band, PMR446 walkie-talkies and the gadgets around 433 and 868 MHz.
-- It misses long wave, the DCF77 clock, the navy transmitters, and 14.5 to 24 MHz with the 17 m and 15 m ham bands.
+- It misses long wave, NAVTEX, the DCF77 clock, the navy transmitters, and 14.5 to 24 MHz with the 17 m and 15 m ham bands.
 - It takes about three minutes for the first look at everything, and is less sensitive on short wave.
 - If both receivers are plugged in, the Airspy explores and the RTL-SDR listens for wireless thermometers and tyre sensors. You can choose another one in the Receiver menu. This has not been tried with both at once yet.
 

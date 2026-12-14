@@ -175,6 +175,7 @@ final class DemoSource: RadioSource {
         .init(hz: 88_500_000, mode: .wfm, level: -48, tone: 440, name: "DEMO ONE", text: "This station is made up", about: .init(type: 1, elsewhere: [91.8e6, 95.3e6, 101.7e6])), .init(hz: 91_200_000, mode: .wfm, level: -55, tone: 587, name: "Atlas FM", text: "Still not a real station", about: .init(type: 24)),
         .init(hz: 99_800_000, mode: .wfm, level: -40, tone: 659, name: "Fake Hit", text: "Now playing: a sine wave", about: .init(type: 10, elsewhere: [89.4e6])), .init(hz: 104_400_000, mode: .wfm, level: -52, tone: 494, name: "NoRadio", about: .init(type: 9, traffic: .distantPast)),
         .init(hz: 14_030_000, mode: .cw, level: -70, tone: 0, text: "CQ CQ DE DEMO DEMO K   "),
+        .init(hz: 518_000, mode: .cw, level: -68, tone: 0, data: .teletype(.navtex)), .init(hz: 7_646_000, mode: .cw, level: -66, tone: 0, data: .teletype(.weather)),
         .init(hz: 113_400_000, mode: .am, level: -60, tone: 1_020, text: "DMO       ", data: .beacon(bearing: 63)),
         .init(hz: 124_350_000, mode: .am, level: -70, tone: 700, every: 25, lasts: 8, speech: "This is a demonstration. Nobody is flying anywhere, and this tower does not exist."),
         .init(hz: 145_650_000, mode: .nfm, level: -66, tone: 600, every: 18, lasts: 9, speech: "Hello from the demo repeater. This conversation is made up by your Mac, over."),
@@ -303,6 +304,7 @@ final class DemoSource: RadioSource {
 enum DemoData: Equatable {
     case ft8, picture, packet, clock
     case beacon(bearing: Double)
+    case teletype(Teletype.Kind)
 
     /// Strength, and change of phase in radians per second, for a block that begins at a moment of UTC.
     func block(at utc: Double) -> [(level: Float, turn: Double)] {
@@ -325,12 +327,18 @@ enum DemoData: Equatable {
             let second = Int(utc) % 60, part = utc - utc.rounded(.down)
             let one = second < 59 && bits[second] == 1
             return (second < 59 && part < (one ? 0.2 : 0.1) ? 0.15 : 1, 0)
+        case .teletype(let kind):
+            let steps = kind == .navtex ? Self.warning : Self.forecast
+            return (1, (steps[Int(utc * 100) % steps.count] ? 1 : -1) * .pi * (kind == .navtex ? 170 : 450))
         case .beacon(let bearing):
             let t = utc.truncatingRemainder(dividingBy: 1), a = 2 * .pi * 30 * t
             return (Float(1 + 0.3 * cos(a - bearing * .pi / 180) + 0.3 * cos(2 * .pi * 9_960 * t + 16 * sin(a))), 0)
         }
     }
 
+    private static let warning = Teletype.sending("ZCZC XA42\nTHIS IS ONLY A DEMONSTRATION.\nONE RUBBER DUCK REPORTED ADRIFT IN POSITION 00-00N 000-00E.\nSHIPS IN THE AREA ARE REQUESTED TO KEEP A STRAIGHT FACE.\nNNNN\n", as: .navtex)
+    private static let forecast = Teletype.sending("ZCZC 042\nFQXX42 DEMO 010000\nTHIS IS ONLY A DEMONSTRATION.\nWIND FROM NOWHERE, FORCE 0. SEA 0 M, FLAT AS A PANCAKE.\nOUTLOOK FOR TOMORROW: MORE OF THE SAME, 1013 HPA.\nNNNN\n", as: .weather)
+        + [Bool](repeating: true, count: 400)
     /// Upper sideband as strength and turning speed, so that it can be mixed to any frequency.
     private static func pick(_ w: [(level: Float, turn: Double)], _ at: Double) -> (level: Float, turn: Double) { at >= 0 && Int(at) < w.count ? w[Int(at)] : (0, 0) }
     private static let rate = 8_000.0

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Reads much weaker Morse code, and reads on when it fades, when somebody sends it unevenly by hand, or when a louder station sends right beside it. While you listen, the text stays, with a new line whenever the other one begins.
+- Reads NAVTEX, the safety messages for ships on 518 and 490 kHz, and the teletype in which the German weather service sends its forecasts on short wave. Both were only checked with generated signals so far.
 - Chooses Morse code by itself when you tune to a part of a ham band that is kept for it.
 - Shows station names, Morse code and everything else it reads also for frequencies you type in or click on the map. The buttons for fine tuning work near signals it knows, where they had no effect.
 - Reads the pressure sensors in car tyres, so far of the type Toyota uses, and groups the wheels of a car.

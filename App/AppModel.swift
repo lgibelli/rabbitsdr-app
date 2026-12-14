@@ -132,7 +132,7 @@ final class AppModel {
         for i in signals.indices where signals[i].category == .beacon && signals[i].station?.count == 1 { signals[i].station = nil }   // misread by an earlier version
         channels = demo ? [] : ((try? JSONDecoder().decode([Channel].self, from: Data(contentsOf: savedChannels))) ?? [])
         recordings = store.recordings
-        messages = mail.newest(Self.messagesShown); picture = nil; satellite = nil; guidance = [:]; clock = nil; ticking = [:]
+        messages = Message.adding(mail.newest(Self.messagesShown), to: []).list; picture = nil; satellite = nil; guidance = [:]; clock = nil; ticking = [:]
         project = demo ? ["OH2B": .init(at: Date().addingTimeInterval(-700), hz: 14.1e6, snr: 14), "CS3B": .init(at: Date().addingTimeInterval(-690), hz: 14.1e6, snr: 9), "4X6TU": .init(at: Date().addingTimeInterval(-3_100), hz: 21.15e6, snr: 6)] : ((try? JSONDecoder().decode([String: BeaconProject.Heard].self, from: Data(contentsOf: savedProject))) ?? [:])
         for i in signals.indices where signals[i].isOnlyText { signals[i].loop = nil }      // kept by an earlier version
         loops.removeAll(except: Set(signals.filter { !$0.isOnlyText }.map(\.id)))
@@ -366,9 +366,9 @@ final class AppModel {
         }
     }
     private func add(_ new: [Message]) {
-        messages.insert(contentsOf: new, at: 0)
-        if messages.count > Self.messagesShown { messages.removeLast(messages.count - Self.messagesShown) }
-        mail.add(new)
+        let (all, added) = Message.adding(new, to: messages)
+        messages = Array(all.prefix(Self.messagesShown))
+        mail.add(added)
     }
     /// Messages from around the frequency being listened to.
     var currentMessages: [Message] {

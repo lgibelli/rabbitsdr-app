@@ -121,9 +121,10 @@ final class Scanner {
         tidy()
         guard satelliteLook() else { return false }
         // Somebody is looking at the messages. Waiting for the next slot leaves a few seconds each time to sweep.
-        if digitalOnly { return digitalVisit() }
+        if digitalOnly { return (!teletypeDue || teletypeVisit()) && digitalVisit() }
         if Date() > projectDue { projectDue = Date().addingTimeInterval(2_400); guard projectVisit() else { return false } }
         if Date() > longWaveDue { longWaveDue = Date().addingTimeInterval(3_600); guard longWaveVisit() else { return false } }
+        if teletypeDue, !teletypeVisit() { return false }
         let chatter = currentPlan.isOn
         if chatter, !patrol(seconds: 45) { return false }
         guard satelliteLook(), digitalVisit() else { return false }
@@ -236,8 +237,9 @@ final class Scanner {
             if s.isByHand { break }
             s.name = kind.rawValue; s.category = .digital; s.snr = max(s.snr, 10)
         case .message(let m):
-            s.text = [m.from, m.text].compactMap { $0 }.joined(separator: ": ")
+            s.text = m.line
             s.snr = max(s.snr, 10)
+            if m.isLong { prove(&s) }
         case .satellite(let t): s.text = t.text; s.snr = max(0, t.quality)
         case .picture(let p) where s.mode == .lrpt:
             guard p.progress >= 1 else { return }
@@ -245,25 +247,28 @@ final class Scanner {
         case .picture(let p): s.text = p.progress < 1 ? "Receiving a picture, \(p.mode), \(Int(p.progress * 100)) %" : "Sent a picture, \(p.mode)"
         case .guidance(.bearing(let degrees, _)): s.text = String(format: "You are %.0f° from this beacon", degrees); s.name = "VOR beacon"
         case .guidance(.landing(let side)): s.text = abs(side) < 0.1 ? "You are on the runway line" : "You are to the \(side < 0 ? "left" : "right") of the runway line"; s.name = "Landing beam (ILS)"
-        case .clock(let t): s.text = "Sent the time: " + t.formatted(date: .abbreviated, time: .shortened); prove()
-        case .navy: s.text = "Recognised by its rhythm, 200 bits a second. The content is encrypted."; prove()
+        case .clock(let t): s.text = "Sent the time: " + t.formatted(date: .abbreviated, time: .shortened); prove(&s)
+        case .navy: s.text = "Recognised by its rhythm, 200 bits a second. The content is encrypted."; prove(&s)
         case .ticking(let t):
             // At this spot, something with a beat once a second and a mark once a minute is the clock.
             guard t.ticks > 8, t.second != nil, s.station == nil else { return }
-            prove()
+            prove(&s)
         case .beacon(let call, let h):
             s.text = "\(call), \(BeaconProject.stations.first { $0.call == call }?.country ?? "")"
             s.snr = h.snr
-        }
-        func prove() {
-            guard let mark = BandPlan.landmark(near: s.hz) else { return }
-            s.name = mark.name; s.category = mark.category
-            s.station = mark.name.split(separator: ", ").last.map(String.init)
         }
         guard !s.isByHand else { if byHand?.hz == s.hz { byHand = s }; return }
         s.lastSeen = Date()
         s.bare = false
         signals[s.id] = s
+    }
+
+    /// What was received shows that the signal really is the one known at this spot.
+    private func prove(_ s: inout Signal) {
+        guard let mark = BandPlan.landmark(near: s.hz) else { return }
+        let parts = mark.name.split(separator: ", ").map(String.init)
+        s.name = mark.name; s.category = mark.category; s.bare = false
+        s.station = mark.teletype?.kind == .navtex ? parts.first : parts.last
     }
 
     private func learn(_ tap: LoopTap, waiting: Bool = true) {
@@ -274,7 +279,7 @@ final class Scanner {
             if let new = rds.info { s.about = s.about ?? StationInfo(); s.about!.learn(new) }
         }
         else if let station { s.station = station; s.category = .beacon }
-        if let text { s.text = text }
+        if let text { s.text = text; if tap.teletype != nil { prove(&s) } }
         if s.isByHand { byHand = s } else { signals[s.id] = s }
     }
 
@@ -307,7 +312,7 @@ final class Scanner {
     private func audible() -> [Double: [Signal]] {
         let plan = currentPlan
         func elsewhere(_ s: Signal) -> Bool { plan.isOn && BandPlan.band(at: s.hz).flatMap(ChatterPlan.place).map(plan.places.contains) == true }
-        return Dictionary(grouping: signals.values.filter { worthRecording($0) && !elsewhere($0) && $0.category != .digital }) { s in
+        return Dictionary(grouping: signals.values.filter { worthRecording($0) && !elsewhere($0) && $0.category != .digital && !$0.isOnlyText }) { s in
             windows.min { abs($0 - s.hz) < abs($1 - s.hz) }!
         }
     }
@@ -429,6 +434,71 @@ final class Scanner {
         return true
     }
 
+    // MARK: Teletype
+
+    /// The same is sent on all frequencies in a group, so the strongest is enough. NAVTEX has an international
+    /// frequency and one for local languages, which fit into one window.
+    private static let teletypes: [[(hz: Double, centre: Double)]] = [
+        [(518_000, 604_000), (490_000, 604_000)], [4_583_000, 7_646_000, 10_100_800].map { ($0, $0 + 100_000) }, [11_039_000, 14_467_300, 147_300].map { ($0, $0 + 100_000) }
+    ]
+    private var teletypeLast = Date().addingTimeInterval(-780), teletypeNext = 0
+    private var teletypeDue: Bool { Date().timeIntervalSince(teletypeLast) > (digitalOnly ? 900 : 1_800) }
+
+    /// Every half hour a few minutes where something is being sent, more often while somebody looks at the messages.
+    private func teletypeVisit() -> Bool {
+        defer { teletypeLast = Date() }
+        for _ in Self.teletypes {
+            let group = Self.teletypes[teletypeNext % Self.teletypes.count].filter { source.reaches($0.centre) }
+            teletypeNext += 1
+            var best: (hz: Double, centre: Double, snr: Float, noise: Float)?
+            for p in group where !interrupted {
+                source.tune(p.centre)
+                guard let x = collect(blocks: 20) else { return false }
+                let spectrum = fft.power(x), bin = Rate.radio / Double(spectrum.count), at = spectrum.count / 2 + Int(((p.hz - p.centre) / bin).rounded()), reach = Int(300 / bin)
+                let quiet = Detector.quietLevel(spectrum), snr = dB(spectrum[(at - reach)...(at + reach)].max()! / quiet)
+                if snr > max(9, best?.snr ?? 0) { best = (p.hz, p.centre, snr, noisePerHertz(quiet, p.centre)) }
+            }
+            guard !interrupted else { return true }
+            guard let best else { continue }
+            guard let gaveText = teletypeStay(best.centre, best.noise) else { return false }
+            if gaveText { break }       // the others have their turn next time
+        }
+        return true
+    }
+    /// Twenty seconds show whether there are letters. If so, it stays until they end, though not for more than five
+    /// minutes or so. Nil if the receiver is gone.
+    private func teletypeStay(_ centre: Double, _ noise: Float) -> Bool? {
+        let marks = BandPlan.landmarks.filter { $0.teletype != nil && abs($0.hz - centre) < Detector.usable }, now = Date()
+        callbacks.activity(.decoding(marks[0].hz, marks[0].teletype?.kind == .navtex ? "safety messages for ships" : "the weather service’s teletype"), nil)
+        let taps = marks.map { m -> LoopTap in
+            let id = "\(Int((m.hz / 100).rounded()))-\(m.mode.rawValue)"
+            return tap(signals[id] ?? Signal(id: id, hz: m.hz, mode: m.mode, name: m.name, band: BandPlan.band(at: m.hz)?.name ?? "", category: m.category, snr: 10, firstSeen: now, lastSeen: now), centre)
+        }
+        let readers = taps.compactMap(\.teletype)
+        source.tune(centre)
+        var told = now
+        while Date().timeIntervalSince(now) < 330, !interrupted {
+            guard let x = source.read() else { return nil }
+            let time = Date()
+            DispatchQueue.concurrentPerform(iterations: taps.count) { _ = taps[$0].process(x, noise: noise, at: time) }
+            guard time.timeIntervalSince(told) > 2 else { continue }
+            told = time
+            mergeFinishedLoops()
+            let waited = time.timeIntervalSince(now)
+            if waited > 20, !readers.contains(where: { $0.quiet.map { $0 < 25 } ?? false }) { break }
+        }
+        for t in taps {
+            t.decoders.forEach { $0.finish() }
+            guard t.teletype?.text != nil else { continue }
+            // Otherwise it isn't worth a place in the list.
+            if signals[t.signal.id] == nil { signals[t.signal.id] = t.signal }
+            learn(t)
+        }
+        mergeFinishedLoops()
+        publish()
+        return readers.contains { $0.text != nil }
+    }
+
     // MARK: International beacons
 
     private var projectDue = Date().addingTimeInterval(600), projectNext = 0
@@ -514,7 +584,7 @@ final class Scanner {
             end = Date(timeIntervalSince1970: begin + (both ? 30.15 : 15.15))
         }
         guard !interrupted else { return true }
-        let marks = BandPlan.landmarks.filter { $0.isData && !$0.name.contains("AIS") && !$0.name.contains("VDL2") && !$0.name.contains("SSTV") && abs($0.hz - place.centre) < Detector.usable }
+        let marks = BandPlan.landmarks.filter { $0.isData && $0.teletype == nil && !$0.name.contains("AIS") && !$0.name.contains("VDL2") && !$0.name.contains("SSTV") && abs($0.hz - place.centre) < Detector.usable }
         callbacks.activity(.decoding(place.centre, place.slot ? "FT8" : place.centre > 140e6 ? "APRS" : "ACARS"), nil)
         source.tune(place.centre)
         guard let x = collect(blocks: 5) else { return false }

@@ -74,6 +74,7 @@ final class LoopTap {
     /// For the names of beacons. Longer than a loop's visit, so that slow identifiers fit in.
     private var listened: [Float] = []
     private let morse: (text: MorseText, reduce: FIR)?
+    let teletype: TeletypeReader?
     /// What a beacon calls itself, and how much had been heard when it was last looked for.
     private var name: String?, named = 0
 
@@ -82,7 +83,8 @@ final class LoopTap {
         self.decoders = decoders
         demodulator = Demodulator(mode: signal.mode, offset: signal.hz - centre)
         rds = signal.mode == .wfm ? RDS() : nil
-        morse = signal.mode == .cw ? (MorseText(), FIR(lowpass(cutoff: 10_500, rate: Rate.audio, taps: 65), by: 2)) : nil
+        teletype = decoders.lazy.compactMap { $0 as? TeletypeReader }.first
+        morse = signal.mode == .cw && teletype == nil ? (MorseText(), FIR(lowpass(cutoff: 10_500, rate: Rate.audio, taps: 65), by: 2)) : nil
     }
 
     /// `noise` is the power one hertz of empty spectrum carries.
@@ -117,6 +119,7 @@ final class LoopTap {
     /// Reading Morse code takes a moment, which mustn't hold up the sound. Without `waiting`, this is what had been read before.
     func decoded(waiting: Bool = true) -> (station: String?, text: String?) {
         if let rds { return (rds.name, rds.text) }
+        if let teletype { return (nil, teletype.text) }
         if let morse { morse.text.read(waiting: waiting); return (nil, morse.text.text) }
         guard !listened.isEmpty else { return (nil, nil) }
         // Beacons repeat two or three letters, keyed at 1020 Hz, or 400 Hz on some older ones.

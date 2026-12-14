@@ -10,7 +10,7 @@ struct SettingsView: View {
             Section("Recordings") {
                 Stepper(value: $model.keepDays, in: 1...90) { Text("Delete after \(model.keepDays) \(model.keepDays == 1 ? "day" : "days")") }
                 Text("Recordings saved to the library are never deleted automatically. The library uses \(size(sizes.saved)), everything else \(size(sizes.other)).").font(.callout).foregroundStyle(.secondary)
-                Text("FT8, FT4, packet radio and ACARS are kept as text only, and deleted after the same time.").font(.callout).foregroundStyle(.secondary)
+                Text("FT8, FT4, packet radio, ACARS and teletype are kept as text only, and deleted after the same time.").font(.callout).foregroundStyle(.secondary)
                 Button("Show Library in Finder") { model.showLibrary() }
             }
             Section("Conversations") {

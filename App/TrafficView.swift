@@ -18,7 +18,7 @@ struct MessagesPage: View {
         var start: Date { switch self { case .quarter: Date(timeIntervalSinceNow: -900); case .hour: Date(timeIntervalSinceNow: -3_600); case .day: Date(timeIntervalSinceNow: -86_400); case .all: .distantPast } }
     }
 
-    private static func band(_ m: Message) -> String { BandPlan.band(at: m.hz)?.name ?? "" }
+    private static func band(_ m: Message) -> String { m.isLong ? m.kind.rawValue : BandPlan.band(at: m.hz)?.name ?? "" }
 
     var body: some View {
         let start = span.start, recent = model.messages.filter { $0.time >= start }, bands = Set(recent.map(Self.band)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }

@@ -2,7 +2,7 @@ import Foundation
 
 /// One message received in a digital mode.
 struct Message: Identifiable, Codable, Equatable {
-    enum Kind: String, Codable { case ft8 = "FT8", ft4 = "FT4", aprs = "APRS", packet = "Packet", acars = "ACARS" }
+    enum Kind: String, Codable { case ft8 = "FT8", ft4 = "FT4", aprs = "APRS", packet = "Packet", acars = "ACARS", navtex = "NAVTEX", teletype = "Teletype" }
     var id = UUID()
     var time: Date
     var hz: Double
@@ -41,7 +41,45 @@ extension Message {
         case .aprs: return latitude.map { String(format: "At %.3f° %@, %.3f° %@", abs($0), $0 < 0 ? "S" : "N", abs(longitude ?? 0), (longitude ?? 0) < 0 ? "W" : "E") } ?? ""
         case .packet: return to.map { "To \($0)" } ?? ""
         case .acars: return "Between an airliner and its company"
+        case .navtex:
+            guard let from, from.count == 4 else { return "Safety message for ships, its beginning was missed" }
+            let letters = Array(from), about: [Character: String] = [
+                "A": "Navigational warning", "B": "Weather warning", "C": "Ice report", "D": "Search and rescue, or piracy", "E": "Weather forecast", "F": "Pilot service", "G": "About ship positions (AIS)",
+                "H": "About navigation by LORAN", "J": "About satellite navigation", "K": "About navigation", "L": "Navigational warning", "V": "Notice to fishermen", "W": "Notice to fishermen", "Z": "Nothing new"]
+            return (about[letters[1]] ?? "Safety message for ships") + (letters[0] == "_" ? "" : ", from transmitter \(letters[0])") + (from.hasSuffix("00") ? ", urgent" : "")
+        case .teletype:
+            // The heading is the one all weather services use among themselves.
+            guard let from else { return "From the weather service, its beginning was missed" }
+            let about: [(String, String)] = [("FQ", "Forecast for the sea"), ("W", "Weather warning"), ("F", "Weather forecast"), ("SM", "Measurements from weather stations"), ("SI", "Measurements from weather stations"),
+                                             ("SS", "Measurements from ships and buoys"), ("SN", "Measurements from weather stations"), ("SX", "Weather report"), ("S", "Measurements"), ("N", "Notice"), ("A", "Description of the weather")]
+            return about.first { from.hasPrefix($0.0) }?.1 ?? "From the weather service"
         }
+    }
+
+    /// Longer than one line, so it needs a place of its own.
+    var isLong: Bool { kind == .navtex || kind == .teletype }
+    /// For lists, where a message has only one line.
+    var line: String { isLong ? text.onOneLine : [from, text].compactMap { $0 }.joined(separator: ": ") }
+
+    /// Safety messages are sent again every few hours, and the weather service sends the same on several frequencies.
+    func repeats(_ old: Message) -> Bool {
+        guard isLong, kind == old.kind, let from, from == old.from, !from.contains("_"), abs(time.timeIntervalSince(old.time)) < 43_200 else { return false }
+        // The number 00 is for what can't wait, and is used for one message after the other.
+        guard from.hasSuffix("00"), kind == .navtex else { return true }
+        let a = text.prefix(60), b = old.text.prefix(60)
+        return zip(a, b).filter { $0 == $1 || $0 == "_" || $1 == "_" }.count * 10 >= max(a.count, b.count) * 9
+    }
+    private var gaps: Int { text.filter { $0 == "_" }.count + (text.hasSuffix(" …") ? 10_000 : 0) }
+
+    /// Puts new messages in front of those already there, both newest first. Of a repeated one the better copy stays.
+    static func adding(_ new: [Message], to list: [Message]) -> (list: [Message], added: [Message]) {
+        guard new.contains(where: \.isLong) else { return (new + list, new) }
+        var list = list, added: [Message] = []
+        for m in new.reversed() {
+            if let i = list.firstIndex(where: m.repeats) { if list[i].gaps <= m.gaps { continue }; list.remove(at: i) }
+            list.insert(m, at: 0); added.insert(m, at: 0)
+        }
+        return (list, added)
     }
 }
 
@@ -94,6 +132,7 @@ enum Decoders {
             if live && band?.name == "Airband" || mark?.name.contains("ACARS") == true { return [ACARS(hz: s.hz, emit: emit)] }
             return []
         case .cw:
+            if let t = mark?.teletype { return [TeletypeReader(t.kind, shift: t.shift, hz: mark!.hz, emit: emit)] }
             if mark?.isNavy == true { return [NavyRhythm(emit: emit)] }
             if mark?.isProject == true { return [BeaconTurns(hz: s.hz, emit: emit)] }
             if abs(s.hz - 77_500) < 200 { return [TimeSignal(emit: emit)] }

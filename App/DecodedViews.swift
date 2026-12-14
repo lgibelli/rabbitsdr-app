@@ -16,13 +16,17 @@ struct MessagesView: View {
                 TableColumn("Time") { m in
                     Text(m.time, format: Calendar.current.isDateInToday(m.time) ? .dateTime.hour().minute().second() : .dateTime.day().month(.abbreviated).hour().minute()).monospacedDigit().lineLimit(1)
                 }.width(min: 66, ideal: 90, max: 120)
-                TableColumn("Mode") { Text($0.kind.rawValue) }.width(52)
+                TableColumn("Mode") { Text($0.kind.rawValue) }.width(60)
                 TableColumn("Frequency") { Text(String(format: "%.3f", $0.hz / 1e6)).monospacedDigit() }.width(66)
-                TableColumn("Message") { m in Text([m.from, m.text].compactMap { $0 }.joined(separator: ": ")).fontWeight(.medium).lineLimit(1).help(m.text).textSelection(.enabled) }
+                TableColumn("Message") { m in Text(m.line).fontWeight(.medium).lineLimit(1).help(m.text).textSelection(.enabled) }
                 TableColumn("What it means") { m in Text(m.meaning).foregroundStyle(.secondary).lineLimit(1).help(m.meaning) }
                 TableColumn("Strength") { m in Text(m.snr.map { "\(Int($0)) dB" } ?? "").monospacedDigit() }.width(58)
             }
             .onChange(of: selected) { if let pick, let m = messages.first(where: { $0.id == selected }) { pick(m) } }
+            if let m = messages.first(where: { $0.id == selected }), m.isLong {
+                Divider()
+                LongText(text: m.text).frame(height: 150)
+            }
         }
     }
 }
@@ -45,6 +49,7 @@ struct DecodedPanel: View {
                 if let p = model.picture, p.signal == s.id { PictureView(picture: p.picture) }
                 else if let g = model.guidance[s.id] { GuidanceView(guidance: g, station: s.station) }
                 else if BandPlan.landmark(near: s.hz)?.isClock == true { ClockView(signal: s) }
+                else if BandPlan.landmark(near: s.hz)?.teletype != nil { TeletypeView(signal: s).id(s.id) }
                 else if s.mode == .cw { MorseView(signal: s) }
                 else if s.mode == .lrpt { SatelliteWaitView(state: model.satellite.flatMap { $0.signal == s.id && Date().timeIntervalSince($0.at) < 30 ? $0.state : nil }) }
                 else { MessagesView(messages: model.currentMessages, waiting: "Waiting for a message", detail: waiting(s)) }
@@ -136,6 +141,46 @@ private struct MorseView: View {
         } else {
             ContentUnavailableView("Listening for Morse code", systemImage: "ellipsis",
                                    description: Text("Letters appear here once the sender’s speed is clear, usually after ten seconds. A new line means a pause, often because the other one begins."))
+        }
+    }
+}
+
+/// A text of many lines, the way a teletype printed it.
+private struct LongText: View {
+    let text: String
+    var body: some View { ScrollView { Text(text).monospaced().textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 10) } }
+}
+
+/// What is being sent right now, next to the messages that came in whole.
+private struct TeletypeView: View {
+    @Environment(AppModel.self) private var model
+    let signal: Signal
+    @State private var chosen = "now"
+
+    var body: some View {
+        let messages = model.currentMessages
+        HStack(spacing: 0) {
+            if !messages.isEmpty {
+                List(selection: $chosen) {
+                    Text("On the air now").tag("now")
+                    ForEach(messages) { m in
+                        VStack(alignment: .leading) {
+                            Text(m.meaning).lineLimit(2)
+                            Text(m.time, format: .dateTime.weekday().hour().minute()).font(.callout).foregroundStyle(.secondary)
+                        }
+                        .help(m.meaning).tag(m.id.uuidString)
+                    }
+                }
+                .frame(width: 270)
+                Divider()
+            }
+            if let m = messages.first(where: { $0.id.uuidString == chosen }) { LongText(text: m.text) }
+            else if model.playing == .live, let text = signal.text { LongText(text: text).defaultScrollAnchor(.bottom) }
+            else {
+                ContentUnavailableView("Waiting for text", systemImage: "printer",
+                                       description: Text("The first letters appear about ten seconds after a transmission begins. " + (BandPlan.landmark(near: signal.hz)?.teletype?.kind == .navtex
+                                           ? "The stations take turns of ten minutes, so it may stay quiet until the next one in reach has its turn." : "The weather service sends nearly all the time.")))
+            }
         }
     }
 }

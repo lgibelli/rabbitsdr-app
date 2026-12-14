@@ -296,7 +296,7 @@ private struct SignalRow: View {
                         .foregroundStyle(s.category.color).frame(width: 26)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(megahertz(s.hz)).font(.title3.weight(.semibold)).monospacedDigit()
-                        Text(s.station.map { s.mode == .wfm ? $0 : "\(s.name), identifies as \($0)" } ?? (s.bare ? "\(s.title): carrier only, probably interference" : s.playable ? (s.mode == .wfm ? s.name : "\(s.title), \(s.mode.title)") : "\(s.title), too wide for this receiver to play"))
+                        Text(s.station.map { s.mode == .wfm ? $0 : s.name.components(separatedBy: ", ").contains($0) ? s.name : "\(s.name), identifies as \($0)" } ?? (s.bare ? "\(s.title): carrier only, probably interference" : s.playable ? (s.mode == .wfm ? s.name : "\(s.title), \(s.mode.title)") : "\(s.title), too wide for this receiver to play"))
                             .font(.callout).foregroundStyle(s.station != nil && s.mode == .wfm ? .primary : .secondary).lineLimit(1)
                     }
                     if let text = s.text {
@@ -385,7 +385,7 @@ struct PlayerView: View {
                     if model.playing == .live { WaterfallView(signal: s) } else { LoopView() }
                     if let w = model.playingRecording?.words, !w.text.isEmpty {
                         Text(w.text).lineLimit(3).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).help("Written down by the Mac, so expect mistakes.")
-                    } else if let text = s.text, model.playing != .live || s.mode != .cw || BandPlan.landmark(near: s.hz) != nil {     // live Morse code has its own place above
+                    } else if let text = s.text, model.playing != .live || s.mode != .cw || BandPlan.landmark(near: s.hz).map({ $0.teletype == nil }) == true {     // live Morse code and teletype have their own place above
                         Text(text.onOneLine).font(s.mode == .cw ? .body.monospaced() : .body).lineLimit(1).truncationMode(s.mode == .cw ? .head : .tail)
                             .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                     }

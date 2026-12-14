@@ -266,7 +266,7 @@ struct MorseReader {
         }
     }
     /// The logarithm of the Bessel function that describes the strength of a tone in noise.
-    private static func bessel(_ q: Float) -> Float { q < 2 ? log(1 + q * q / 4 + q * q * q * q / 64) : q - 0.5 * log(2 * .pi * q) + 0.125 / q }
+    static func bessel(_ q: Float) -> Float { q < 2 ? log(1 + q * q / 4 + q * q * q * q / 64) : q - 0.5 * log(2 * .pi * q) + 0.125 / q }
 
     /// The logarithm of how likely a length is, if `usual` units are meant.
     private static func lengths(_ usual: Double, _ spread: Double, _ range: ClosedRange<Double>) -> [(Int, Float)] {
