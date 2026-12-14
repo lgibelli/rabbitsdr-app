@@ -19,6 +19,16 @@ struct Craft: Identifiable, Equatable {
     /// Where it has been, oldest first.
     var track: [Spot] = []
     struct Spot: Equatable { let latitude: Double, longitude: Double, time: Date }
+    /// How far it is from here over the ground, in kilometres, and in which direction to look, clockwise from north.
+    private(set) var away: Away?
+    struct Away: Equatable { let distance: Double, direction: Double }
+
+    mutating func measure(from here: Globe?) {
+        guard let here, let y = latitude, let x = longitude else { away = nil; return }
+        let r = Double.pi / 180, a = here.latitude * r, b = y * r, turn = (x - here.longitude) * r
+        let way = atan2(sin(turn) * cos(b), cos(a) * sin(b) - sin(a) * cos(b) * cos(turn)) / r
+        away = Away(distance: Self.distance((here.latitude, here.longitude), (y, x)), direction: way < 0 ? way + 360 : way)
+    }
 
     mutating func move(to y: Double, _ x: Double, at time: Date) {
         latitude = y; longitude = x; placed = time

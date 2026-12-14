@@ -466,7 +466,7 @@ final class AppModel {
         scanner?.watch(t)
     }
     func forgetCrafts() { crafts = [] }
-    private func received(_ c: [Craft]) { if watching != nil, page == .crafts { crafts = c } }
+    private func received(_ c: [Craft]) { if watching != nil, page == .crafts { let here = place; crafts = c.map { var c = $0; c.measure(from: here); return c } } }
 
     private func received(_ b: Burst) {
         if let r = Sensors.read(b) {

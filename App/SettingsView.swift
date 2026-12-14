@@ -28,8 +28,8 @@ struct SettingsView: View {
                 TextField("Where you are", text: $model.typedPlace, prompt: Text("JO62QN or 52.5, 13.4"))
                 Group {
                     if !model.typedPlace.isEmpty, Globe(model.typedPlace) == nil { Text("Type a locator such as JO62QN, or latitude and longitude such as 52.5, 13.4.").foregroundStyle(.red) }
-                    else if model.typedPlace.isEmpty, let city = model.place?.name { Text("Pass times are worked out for \(city), the city of your time zone. With your own place they are exact.") }
-                    else { Text("For the times of the passes. It stays on this Mac.") }
+                    else if model.typedPlace.isEmpty, let city = model.place?.name { Text("Pass times are worked out for \(city), the city of your time zone. With your own place they are exact, and so are the distances to planes and ships.") }
+                    else { Text("For the times of the passes, and for how far planes and ships are from you. It stays on this Mac.") }
                 }.font(.callout).foregroundStyle(.secondary)
                 Text("The app looks for them about once a minute, but not while you listen to a frequency or to the sensors. During a pass, up to a quarter of an hour, nothing else is received. Keep the antenna away from the Mac's power adapter, which can make noise on the satellites' frequency. With the Airspy, one processor core is kept busy as well, because that can make the adapter quieter.").font(.callout).foregroundStyle(.secondary)
                 Text("Once a day it gets the satellites' orbits from celestrak.org.").font(.callout).foregroundStyle(.secondary)

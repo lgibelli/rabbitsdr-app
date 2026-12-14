@@ -64,12 +64,18 @@ struct CraftsView: View {
             if let d = c.doing { Text(d) }
             if let d = c.destination { Text("Going to \(d)") }
             if let way = c.way { Text(way) }
+            if let a = c.away {
+                Text("\(Self.kilometres(a.distance)) from \(model.place?.name ?? "you"), to the \(Compass.name(a.direction))")
+                if model.place?.name != nil, !model.isDemo { SettingsLink { Text("Set My Place") }.controlSize(.small) }
+            }
             if let v = c.climb, abs(v) >= 1 { Text(String(format: "%@ %.0f m a second", v > 0 ? "Climbing" : "Descending", abs(v))) }
             Text("\(c.messages) \(c.messages == 1 ? "message" : "messages"), the last one \(ago(c.lastSeen))")
             if !model.isDemo { LinkRow(links: c.links) }
         }
         .font(.callout).padding(12).frame(maxWidth: 260, alignment: .leading).background(.regularMaterial, in: .rect(cornerRadius: 8))
     }
+
+    private static func kilometres(_ d: Double) -> String { d < 10 ? "\(d.formatted(.number.precision(.fractionLength(1)))) km" : "\(Int(d.rounded()).formatted()) km" }
 
     private var table: some View {
         Table(model.crafts.sorted(using: order), selection: $chosen, sortOrder: $order) {
@@ -80,6 +86,7 @@ struct CraftsView: View {
             } else {
                 TableColumn("Going to", value: \.sortDestination) { c in Text(c.destination ?? "") }.width(min: 80, ideal: 140)
             }
+            TableColumn("Distance", value: \.sortDistance) { c in Text(c.away.map { Self.kilometres($0.distance) } ?? "").monospacedDigit().help(c.away.map { "To the \(Compass.name($0.direction)) of \(model.place?.name ?? "you")" } ?? "It hasn’t said where it is.") }.width(min: 65, ideal: 80)
             TableColumn("Speed", value: \.sortSpeed) { c in Text(c.speed.map { kind == .planes ? "\(Int($0)) km/h" : String(format: "%.1f knots", $0 / 1.852) } ?? "").monospacedDigit() }.width(min: 70, ideal: 90)
             TableColumn("Direction") { c in Text(c.course.map(Compass.name) ?? "") }.width(min: 70, ideal: 90)
             TableColumn("Strength", value: \.snr) { c in Text("\(Int(c.snr)) dB").monospacedDigit() }.width(min: 60, ideal: 70)
@@ -101,6 +108,8 @@ extension Craft {
     var sortHeight: Double { isOnGround ? -1 : height ?? -2 }
     var sortDestination: String { destination ?? "" }
     var sortSpeed: Double { speed ?? -1 }
+    /// Those that haven't said where they are come last.
+    var sortDistance: Double { away?.distance ?? .infinity }
     /// Speed, direction and height in one line.
     var way: String? {
         let parts = [speed.map { v in kind == .plane ? "\(Int(v)) km/h" : String(format: "%.1f knots", v / 1.852) }, course.map { "towards the \(Compass.name($0))" }, isOnGround ? "on the ground" : height.map { "\(Int($0).formatted()) m high" }].compactMap { $0 }

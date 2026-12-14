@@ -83,6 +83,19 @@ final class CraftTests: XCTestCase {
         XCTAssertEqual(planes.all[1]!.latitude!, 54, accuracy: 0.001)
     }
 
+    func testDistanceAndDirectionFromHere() {
+        var c = Craft(id: "F0D001", kind: .plane)
+        c.measure(from: Globe("52, 13")); XCTAssertNil(c.away)
+        c.move(to: 53, 13, at: Date()); c.measure(from: Globe("52, 13"))
+        XCTAssertEqual(c.away!.distance, 111.2, accuracy: 0.2); XCTAssertEqual(c.away!.direction, 0, accuracy: 0.01)
+        c.move(to: 52, 12, at: Date()); c.measure(from: Globe("52, 13"))
+        XCTAssertEqual(c.away!.distance, 68.5, accuracy: 0.2); XCTAssertEqual(c.away!.direction, 270.4, accuracy: 0.1)
+        // Over the date line.
+        c.move(to: 0, -179, at: Date()); c.measure(from: Globe("0, 179"))
+        XCTAssertEqual(c.away!.distance, 222.4, accuracy: 0.4); XCTAssertEqual(c.away!.direction, 90, accuracy: 0.01)
+        c.measure(from: nil); XCTAssertNil(c.away)
+    }
+
     // MARK: Ships
 
     /// Examples from "AIVDM/AIVDO protocol decoding" by Eric S. Raymond, in their usual text form.
