@@ -160,7 +160,7 @@ struct RecordingRow: View {
         .background(active ? AnyShapeStyle(r.category.color.opacity(0.16)) : over ? AnyShapeStyle(.primary.opacity(0.05)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 8))
         .onHover { over = $0 }
         .contextMenu {
-            Button("Listen Live Here") { model.listen(hz: r.hz, mode: r.mode) }.disabled(!model.running)
+            Button("Tune In") { model.listen(hz: r.hz, mode: r.mode) }.disabled(!model.running)
             ShareLink("Share…", item: model.file(r))
             Button(r.heard ? "Mark as Not Heard" : "Mark as Heard") { model.mark([r], heard: !r.heard) }
             Button("Mark All as Heard") { model.mark(inLibrary ? model.library : model.page == .chatter ? model.chatter : model.everything, heard: true) }

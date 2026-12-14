@@ -16,7 +16,8 @@ More at [sdrspy.com](https://sdrspy.com). SDRSpy is an independent project, not 
 - **Reads digital signals** and picks the right decoder by itself; see the table below. While the page with the messages is open, it looks for nothing else.
 - **Sorts what it finds** by kind: radio stations, ham radio, FT8 and digital, aircraft, satellites, beacons. Each page has a slider that hides weak signals.
 - **Names what it can.** FM stations show their own name and the song text they send (RDS), and navigation beacons are named by the identifier they key.
-- **Plays any signal live** when you click it, with a waterfall of its surroundings. FM, narrow FM, AM, USB, LSB and CW.
+- **Plays what it recorded** when you click a signal, and shows the shape of the sound. **Tune In**, on the right, goes to the frequency and plays it live, with a waterfall of its surroundings. FM, narrow FM, AM, USB, LSB and CW.
+- **Explains how it works.** For each kind of signal the app says in plain words what travels through the air, why it is done that way, and how it reads it. With an aircraft beacon you see the two waves that tell where you are, as they arrive.
 - **Writes down what people say** in recorded conversations, with the speech recogniser of macOS. This happens on your Mac and can be switched off. Radio is hard to understand, so expect mistakes.
 - **Cleans up voices** with a neural network made for speech, [DPDFNet](https://github.com/ceva-ip/DPDFNet), live and in recordings. You choose how much noise goes, and the app remembers it, and the volume, for each frequency. Recordings are stored unfiltered.
 - **Knows famous signals**, from the DCF77 clock near Frankfurt to the transmitters that reach submarines, with the times when they are on the air.
@@ -43,7 +44,7 @@ Names come from the band plan for Europe (ITU Region 1), so they say what a freq
 | Pictures (SSTV) | The picture, line by line: Martin, Scottie, Robot and PD formats | Generated signals and files made by [PySSTV](https://github.com/dnet/pySSTV) |
 | Weather satellites (Meteor-M, LRPT) | Pictures of the Earth, daylight and infrared, as the satellite passes | Generated signals |
 | Times of their passes | When, how high and in which direction | 35 passes over Berlin compared with [Heavens-Above](https://www.heavens-above.com): times within 5 seconds, heights within 1° |
-| VOR navigation beacons | Your direction from the beacon | On the air. Whether the direction is right was checked with generated signals. |
+| VOR navigation beacons | Your direction from the beacon, with the two waves it is measured from | On the air. The direction was right for the one beacon compared with a map. |
 | International Beacon Project | Which of the 18 beacons around the world get through | Generated signals |
 | Landing beams (ILS) | Which side of the runway line you are on | Generated signals |
 | DCF77 clock | Time and date, added up over several minutes when it is weak | Generated signals |

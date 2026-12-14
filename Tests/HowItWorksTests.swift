@@ -1,0 +1,35 @@
+import XCTest
+
+final class HowItWorksTests: XCTestCase {
+    private func of(_ mhz: Double, _ mode: Mode, _ category: Category = .other) -> HowItWorks {
+        .of(Signal(id: "t", hz: mhz * 1e6, mode: mode, name: "", band: "", category: category, snr: 10, firstSeen: Date(), lastSeen: Date()))
+    }
+    func testEverySignalIsExplainedAsWhatItIs() {
+        for (mhz, mode, right) in [(113.4, Mode.am, HowItWorks.vor), (117.95, .am, .vor), (108.0, .am, .vor), (108.2, .am, .vor), (110.05, .am, .vor), (112.3, .am, .vor),
+                                   (108.1, .am, .landing), (108.15, .am, .landing), (110.3, .am, .landing), (111.95, .am, .landing), (109.5004, .am, .landing),
+                                   (0.36, .am, .beacon), (0.0775, .cw, .dcf77), (0.06, .cw, .clock), (9.996, .cw, .clock), (10.0, .am, .standard), (0.0234, .cw, .navy), (0.0172, .cw, .morse),
+                                   (14.074, .usb, .ft8), (14.08, .usb, .ft4), (14.23, .usb, .sstv), (14.1, .cw, .beaconProject), (14.02, .cw, .morse), (14.2, .usb, .sideband), (7.1, .lsb, .sideband),
+                                   (144.8, .nfm, .packet), (145.825, .nfm, .packet), (145.5, .nfm, .narrow), (131.725, .am, .acars), (136.975, .am, .unread), (161.975, .nfm, .unread),
+                                   (0.518, .cw, .navtex), (4.583, .cw, .teletype), (0.1473, .cw, .teletype), (137.1, .lrpt, .weatherSatellite), (99.8, .wfm, .radio), (0.999, .am, .broadcast), (6.07, .am, .broadcast),
+                                   (124.3, .am, .airband), (121.5, .am, .airband), (27.185, .nfm, .narrow), (178.352, .none, .dab)] {
+            XCTAssertEqual(of(mhz, mode).name, right.name, "\(mhz) MHz")
+        }
+    }
+    func testAllFrequenciesWithAUseHaveAnExplanationThatFits() {
+        for m in BandPlan.landmarks {
+            let h = HowItWorks.of(Signal(id: "t", hz: m.hz, mode: m.mode, name: m.name, band: "", category: m.category, snr: 10, firstSeen: Date(), lastSeen: Date()))
+            if m.isData { XCTAssertFalse([HowItWorks.narrow, .airband, .sideband, .morse].contains(h), m.name) }
+            XCTAssertLessThan(h.kind.count, 60, "has to fit on one line: \(h.kind)")
+        }
+    }
+    func testWhatWasReceivedCountsMoreThanWhatUsuallyIsThere() {
+        let s = Signal(id: "t", hz: 145.5e6, mode: .nfm, name: "", band: "", category: .ham, snr: 10, firstSeen: Date(), lastSeen: Date())
+        XCTAssertEqual(HowItWorks.of(s, read: nil, guidance: nil, picture: false), .narrow)
+        XCTAssertEqual(HowItWorks.of(s, read: nil, guidance: nil, picture: true), .sstv)
+        XCTAssertEqual(HowItWorks.of(s, read: .aprs, guidance: nil, picture: false), .packet)
+        XCTAssertEqual(HowItWorks.of(s, read: nil, guidance: .landing(0, tones: .zero), picture: false), .landing)
+    }
+    func testDirectionsHaveNames() {
+        XCTAssertEqual([0.0, 22, 23, 170, 337, 338, 359.9].map(Compass.name), ["north", "north", "north-east", "south", "north-west", "north", "north"])
+    }
+}

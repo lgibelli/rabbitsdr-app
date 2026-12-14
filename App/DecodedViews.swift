@@ -5,9 +5,11 @@ struct MessagesView: View {
     @Environment(AppModel.self) private var model
     var messages: [Message]
     var waiting = "Nothing read yet"
-    var detail = "The receiver visits the digital frequencies in turn. Click one to stay there."
+    var detail = "The receiver visits the digital frequencies in turn. Tune in to one to stay there."
     /// What a click on a message does, if anything.
     var pick: ((Message) -> Void)?
+    /// Leaves out what the page says anyway, so that the messages themselves have room.
+    var isNarrow = false
     @State private var selected: UUID?
 
     var body: some View {
@@ -17,8 +19,10 @@ struct MessagesView: View {
                     TableColumn("Time") { m in
                         Text(m.time, format: Calendar.current.isDateInToday(m.time) ? .dateTime.hour().minute().second() : .dateTime.day().month(.abbreviated).hour().minute()).monospacedDigit().lineLimit(1)
                     }.width(min: 66, ideal: 90, max: 120)
-                    TableColumn("Mode") { Text($0.kind.rawValue) }.width(60)
-                    TableColumn("Frequency") { Text(String(format: "%.3f", $0.hz / 1e6)).monospacedDigit() }.width(66)
+                    if !isNarrow {
+                        TableColumn("Mode") { Text($0.kind.rawValue) }.width(60)
+                        TableColumn("Frequency") { Text(String(format: "%.3f", $0.hz / 1e6)).monospacedDigit() }.width(66)
+                    }
                     TableColumn("Message") { m in Text(m.line).fontWeight(.medium).lineLimit(1).help(m.text).textSelection(.enabled) }
                     TableColumn("What it means") { m in Text(m.meaning).foregroundStyle(.secondary).lineLimit(1).help(m.meaning) }
                     TableColumn("Strength") { m in Text(m.snr.map { "\(Int($0)) dB" } ?? "").monospacedDigit() }.width(58)
@@ -37,6 +41,7 @@ struct MessagesView: View {
 /// What the signal being listened to says, shown in the way that suits it. Nothing appears where there is nothing to decode.
 struct DecodedPanel: View {
     @Environment(AppModel.self) private var model
+    @AppStorage("explains") private var explains = true
 
     /// Whether this kind of signal has a display at all.
     static func suits(_ s: Signal, _ model: AppModel) -> Bool {
@@ -48,17 +53,40 @@ struct DecodedPanel: View {
 
     var body: some View {
         if let s = model.current {
-            Group {
-                if let p = model.picture, p.signal == s.id { PictureView(picture: p.picture) }
-                else if let g = model.guidance[s.id] { GuidanceView(guidance: g, station: s.station) }
-                else if BandPlan.landmark(near: s.hz)?.isClock == true { ClockView(signal: s) }
-                else if BandPlan.landmark(near: s.hz)?.teletype != nil { TeletypeView(signal: s).id(s.id) }
-                else if s.mode == .cw { MorseView(signal: s) }
-                else if s.mode == .lrpt { SatelliteWaitView(state: model.satellite.flatMap { $0.signal == s.id && Date().timeIntervalSince($0.at) < 30 ? $0.state : nil }) }
-                else { MessagesView(messages: model.currentMessages, waiting: "Waiting for a message", detail: waiting(s)) }
+            let about = model.explanation(s)
+            VStack(spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(about.name).font(.headline).lineLimit(1).layoutPriority(1)
+                    Text(about.kind).foregroundStyle(.secondary).lineLimit(1).help(about.kind)
+                    Spacer()
+                    Toggle("How It Works", isOn: $explains).toggleStyle(.button).fixedSize()
+                }
+                .padding(.horizontal, 16).padding(.vertical, 7)
+                Divider()
+                GeometryReader { geo in
+                    let side = explains ? min(380, max(240, geo.size.width * 0.36)) : 0
+                    HStack(spacing: 0) {
+                        decoded(s, isNarrow: geo.size.width - side < 600).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        if explains {
+                            Divider()
+                            ScrollView { Explanation(about: about).padding(.horizontal, 16).padding(.vertical, 12) }
+                                .frame(width: side).id(about.name)
+                        }
+                    }
+                }
             }
-            .frame(height: s.mode == .lrpt ? 320 : 210).frame(maxWidth: .infinity)
+            .frame(height: s.mode == .lrpt ? 356 : 252).frame(maxWidth: .infinity)
         }
+    }
+
+    @ViewBuilder private func decoded(_ s: Signal, isNarrow: Bool) -> some View {
+        if let p = model.picture, p.signal == s.id { PictureView(picture: p.picture) }
+        else if let g = model.guidance[s.id] { GuidanceView(guidance: g, station: s.station) }
+        else if BandPlan.landmark(near: s.hz)?.isClock == true { ClockView(signal: s) }
+        else if BandPlan.landmark(near: s.hz)?.teletype != nil { TeletypeView(signal: s).id(s.id) }
+        else if s.mode == .cw { MorseView(signal: s) }
+        else if s.mode == .lrpt { SatelliteWaitView(state: model.satellite.flatMap { $0.signal == s.id && Date().timeIntervalSince($0.at) < 30 ? $0.state : nil }) }
+        else { MessagesView(messages: model.currentMessages, waiting: "Waiting for a message", detail: waiting(s), isNarrow: isNarrow) }
     }
 
     private func waiting(_ s: Signal) -> String {
@@ -268,44 +296,108 @@ private struct ClockView: View {
 private struct GuidanceView: View {
     let guidance: Guidance, station: String?
     var body: some View {
-        HStack(spacing: 28) {
-            switch guidance {
-            case .bearing(let degrees, let spread):
-                Canvas { g, size in
-                    let c = CGPoint(x: size.width / 2, y: size.height / 2), r = min(size.width, size.height) / 2 - 18
-                    func point(_ d: Double, _ k: Double) -> CGPoint { CGPoint(x: c.x + sin(d * .pi / 180) * r * k, y: c.y - cos(d * .pi / 180) * r * k) }
-                    g.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)), with: .color(.secondary), lineWidth: 1.5)
-                    for d in stride(from: 0.0, to: 360, by: 30) { var p = Path(); p.move(to: point(d, 0.92)); p.addLine(to: point(d, 1)); g.stroke(p, with: .color(.secondary), lineWidth: 1.5) }
-                    for (d, t) in [(0.0, "N"), (90, "E"), (180, "S"), (270, "W")] { g.draw(Text(t).font(.callout.weight(.semibold)), at: point(d, 1.14)) }
-                    var line = Path(); line.move(to: c); line.addLine(to: point(degrees, 0.88))
-                    g.stroke(line, with: .color(Category.beacon.color), style: .init(lineWidth: 4, lineCap: .round))
-                    g.fill(Path(ellipseIn: CGRect(x: c.x - 5, y: c.y - 5, width: 10, height: 10)), with: .color(.primary))
-                    let you = point(degrees, 0.88)
-                    g.fill(Path(ellipseIn: CGRect(x: you.x - 7, y: you.y - 7, width: 14, height: 14)), with: .color(Category.beacon.color))
+        switch guidance {
+        case .bearing(let degrees, let spread, let turn):
+            HStack(spacing: 20) {
+                CompassView(degrees: degrees).frame(width: 190, height: 190)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("You are \(Compass.name(degrees)) of \(station ?? "the beacon")").font(.title2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                    Text("\(Int(degrees.rounded()) % 360)° from magnetic north, \(spread < 2 ? "give or take a degree or two" : "but the readings scatter by \(Int(spread.rounded()))°. Buildings and hills bend the result").")
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    if !turn.north.isEmpty { TurnView(turn: turn, degrees: degrees) }
                 }
-                .frame(width: 190, height: 190).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(String(format: "%03.0f°", degrees.rounded().truncatingRemainder(dividingBy: 360))).font(.system(size: 52, weight: .semibold)).monospacedDigit()
-                    Text("You are in this direction from \(station ?? "the beacon"), measured from magnetic north.")
-                    Text(spread < 2 ? "The readings agree within a degree or two." : "The readings scatter by \(Int(spread.rounded()))°. Reflections from buildings and hills bend the result.").foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: 360, alignment: .leading)
-            case .landing(let side):
-                VStack(spacing: 14) {
-                    GeometryReader { geo in
-                        let w = geo.size.width, x = w / 2 + side * (w / 2 - 12)
-                        ZStack(alignment: .topLeading) {
-                            Capsule().fill(.quaternary).frame(height: 6).offset(y: 17)
-                            Rectangle().fill(.primary).frame(width: 3, height: 40).offset(x: w / 2 - 1.5)
-                            Circle().fill(Category.beacon.color).frame(width: 24, height: 24).offset(x: x - 12, y: 8)
-                        }
+                .frame(maxWidth: 460, alignment: .leading)
+            }
+            .padding(.horizontal, 16)
+        case .landing(let side, let tones):
+            VStack(spacing: 12) {
+                GeometryReader { geo in
+                    let w = geo.size.width, x = w / 2 + side * (w / 2 - 12)
+                    ZStack(alignment: .topLeading) {
+                        Capsule().fill(.quaternary).frame(height: 6).offset(y: 17)
+                        Rectangle().fill(.primary).frame(width: 3, height: 40).offset(x: w / 2 - 1.5)
+                        Circle().fill(Category.beacon.color).frame(width: 24, height: 24).offset(x: x - 12, y: 8)
                     }
-                    .frame(width: 320, height: 40).accessibilityHidden(true)
-                    Text(abs(side) < 0.1 ? "On the runway line" : "\(abs(side) > 0.95 ? "Far to" : "To") the \(side < 0 ? "left" : "right") of the runway line").font(.title2.weight(.semibold))
-                    Text("This beam guides landing aircraft to \(station.map { "the runway that identifies as \($0)" } ?? "a runway"). Left and right are as the pilot sees them.").foregroundStyle(.secondary).multilineTextAlignment(.center).frame(width: 420)
+                }
+                .frame(width: 320, height: 40).accessibilityHidden(true)
+                Text(abs(side) < 0.1 ? "On the runway line" : "\(abs(side) > 0.95 ? "Far to" : "To") the \(side < 0 ? "left" : "right") of the runway line").font(.title2.weight(.semibold))
+                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 4) {
+                    tone("Left beam, 90 Hz", tones.x)
+                    tone("Right beam, 150 Hz", tones.y)
+                }
+                Text("This beam guides landing aircraft to \(station.map { "the runway that identifies as \($0)" } ?? "a runway"). Left and right are as the pilot sees them.")
+                    .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 420)
+            }
+            .padding(8)
+        }
+    }
+
+    private func tone(_ name: String, _ depth: Double) -> some View {
+        GridRow {
+            Text(name)
+            ZStack(alignment: .leading) { Capsule().fill(.quaternary); Capsule().fill(Category.beacon.color).frame(width: 150 * min(1, depth / 0.4)) }.frame(width: 150, height: 8).accessibilityHidden(true)
+            Text("\(Int((depth * 100).rounded())) %").monospacedDigit()
+        }
+    }
+}
+
+/// The beacon in the middle, and where the receiver is as seen from there.
+private struct CompassView: View {
+    let degrees: Double
+    var body: some View {
+        Canvas { g, size in
+            let c = CGPoint(x: size.width / 2, y: size.height / 2), r = min(size.width, size.height) / 2 - 18
+            func point(_ d: Double, _ k: Double) -> CGPoint { CGPoint(x: c.x + sin(d * .pi / 180) * r * k, y: c.y - cos(d * .pi / 180) * r * k) }
+            g.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)), with: .color(.secondary), lineWidth: 1.5)
+            for d in stride(from: 0.0, to: 360, by: 30) { var p = Path(); p.move(to: point(d, 0.92)); p.addLine(to: point(d, 1)); g.stroke(p, with: .color(.secondary), lineWidth: 1.5) }
+            for (d, t) in [(0.0, "N"), (90, "E"), (180, "S"), (270, "W")] { g.draw(Text(t).font(.callout.weight(.semibold)), at: point(d, 1.14)) }
+            let you = point(degrees, 0.74), a = degrees * .pi / 180
+            var line = Path(); line.move(to: c); line.addLine(to: you)
+            g.stroke(line, with: .color(Category.beacon.color), style: .init(lineWidth: 4, lineCap: .round))
+            g.fill(Path(ellipseIn: CGRect(x: c.x - 5, y: c.y - 5, width: 10, height: 10)), with: .color(.primary))
+            g.fill(Path(ellipseIn: CGRect(x: you.x - 7, y: you.y - 7, width: 14, height: 14)), with: .color(Category.beacon.color))
+            g.draw(Text("Beacon").font(.callout), at: CGPoint(x: c.x - sin(a) * 30, y: c.y + cos(a) * 17))
+            g.draw(Text("You").font(.callout.weight(.semibold)), at: CGPoint(x: you.x + cos(a) * 22, y: you.y + sin(a) * 16))
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// Both signals of the beacon as they arrive, while its beam turns once. How far apart their peaks are is the direction.
+private struct TurnView: View {
+    let turn: Guidance.Turn, degrees: Double
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Canvas { g, size in
+                let left = 8.0, wide = size.width - 2 * left, high = size.height - 17, middle = high / 2
+                func x(_ d: Double) -> Double { left + d / 360 * wide }
+                for (d, t) in [(0.0, "N"), (90, "E"), (180, "S"), (270, "W"), (360, "N")] {
+                    var p = Path(); p.move(to: CGPoint(x: x(d), y: 0)); p.addLine(to: CGPoint(x: x(d), y: high))
+                    g.stroke(p, with: .color(.secondary.opacity(0.3)), lineWidth: 1)
+                    g.draw(Text(t).font(.caption.weight(.semibold)).foregroundStyle(.secondary), at: CGPoint(x: x(d), y: high + 9))
+                }
+                var here = Path(); here.move(to: CGPoint(x: x(degrees), y: 0)); here.addLine(to: CGPoint(x: x(degrees), y: high))
+                g.stroke(here, with: .color(Category.beacon.color), style: .init(lineWidth: 1.5, dash: [3, 3]))
+                for (wave, color) in [(turn.north, Color.secondary), (turn.direction, Category.beacon.color)] {
+                    var p = Path()
+                    for (k, v) in wave.enumerated() {
+                        let at = CGPoint(x: x((Double(k) + 0.5) * 360 / Double(wave.count)), y: middle - Double(max(-1.15, min(1.15, v))) * (middle - 5) / 1.15)
+                        if k == 0 { p.move(to: at) } else { p.addLine(to: at) }
+                    }
+                    g.stroke(p, with: .color(color), style: .init(lineWidth: 2, lineJoin: .round))
                 }
             }
+            .frame(height: 74)
+            .accessibilityElement().accessibilityLabel("The two signals during one turn of the beam")
+            .accessibilityValue("The direction signal has its peak \(Int(degrees.rounded()) % 360)° after the north signal")
+            ViewThatFits(in: .horizontal) {
+                VStack(alignment: .leading, spacing: 3) { key(.secondary, "North signal, with its peak when the beam points north"); key(Category.beacon.color, "Direction signal, with its peak when the beam points at you") }
+                VStack(alignment: .leading, spacing: 3) { key(.secondary, "North signal"); key(Category.beacon.color, "Direction signal, peak at you") }
+            }
         }
-        .padding(8)
+        .help("One turn of the beam takes a thirtieth of a second. The letters show where it points.")
+    }
+    private func key(_ color: Color, _ text: String) -> some View {
+        HStack(spacing: 6) { Capsule().fill(color).frame(width: 14, height: 3); Text(text).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
     }
 }

@@ -147,8 +147,13 @@ final class DecoderTests: XCTestCase {
                     return Float(1 + 0.3 * cos(a - truth * .pi / 180) + 0.3 * cos(2 * .pi * 9_960 * Double(i * 480 + k) / 48_000 + 16 * sin(a))) + 0.1 * gauss()
                 }) ?? got
             }
-            guard case .bearing(let b, _) = got else { XCTFail("nothing at \(truth)"); continue }
+            guard case .bearing(let b, _, let turn) = got else { XCTFail("nothing at \(truth)"); continue }
             XCTAssertEqual(remainder(b - truth, 360), 0, accuracy: 1.5)
+            // The picture says the same as the number: one wave has its peak at the beginning, the other at the bearing.
+            for (wave, peak) in [(turn.north, 0.0), (turn.direction, truth)] {
+                XCTAssertEqual(wave.count, 80)
+                for (k, v) in wave.enumerated() { XCTAssertEqual(Double(v), cos(((Double(k) + 0.5) * 4.5 - peak) * .pi / 180), accuracy: 0.15, "\(truth): point \(k)") }
+            }
         }
         for side in [-0.1, 0.1] {
             let n = Navigation { _ in }
@@ -159,8 +164,9 @@ final class DecoderTests: XCTestCase {
                     return Float(1 + (0.2 - side / 2) * sin(90 * t) + (0.2 + side / 2) * sin(150 * t)) + 0.1 * gauss()
                 }) ?? got
             }
-            guard case .landing(let s) = got else { XCTFail("nothing at \(side)"); continue }
+            guard case .landing(let s, let tones) = got else { XCTFail("nothing at \(side)"); continue }
             XCTAssertEqual(s, side / 0.155, accuracy: 0.1)
+            XCTAssertEqual(tones.x, 0.2 - side / 2, accuracy: 0.02); XCTAssertEqual(tones.y, 0.2 + side / 2, accuracy: 0.02)
         }
     }
 

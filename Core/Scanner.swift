@@ -245,8 +245,8 @@ final class Scanner {
             guard p.progress >= 1 else { return }
             s.text = p.note
         case .picture(let p): s.text = p.progress < 1 ? "Receiving a picture, \(p.mode), \(Int(p.progress * 100)) %" : "Sent a picture, \(p.mode)"
-        case .guidance(.bearing(let degrees, _)): s.text = String(format: "You are %.0f° from this beacon", degrees); s.name = "VOR beacon"
-        case .guidance(.landing(let side)): s.text = abs(side) < 0.1 ? "You are on the runway line" : "You are to the \(side < 0 ? "left" : "right") of the runway line"; s.name = "Landing beam (ILS)"
+        case .guidance(.bearing(let degrees, _, _)): s.text = "You are \(Compass.name(degrees)) of this beacon (\(Int(degrees.rounded()) % 360)°)"; s.name = "VOR beacon"
+        case .guidance(.landing(let side, _)): s.text = abs(side) < 0.1 ? "You are on the runway line" : "You are to the \(side < 0 ? "left" : "right") of the runway line"; s.name = "Landing beam (ILS)"
         case .clock(let t): s.text = "Sent the time: " + t.formatted(date: .abbreviated, time: .shortened); prove(&s)
         case .navy: s.text = "Recognised by its rhythm, 200 bits a second. The content is encrypted."; prove(&s)
         case .ticking(let t):

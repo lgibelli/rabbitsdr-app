@@ -4,9 +4,13 @@ import Foundation
 /// What an aircraft navigation transmitter between 108 and 118 MHz tells a receiver about where it is.
 enum Guidance: Equatable {
     /// VOR: magnetic bearing from the beacon to the receiver, in degrees, and how far single readings scatter.
-    case bearing(Double, spread: Double)
+    case bearing(Double, spread: Double, turn: Turn)
     /// Landing beam: how much stronger one side's tone is. −1 is fully left of the runway line as a landing pilot sees it, +1 fully right.
-    case landing(Double)
+    /// `tones` are the strengths of the one for left (90 Hz) and the one for right (150 Hz), as parts of the carrier.
+    case landing(Double, tones: SIMD2<Double>)
+
+    /// Both signals of a VOR as they were received, during one turn of the beam. It begins when the beam points north. From −1 to 1.
+    struct Turn: Equatable { var north: [Float] = [], direction: [Float] = [] }
 }
 
 /// Compares the tones these transmitters send. They differ by direction, which is the whole idea.
@@ -17,7 +21,7 @@ final class Navigation: Decoder {
     private let filters = (FIR(lowpass(cutoff: 900, rate: Rate.audio, taps: taps)), FIR(lowpass(cutoff: 900, rate: Rate.audio, taps: taps)))
     private var strength: [Float] = []
     private var last: (Float, Float) = (1, 0)
-    private var bearings: [(Double, Double)] = [], sides: [Double] = []
+    private var bearings: [(Double, Double)] = [], sides: [Double] = [], turn = Guidance.Turn()
 
     init(emit: @escaping (Decoded) -> Void) { self.emit = emit }
 
@@ -54,21 +58,36 @@ final class Navigation: Decoder {
             let late = 360 * 30 * Double(Self.taps - 1) / 2 / Rate.audio
             let angle = (atan2(reference.im, reference.re) - atan2(variable.im, variable.re)) * 180 / .pi + late
             bearings = (bearings + [(cos(angle * .pi / 180), sin(angle * .pi / 180))]).suffix(12)
+            // Where the beam points north. The filter delays the reference, so there it's a little later.
+            let delay = (Self.taps - 1) / 2, peak = Int((-atan2(reference.im, reference.re) / (2 * .pi * 30) * Rate.audio).rounded())
+            func blend(_ old: [Float], _ new: [Float]) -> [Float] { old.isEmpty ? new : zip(old, new).map { 0.7 * $0 + 0.3 * $1 } }
+            turn = .init(north: blend(turn.north, Self.oneTurn(pitch, from: peak)), direction: blend(turn.direction, Self.oneTurn(e, from: peak - delay)))
             sides = []
             guard bearings.count >= 3 else { return nil }
             let c = bearings.reduce(0) { $0 + $1.0 } / Double(bearings.count), s = bearings.reduce(0) { $0 + $1.1 } / Double(bearings.count)
             let length = min(1, (c * c + s * s).squareRoot())
             guard length > 0.9 else { return nil }
-            return .bearing((atan2(s, c) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360), spread: (-2 * log(length)).squareRoot() * 180 / .pi)
+            return .bearing((atan2(s, c) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360), spread: (-2 * log(length)).squareRoot() * 180 / .pi, turn: turn)
         }
         let left = depth(tone(e, 90)), right = depth(tone(e, 150))
         if left + right > 0.2, left + right < 1.2, depth(variable) < 0.08 {
             sides = (sides + [(right - left) / 0.155]).suffix(12)
-            bearings = []
+            bearings = []; turn = .init()
             guard sides.count >= 3 else { return nil }
-            return .landing(max(-1, min(1, sides.reduce(0, +) / Double(sides.count))))
+            return .landing(max(-1, min(1, sides.reduce(0, +) / Double(sides.count))), tones: .init(left, right))
         }
         return nil
+    }
+
+    /// Lays the thirty turns of one second on top of each other, which leaves out everything that doesn't turn with them.
+    private static func oneTurn(_ x: [Float], from start: Int) -> [Float] {
+        let length = Int(Rate.audio) / 30, points = 80, each = length / points
+        var sum = [Float](repeating: 0, count: points)
+        for i in 0..<(x.count / length * length) { sum[i % length / each] += x[((start + i) % x.count + x.count) % x.count] }
+        // What is left of the 9,960 Hz would make it look rough.
+        sum = (0..<points).map { k in (-2...2).reduce(0) { $0 + sum[(k + $1 + points) % points] } / 5 }
+        let mean = vDSP.mean(sum), flat = vDSP.add(-mean, sum)
+        return vDSP.multiply(1 / max(vDSP.rootMeanSquare(flat) * Float(2).squareRoot(), 1e-9), flat)
     }
 }
 

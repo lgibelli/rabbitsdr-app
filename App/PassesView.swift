@@ -9,6 +9,7 @@ struct PassesView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .firstTextBaseline) {
                         Text("Next passes").font(.headline)
+                        InfoButton(about: .weatherSatellite)
                         Text(explanation).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         Spacer()
                         if model.place?.name != nil, !model.isDemo { SettingsLink { Text("Set My Place") } }
@@ -42,7 +43,7 @@ struct PassesView: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .background(here ? AnyShapeStyle(Category.satellite.color.opacity(0.25)) : AnyShapeStyle(.quaternary.opacity(0.5)), in: .rect(cornerRadius: 8))
-        .help("From the \(Pass.direction(p.from)) to the \(Pass.direction(p.to)), highest at \(moment(p.top)). The times are for at least \(Int(Pass.horizon))° above the horizon.")
+        .help("From the \(Compass.name(p.from)) to the \(Compass.name(p.to)), highest at \(moment(p.top)). The times are for at least \(Int(Pass.horizon))° above the horizon.")
         .accessibilityElement(children: .combine)
     }
 }

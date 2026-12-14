@@ -53,7 +53,7 @@ struct BeaconPage: View {
 
     private func card(_ b: Beacon) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack { Text(b.id).font(.headline).textSelection(.enabled); Spacer(minLength: 12); Button("Close", systemImage: "xmark") { chosen = nil }.labelStyle(.iconOnly).buttonStyle(.borderless) }
+            HStack { Text(b.id).font(.headline).textSelection(.enabled); InfoButton(about: .of(b)); Spacer(minLength: 12); Button("Close", systemImage: "xmark") { chosen = nil }.labelStyle(.iconOnly).buttonStyle(.borderless) }
             Text("\(b.kind.rawValue), \(b.place)")
             if let d = b.heard { Text("Received \(ago(d))" + (b.hz.map { " on \(megahertz($0))" } ?? "") + (b.snr.map { ", \(Int($0)) dB" } ?? "")) } else { Text("Not received yet") }
             if b.kind == .project { Text("Eighteen beacons share five frequencies and take turns, ten seconds each. The app listens for them every 40 minutes.").foregroundStyle(.secondary) }

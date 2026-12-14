@@ -11,7 +11,7 @@ struct SDRSpyApp: App {
     @State private var model = AppModel()
     var body: some Scene {
         Window("SDRSpy", id: "main") {
-            ContentView().environment(model).frame(minWidth: 900, minHeight: 620)
+            ContentView().environment(model).frame(minWidth: 900, minHeight: 700)
         }
         .defaultSize(width: 1_280, height: 860)
         .defaultLaunchBehavior(.presented)      // also when it was closed the last time

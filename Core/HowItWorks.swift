@@ -1,0 +1,199 @@
+import Foundation
+
+/// What a signal is, for people who want to understand it: what travels through the air, why it's done that way,
+/// and what the app does to read it.
+struct HowItWorks: Equatable {
+    var name: String
+    /// In a few words, for the line above what is being read.
+    var kind: String
+    var idea: String
+    var reading: String
+
+    /// What has been received counts more than what usually is on a frequency.
+    static func of(_ s: Signal, read: Message.Kind?, guidance: Guidance?, picture: Bool) -> HowItWorks {
+        if picture, s.mode != .lrpt { return sstv }
+        switch guidance {
+        case .bearing: return vor
+        case .landing: return landing
+        case nil: break
+        }
+        switch read {
+        case .ft8: return ft8
+        case .ft4: return ft4
+        case .aprs, .packet: return packet
+        case .acars: return acars
+        case .navtex: return navtex
+        case .teletype: return teletype
+        case nil: return of(s)
+        }
+    }
+    static func of(_ b: Beacon) -> HowItWorks {
+        switch b.kind {
+        case .time: b.id == "DCF77" ? dcf77 : clock
+        case .project: beaconProject
+        case .aircraft: (b.hz ?? 0) > 1e8 ? vor : beacon
+        case .ham: morse
+        }
+    }
+
+    static func of(_ s: Signal) -> HowItWorks {
+        let mark = BandPlan.landmark(near: s.hz), band = BandPlan.band(at: s.hz), name = mark?.name ?? ""
+        if name.contains("FT8") { return ft8 }
+        if name.contains("FT4") { return ft4 }
+        if name.contains("SSTV") { return sstv }
+        if name.contains("ACARS") { return acars }
+        if name.contains("AIS") || name.contains("VDL2") { return unread }
+        if name.contains("APRS") || name.contains("packet") { return packet }
+        if let t = mark?.teletype { return t.kind == .navtex ? navtex : teletype }
+        if mark?.isNavy == true { return navy }
+        if mark?.isProject == true, s.mode == .cw { return beaconProject }
+        if abs(s.hz - 77_500) < 200 { return dcf77 }
+        if mark?.isClock == true { return clock }
+        if name.hasPrefix("Standard time") { return standard }
+        switch s.mode {
+        case .lrpt: return weatherSatellite
+        case .wfm: return radio
+        case .cw: return morse
+        case .usb, .lsb: return sideband
+        case .nfm: return narrow
+        case .am:
+            // Channels are 50 kHz apart. Up to 112 MHz, those with an odd tenth of a megahertz belong to runways.
+            if (108e6..<111.975e6).contains(s.hz), Int((s.hz / 50_000).rounded()) / 2 % 2 == 1 { return landing }
+            if (108e6...117.975e6).contains(s.hz) { return vor }
+            if s.hz < 1.8e6, band?.category == .beacon { return beacon }
+            return band?.category == .aircraft ? airband : broadcast
+        case .none: return dab
+        }
+    }
+
+    // MARK: Finding the way
+
+    static let vor = HowItWorks(name: "VOR, a direction beacon for aircraft", kind: "AM carrier with two waves, 30 turns a second",
+        idea: """
+        Think of a lighthouse whose beam turns round 30 times a second. Wherever you are, the signal is strongest at the moment the beam points at you. That is the direction signal.
+
+        To tell when the beam started its turn, the beacon also sends a north signal. It is the same everywhere, and has its peak when the beam points to magnetic north. The later the beam reaches you after that, the further round you are: a quarter of a turn means you are east of the beacon, half a turn means south.
+
+        The north signal hides in a tone at 9,960 Hz, whose pitch goes up and down 30 times a second. The beacon also says its name in Morse code. Many newer ones use a ring of antennas instead of a turning beam, but to a receiver it looks the same.
+        """,
+        reading: "The app takes both waves out of the signal and measures how far one lags behind the other, as an average of the last twelve seconds. This gives a direction but no distance: you are somewhere on a line that begins at the beacon. With the line of a second beacon you would know where, because you are where they cross. Walls and hills can bend the result.")
+    static let landing = HowItWorks(name: "ILS, a landing beam", kind: "AM carrier with two tones, 90 and 150 Hz",
+        idea: """
+        Antennas at the far end of the runway send two beams side by side. For a pilot who comes in to land, the left one carries a tone of 90 Hz and the right one a tone of 150 Hz. Exactly in line with the runway, both are equally strong.
+
+        An instrument shows the pilot which tone is stronger. A second transmitter, on another frequency, does the same for the height.
+        """,
+        reading: "The app measures how strong both tones are and compares them. This means something only near the line of the runway. Elsewhere you receive the beam’s edges and reflections, and the result can be wrong.")
+    static let beacon = HowItWorks(name: "NDB, a simple beacon for aircraft", kind: "Steady carrier with its name in Morse code",
+        idea: "This is the oldest and simplest kind of beacon. It sends the same in all directions, all the time, and only has to say who it is: two or three letters in Morse code, again and again.\n\nThe direction is found in the aircraft. A loop antenna receives almost nothing when it faces the sender, so turning it, or doing the same with electronics, shows where the beacon is.",
+        reading: "The app listens for the Morse tone inside the carrier, reads the letters, and looks them up in a list of the world’s beacons to find out where this one stands.")
+
+    // MARK: Time
+
+    static let dcf77 = HowItWorks(name: "DCF77, the clock of Central Europe", kind: "Carrier that gets weaker once a second",
+        idea: """
+        At the beginning of each second the transmitter near Frankfurt lowers its power. A tenth of a second means 0, two tenths mean 1. In one minute this gives 59 bits: the time and date of the next minute, some check bits, and data about the weather.
+
+        In the last second nothing happens. That is how a receiver knows that a new minute is about to begin. Atomic clocks set the time, and the radio-controlled clock on your wall listens to this signal too.
+        """,
+        reading: "Each column of the display is one second, and the gap at its top is the 0 or the 1. When the signal is weak, the app adds up several minutes, because most bits stay the same from one to the next.")
+    static let clock = HowItWorks(name: "Time signal", kind: "Carrier with a mark every second",
+        idea: "Laboratories with atomic clocks send the time by radio, so that anybody can set a clock or test a receiver. A short gap or pulse marks each second. The frequency itself is just as exact, so it also shows how far off a receiver is.",
+        reading: "Each column of the display is one second. The app shows when the marks come, but it doesn’t read the time from this station.")
+    static let standard = HowItWorks(name: "Standard time and frequency", kind: "AM with a mark every second",
+        idea: "Laboratories with atomic clocks send the time by radio, so that anybody can set a clock or test a receiver. Several countries share this frequency, so you may hear more than one at once. Which of them gets through depends on the hour and the season.\n\nThe frequency itself is just as exact as the time, so it also shows how far off a receiver is.",
+        reading: "You hear the seconds as ticks or beeps, and from some stations a voice. The app plays them, but it doesn’t read the time from these stations.")
+
+    // MARK: Text and data
+
+    static let morse = HowItWorks(name: "Morse code", kind: "One tone, switched on and off",
+        idea: "A dash is three times as long as a dot. The pause inside a letter is as long as a dot, between letters three times, and between words seven times as long. Everything is in the timing.\n\nOne tone that goes on and off needs only about 100 Hz of space. All the power goes into it, so a few watts can reach another continent.",
+        reading: "The app measures how long the tone is on and off, works out the sender’s speed, and chooses the letters that fit best. People don’t send as evenly as machines, so it keeps following them.")
+    static let ft8 = HowItWorks(name: "FT8", kind: "Eight tones in turns of 15 seconds",
+        idea: """
+        All stations watch the clock and begin together, every 15 seconds. Each one sends 79 short tones in a row, and each tone is one of eight, only 6.25 Hz apart.
+
+        A message has just 77 bits: enough for two call signs and a place or a report. Another 97 bits are there for checking and repairing, so the message survives even if many tones are lost. That is why FT8 still works when your ears hear nothing but noise. One signal is 50 Hz wide, so dozens fit beside each other.
+        """,
+        reading: "The app waits for the end of a turn, looks for the pattern of tones that marks every FT8 signal, and works out the bits until all checks agree. If they never do, it shows nothing. “From square” is the part of the world the station names itself.")
+    static let ft4 = HowItWorks(name: "FT4", kind: "Four tones in turns of 7.5 seconds",
+        idea: "FT4 is the quick relative of FT8, made for contests. Stations take turns of 7.5 seconds instead of 15, and send four tones that change 21 times a second. The messages are the same. The price for the speed is a wider signal that has to be a little stronger.",
+        reading: "As with FT8, the app looks for the pattern that marks a signal at the end of each turn, and shows a message only if all its checks agree.")
+    static let packet = HowItWorks(name: "Packet radio and APRS", kind: "Two tones on narrow FM, 1,200 bits a second",
+        idea: "A message is packed like a letter: who it’s from, who it’s for, the text, and a checksum. The bits become two tones, 1,200 and 2,200 Hz, as in old telephone modems. What counts is whether the tone changes or stays.\n\nAPRS is its best-known use. Stations send their position, the weather or a short message, and relays on hills repeat it so that it gets further.",
+        reading: "The app follows the changes between the tones, finds where each packet begins and ends, and works out the checksum. If it doesn’t fit, the packet is thrown away.")
+    static let acars = HowItWorks(name: "ACARS, text messages of airliners", kind: "Two tones on AM, 2,400 bits a second",
+        idea: "Airliners and their companies exchange short texts: departure times, weather, reports about the engines. The bits travel as tones of 1,200 and 2,400 Hz on the same kind of AM signal that carries voices. The higher tone means that a bit is the same as the last one, the lower one that it isn’t.\n\nOne message takes less than a second. By ear it’s a short rasp.",
+        reading: "The app follows the tones and works out the checksum of the whole message. If it fits, the text is shown with the aircraft and the flight.")
+    static let navtex = HowItWorks(name: "NAVTEX, safety messages for ships", kind: "Two tones, 100 steps a second",
+        idea: """
+        Coast stations all over the world share this frequency, so they take turns of ten minutes. Their warnings and forecasts reach ships a few hundred kilometres away.
+
+        Each letter is a pattern of seven steps between two tones, 170 Hz apart. In every pattern one tone comes four times and the other three times, so any other count must be a mistake. Each letter is also sent a second time, a third of a second later, so a short crackle does no harm.
+        """,
+        reading: "For every step the app compares both tones, and then puts the two copies of each letter together. Where it isn’t sure, it shows “_”. Letters can still be wrong, so this is not for navigation.")
+    static let teletype = HowItWorks(name: "Teletype (RTTY)", kind: "Two tones, 50 steps a second",
+        idea: "This is how telex machines talked to each other for most of the 20th century. Each letter has five steps, each on one of two tones, with one more step in front and one and a half behind to keep the machines together.\n\nFive steps give only 32 patterns, too few for letters and figures. So one pattern means “letters from here”, and another “figures from here”. If such a sign gets lost, what follows is nonsense.",
+        reading: "For every step the app compares both tones. Where it isn’t sure, it shows “_”. There’s no second copy and nothing to check with, so a wrong letter can look right.")
+    static let navy = HowItWorks(name: "Submarine radio", kind: "Two pitches 100 Hz apart, 200 bits a second",
+        idea: "Sea water stops radio waves. Only very long ones get in, some ten to twenty metres deep. So navies talk to their submarines with waves 10 to 20 km long, from antennas on masts hundreds of metres high. The submarines only listen.\n\nThe signal glides between two pitches, without a jump, to fit many bits into little space.",
+        reading: "The messages are encrypted. The app only checks the rhythm: multiplied by itself, such a signal leaves two thin lines exactly 200 Hz apart, and the hum of a power supply doesn’t.")
+    static let beaconProject = HowItWorks(name: "International Beacon Project", kind: "Morse code and four dashes, each weaker",
+        idea: "Eighteen stations around the world share this frequency. They take turns of ten seconds, so each one comes back every three minutes. It sends its call and then four long dashes: the first with 100 watts, the others with 10, 1 and a tenth of a watt.\n\nIf you receive one, short waves are travelling between there and you right now. If you can hear even the last dash, they do so very well.",
+        reading: "The clock says whose turn it is. The app compares what arrives with the call of that station, so it recognises a beacon that is too weak for the ear.")
+    static let unread = HowItWorks(name: "Data", kind: "Digital, not read by this app",
+        idea: "Computers send short bursts of bits here. By ear they are a rasp or a click.", reading: "The app knows what this frequency is for, but can’t read this kind of signal yet.")
+
+    // MARK: Pictures
+
+    static let sstv = HowItWorks(name: "Pictures by radio (SSTV)", kind: "One tone whose pitch is the brightness",
+        idea: "The picture is sent point by point and line by line, like a very slow fax. A pitch of 1,500 Hz is black, 2,300 Hz is white, and everything between is a shade. Short beeps at 1,200 Hz show where a line begins. The parts of each colour come one after the other.\n\nOne picture takes a minute or two, but it fits through any radio made for voices.",
+        reading: "The first beeps name the format, so the app knows how many lines will come and how long each one takes. Then it measures the pitch all the time and paints it.")
+    static let weatherSatellite = HowItWorks(name: "Weather satellite (LRPT)", kind: "Digital, 72,000 steps a second with two bits each",
+        idea: """
+        The satellite flies 820 km up and scans the strip of Earth below it, line by line. It sends what it sees at once, to anybody who listens. Nothing is stored for you, so you get the part that you and the satellite can both see.
+
+        The bits are in the position of the wave: each step shifts it to one of four places. Every bit goes out twice in disguise, and further bytes are added for repairs, because the satellite has only a few watts and is never closer than 820 km.
+        """,
+        reading: "The satellite’s speed changes the pitch of its signal, as with a passing ambulance, and the app follows that. It works out the steps of the wave, repairs mistakes, and puts the picture together strip by strip.")
+
+    // MARK: Voices and music
+
+    static let radio = HowItWorks(name: "FM radio", kind: "FM, about 200 kHz wide, with data (RDS)",
+        idea: """
+        The sound moves the station’s frequency up and down, by up to 75 kHz. Most noise changes the strength instead of the frequency, and an FM receiver ignores strength. That is why FM sounds so clean.
+
+        Above the sound, too high to hear, there is more: a tone at 19 kHz that announces stereo, then the difference between left and right, and at 57 kHz a slow stream of data called RDS, with the station’s name and what it is playing.
+        """,
+        reading: "The app turns the changes in frequency back into sound. For the name it takes out the part at 57 kHz and reads its 1,187.5 bits a second. They come in groups with check bits, so it knows which ones arrived intact.")
+    static let broadcast = HowItWorks(name: "AM radio", kind: "AM, about 9 kHz wide",
+        idea: "The sound makes a steady carrier stronger and weaker. It’s the oldest way to send speech, and so simple that a crystal radio receives it without a battery. The price is noise, because every crackle changes the strength too.\n\nShort waves bounce off layers high in the air and come down far away. Medium and long waves do that mainly after dark, so in the evening distant stations appear.",
+        reading: "The app follows the strength of the carrier and plays its changes.")
+    static let airband = HowItWorks(name: "Airband", kind: "AM voice, a few kHz wide",
+        idea: "Pilots and controllers still use AM, the oldest kind of voice radio, for a good reason. If two talk at once, you hear both or at least a whistle. With FM the stronger one would silently cover the other.\n\nThese waves travel in straight lines. High up, an aircraft can be heard from hundreds of kilometres away, while the controller on the ground may be hidden behind the next hill.",
+        reading: "The app follows the strength of the carrier and plays its changes. It stays quiet until somebody talks.")
+    static let sideband = HowItWorks(name: "Single sideband", kind: "Half of an AM signal, about 3 kHz wide",
+        idea: "An AM signal holds the voice twice, once on each side of a strong carrier that itself says nothing. Single sideband sends only one of the copies and leaves the carrier out. All the power goes into the voice, and it needs half the space. That’s why hams, ships and aircraft use it over long distances.\n\nBy custom, hams use the lower side below 10 MHz and the upper side above.",
+        reading: "The app puts the missing carrier back at the frequency you see. If that’s a little off, voices sound like ducks or giants. Use − and + until they sound natural.")
+    static let narrow = HowItWorks(name: "Narrow FM", kind: "FM voice, 10 to 16 kHz wide",
+        idea: "The voice moves the frequency up and down by a few kHz. This is what walkie-talkies, harbours, firms and hams use over short distances. It sounds clean as long as the signal is strong enough, and then turns into noise quite suddenly.",
+        reading: "The app turns the changes in frequency back into sound. Without a signal there would be only loud noise, so it stays quiet until somebody talks.")
+    static let dab = HowItWorks(name: "DAB, digital radio", kind: "1,536 carriers side by side",
+        idea: "One block carries a dozen or more stations at once, as data on 1,536 thin carriers, 1.5 MHz wide together.", reading: "That is wider than the app can take in at once, so it can’t play it.")
+
+    // MARK: At 433.92 MHz
+
+    static let thermometer = HowItWorks(name: "Wireless thermometers", kind: "One frequency, switched on and off",
+        idea: "A cheap thermometer has no receiver. It can’t know whether anybody heard it, so it sends its reading every minute or so, several times in a row, and hopes for the best.\n\nIts transmitter flashes like a torch. In many types all flashes are equally long, and the dark between them is the message: one millisecond for 0, for example, and two for 1. Some 40 bits hold the sensor’s number, the temperature and often the humidity.",
+        reading: "The app measures each flash and each pause and compares them with the formats it knows. It believes a reading only if the checksum fits, or, for types without one, if the same message arrives several times.")
+    static let tyre = HowItWorks(name: "Tyre pressure sensors", kind: "Two frequencies, 20,000 steps a second",
+        idea: "Inside each wheel sits a sensor with a small battery that has to last for years. So it wakes up only now and then, more often while the wheel turns, and sends for a hundredth of a second: its number, the pressure and the temperature. The car knows the numbers of its own wheels.",
+        reading: "The app follows the jumps between the two frequencies and shows a tyre only if the checksum fits. So far it knows the type Toyota uses.")
+}
+
+/// The eight directions of a compass.
+enum Compass {
+    static func name(_ degrees: Double) -> String {
+        ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"][Int((degrees / 45).rounded()) % 8]
+    }
+}

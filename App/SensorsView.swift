@@ -19,7 +19,10 @@ struct SensorsView: View {
         @Bindable var model = model
         HStack(alignment: .top, spacing: 16) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Wireless thermometers, weather sensors and the pressure sensors in car tyres send short messages at 433.92 MHz.")
+                HStack(spacing: 6) {
+                    Text("Wireless thermometers, weather sensors and the pressure sensors in car tyres send short messages at 433.92 MHz.")
+                    InfoButton(about: .thermometer)
+                }
                 if model.listeningForSensors, !model.hasSensorReceiver { MissedPass() }
                 if model.hasSensorReceiver { Text("Your RTL-SDR listens for them all the time, while the Airspy does the rest.").foregroundStyle(.secondary) }
                 else if !model.isDemo, model.receiver == .airspy {
@@ -53,7 +56,7 @@ struct SensorsView: View {
                         .font(.callout).foregroundStyle(.secondary).padding(.vertical, 12)
                 }
                 if !model.cars.isEmpty {
-                    Text("Tyres").font(.headline).padding(.top, 12)
+                    HStack(spacing: 6) { Text("Tyres").font(.headline); InfoButton(about: .tyre) }.padding(.top, 12)
                     ForEach(model.cars.sorted { $0.snr > $1.snr }) { c in
                         CarRow(car: c)
                         Divider()

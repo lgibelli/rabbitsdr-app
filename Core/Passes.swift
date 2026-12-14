@@ -120,9 +120,5 @@ struct Pass: Identifiable, Equatable {
     }
 
     /// Near the top of the sky the direction changes within seconds and means nothing.
-    var peak: String { "\(Int(height.rounded()))° high" + (height >= 80 ? ", almost overhead" : " in the \(Self.direction(over))") }
-
-    static func direction(_ degrees: Double) -> String {
-        ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"][Int((degrees / 45).rounded()) % 8]
-    }
+    var peak: String { "\(Int(height.rounded()))° high" + (height >= 80 ? ", almost overhead" : " in the \(Compass.name(over))") }
 }

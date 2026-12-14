@@ -273,6 +273,12 @@ final class AppModel {
                       category: band?.category ?? .other, snr: 0, firstSeen: Date(), lastSeen: Date()))
     }
 
+    /// What a click on a signal in the list does. Its recording is what there surely is to hear; without one, the receiver goes there.
+    func open(_ s: Signal) {
+        if s.loop == nil { listen(s) } else if playing == .loop, current?.id == s.id { stopPlaying() } else { playLoop(s) }
+    }
+    func canOpen(_ s: Signal) -> Bool { s.loop != nil || s.playable && running }
+
     func playLoop(_ s: Signal) {
         repeats = true
         guard s.loop != nil, speaker.play(loops.audio(s.id), repeats: true) else { return }
@@ -400,6 +406,10 @@ final class AppModel {
         mail.add(added)
     }
     /// Messages from around the frequency being listened to.
+    func explanation(_ s: Signal) -> HowItWorks {
+        let mine = s.id == current?.id
+        return .of(s, read: mine ? currentMessages.first?.kind : nil, guidance: guidance[s.id], picture: picture?.signal == s.id)
+    }
     var currentMessages: [Message] {
         guard let s = current else { return [] }
         return messages.filter { $0.hz >= s.hz - 100 && $0.hz <= s.hz + (s.mode == .usb ? 3_100 : 100) }
@@ -413,6 +423,9 @@ final class AppModel {
     }
 
     var progress: Double { get { speaker.progress } set { speaker.progress = newValue } }
+    /// How loud the recording being played is from beginning to end, and its length.
+    var outline: [Float] { speaker.outline }
+    var playingSeconds: Double { speaker.seconds }
     func loopFile(_ s: Signal) -> URL { loops.audio(s.id) }
 
     // MARK: Sensors

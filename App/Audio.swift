@@ -22,6 +22,8 @@ final class Speaker {
     var volume: Float = 0.8 { didSet { engine.mainMixerNode.outputVolume = volume } }
     var filtersVoice = false
     var strength = VoiceFilter.Strength.most { didSet { queue.async { [self] in filter.strength = strength } } }
+    /// Of the recording that was started last.
+    private(set) var outline: [Float] = [], seconds = 0.0
     /// Called on the main thread when a recording that doesn't repeat has ended.
     var finished: () -> Void = {}
 
@@ -70,6 +72,7 @@ final class Speaker {
         let n = Int(b.frameLength) / Self.step * Self.step
         guard file.processingFormat.sampleRate * 2 == Rate.audio, n > 0 else { return false }
         let samples = Array(UnsafeBufferPointer(start: p, count: n))
+        outline = Outline.of(samples); seconds = Double(n) * 2 / Rate.audio
         lock.withLock { track = Track(samples: samples, repeats: repeats) }
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now(), repeating: .milliseconds(20))

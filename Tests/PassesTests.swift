@@ -105,7 +105,4 @@ final class PassesTests: XCTestCase {
         XCTAssertEqual(york.longitude, -74.007, accuracy: 0.01); XCTAssertEqual(york.name, "New York")
         XCTAssertNil(Globe(zone: "GMT"))
     }
-    func testDirectionsHaveNames() {
-        XCTAssertEqual([0.0, 22, 23, 180, 337, 338, 359.9].map(Pass.direction), ["north", "north", "north-east", "south", "north-west", "north", "north"])
-    }
 }

@@ -308,60 +308,80 @@ private struct SignalRow: View {
     @State private var over = false
 
     var body: some View {
-        let s = signal, active = model.current?.id == s.id
+        let s = signal, active = model.current?.id == s.id, live = active && model.playing == .live, replays = active && model.playing == .loop
         HStack(spacing: 12) {
-            Button { model.listen(s) } label: {
+            Button { model.open(s) } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: active && model.playing == .live ? "speaker.wave.2.fill" : s.category.symbol)
+                    Image(systemName: live ? "speaker.wave.2.fill" : replays ? "stop.fill" : over && s.loop != nil ? "play.fill" : s.category.symbol)
                         .foregroundStyle(s.category.color).frame(width: 26)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(megahertz(s.hz)).font(.title3.weight(.semibold)).monospacedDigit()
+                        Text(megahertz(s.hz)).font(.title3.weight(.semibold)).monospacedDigit().lineLimit(1)
                         Text(s.station.map { s.mode == .wfm ? $0 : s.name.components(separatedBy: ", ").contains($0) ? s.name : "\(s.name), identifies as \($0)" } ?? (s.bare ? "\(s.title): carrier only, probably interference" : s.playable ? (s.mode == .wfm ? s.name : "\(s.title), \(s.mode.title)") : "\(s.title), too wide for this receiver to play"))
                             .font(.callout).foregroundStyle(s.station != nil && s.mode == .wfm ? .primary : .secondary).lineLimit(1)
                     }
+                    .layoutPriority(1)
                     if let text = s.text {
                         Text(text.onOneLine).font(s.mode == .cw ? .callout.monospaced() : .callout).foregroundStyle(.secondary)
-                            .lineLimit(1).truncationMode(s.mode == .cw ? .head : .tail).padding(.leading, 12).help(text)
+                            .lineLimit(1).truncationMode(s.mode == .cw ? .head : .tail).frame(minWidth: 70, alignment: .leading).padding(.leading, 12).help(text)
                     }
                     Spacer(minLength: 8)
                     Text("\(Int(s.snr)) dB").monospacedDigit().frame(width: 52, alignment: .trailing).help("Strength above the noise")
                     Text(ago(s.lastSeen)).foregroundStyle(.secondary).frame(width: 92, alignment: .trailing).help("Last on the air \(s.lastSeen.formatted(date: .abbreviated, time: .standard))")
+                    recording(s).frame(width: 104, alignment: .trailing)
                 }
                 .contentShape(.rect)
             }
-            .buttonStyle(.plain).disabled(!s.playable || !model.running)
-            .accessibilityLabel("Listen live to \(megahertz(s.hz)), \(s.station ?? s.name), \(Int(s.snr)) dB, heard \(ago(s.lastSeen))")
-            .help(s.playable ? "Listen live" : "DAB blocks are 1.5 MHz wide; this receiver hears 0.77 MHz at once")
-            VStack(alignment: .trailing, spacing: 2) {
-                if let loop = s.loop {
-                    Menu {
-                        Section("Earlier recordings") {
-                            ForEach(model.recordings(of: s).prefix(20)) { r in
-                                Button("\(r.start.formatted(date: Calendar.current.isDateInToday(r.start) ? .omitted : .abbreviated, time: .standard)), \(length(r.seconds))") { model.play(r) }
-                            }
-                        }
-                    } label: {
-                        Label(length(loop.seconds), systemImage: active && model.playing == .loop ? "repeat.circle.fill" : "repeat").monospacedDigit()
-                    } primaryAction: { model.playLoop(s) }
-                    .menuStyle(.button).fixedSize()
-                    .help("Replay the last \(Int(loop.seconds)) seconds heard. They may come from several visits, the latest at \(clock(loop.recorded)). The arrow lists earlier recordings.")
-                    .accessibilityLabel("Replay \(Int(loop.seconds)) seconds of \(megahertz(s.hz)), recorded at \(clock(loop.recorded))")
-                    Text(clock(loop.recorded)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                } else if s.playable, !s.bare, s.category != .digital, s.mode != .lrpt {
-                    // Finding a signal takes a fifth of a second, recording it a visit of its own.
-                    let gone = Date().timeIntervalSince(s.lastSeen) > 1_800
-                    Text(gone ? "Not recorded" : "No recording yet").font(.caption).foregroundStyle(.tertiary)
-                        .help(gone ? "It was seen while searching, but was gone before the receiver came back to record it." : "It was seen while searching. The receiver will come back to record it, strong signals first.")
-                }
+            .buttonStyle(.plain).disabled(!model.canOpen(s))
+            .accessibilityLabel("\(s.loop.map { "\(replays ? "Stop" : "Play") \(length($0.seconds)) recorded of" } ?? "Tune in to") \(megahertz(s.hz)), \(s.station ?? s.name), \(Int(s.snr)) dB, heard \(ago(s.lastSeen))")
+            .help(s.loop.map { "Play the last \(length($0.seconds)) heard. They may come from several visits, the latest at \(clock($0.recorded))." }
+                  ?? (s.playable ? "Nothing recorded here, so a click tunes in" : "DAB blocks are 1.5 MHz wide; this receiver hears 0.77 MHz at once"))
+            Group {
+                if live { Button("Stop", systemImage: "stop.fill") { model.stopPlaying() }.help("Stop listening here") }
+                else if s.playable { Button("Tune In", systemImage: "antenna.radiowaves.left.and.right") { model.listen(s) }.disabled(!model.running).help("Go to this frequency and listen live") }
             }
-            .frame(width: 128, alignment: .trailing)
+            .buttonStyle(.bordered).fixedSize().frame(width: 92, alignment: .trailing)
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 48 }
         .background(active ? AnyShapeStyle(s.category.color.opacity(0.16)) : over ? AnyShapeStyle(.primary.opacity(0.05)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 8))
         .opacity(Date().timeIntervalSince(s.lastSeen) > 1_800 ? 0.6 : 1)
         .onHover { over = $0 }
         .contextMenu {
+            EarlierRecordings(signal: s)
             if model.plan.blocks(s.hz) { Button("Record Conversations Here Again") { model.unblock(s.hz) } } else { Button("Never Record Conversations Here") { model.block(s.hz, s.station ?? s.name) } }
+        }
+    }
+
+    /// What there is to play, and from when.
+    private func recording(_ s: Signal) -> some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            if let loop = s.loop {
+                Label(length(loop.seconds), systemImage: "play.fill").labelStyle(.titleAndIcon).monospacedDigit()
+                Text(clock(loop.recorded)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            } else if s.playable, !s.bare, s.category != .digital, s.mode != .lrpt {
+                // Finding a signal takes a fifth of a second, recording it a visit of its own.
+                let gone = Date().timeIntervalSince(s.lastSeen) > 1_800
+                Text(gone ? "Not recorded" : "No recording yet").font(.caption).foregroundStyle(.tertiary)
+                    .help(gone ? "It was seen while searching, but was gone before the receiver came back to record it." : "It was seen while searching. The receiver will come back to record it, strong signals first.")
+            }
+        }
+    }
+}
+
+/// Everything else recorded on the frequency, as a menu.
+private struct EarlierRecordings: View {
+    @Environment(AppModel.self) private var model
+    let signal: Signal
+    var isSmall = false
+    var body: some View {
+        let list = model.recordings(of: signal).filter { $0.kind != .picture }.prefix(20)
+        if !list.isEmpty {
+            Menu {
+                ForEach(list) { r in
+                    Button("\(r.start.formatted(date: Calendar.current.isDateInToday(r.start) ? .omitted : .abbreviated, time: .standard)), \(length(r.seconds))") { model.play(r) }
+                }
+            } label: { if isSmall { Image(systemName: "clock.arrow.circlepath").accessibilityLabel("Earlier Recordings") } else { Text("Earlier Recordings") } }
+            .help("Earlier recordings on this frequency")
         }
     }
 }
@@ -385,7 +405,10 @@ struct PlayerView: View {
             HStack(spacing: 18) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(megahertz(s.hz)).font(.largeTitle.weight(.semibold)).monospacedDigit()
-                    Text(s.station ?? s.title).foregroundStyle(.secondary).lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(s.station ?? s.title).foregroundStyle(.secondary).lineLimit(1)
+                        if model.playing != .live || !DecodedPanel.suits(s, model) { InfoButton(about: model.explanation(s)) }
+                    }
                     Text(state(s)).font(.callout).lineLimit(1)
                     if model.playing == .live {
                         HStack {
@@ -400,12 +423,12 @@ struct PlayerView: View {
                         .labelStyle(.iconOnly)
                     }
                 }
-                .frame(width: 270, alignment: .leading)
+                .frame(minWidth: 230, maxWidth: 270, alignment: .leading)
                 VStack(spacing: 8) {
-                    if model.playing == .live { WaterfallView(signal: s) } else { LoopView() }
+                    if model.playing == .live { WaterfallView(signal: s) } else { LoopView(signal: s) }
                     if let w = model.playingRecording?.words, !w.text.isEmpty {
                         Text(w.text).lineLimit(3).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).help("Written down by the Mac, so expect mistakes.")
-                    } else if let text = s.text, model.playing != .live || s.mode != .cw || BandPlan.landmark(near: s.hz).map({ $0.teletype == nil }) == true {     // live Morse code and teletype have their own place above
+                    } else if let text = s.text, model.playing != .live || model.guidance[s.id] == nil, model.playing != .live || s.mode != .cw || BandPlan.landmark(near: s.hz).map({ $0.teletype == nil }) == true {     // live Morse code and teletype have their own place above
                         Text(text.onOneLine).font(s.mode == .cw ? .body.monospaced() : .body).lineLimit(1).truncationMode(s.mode == .cw ? .head : .tail)
                             .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -421,13 +444,13 @@ struct PlayerView: View {
                             Button("Previous", systemImage: "backward.fill") { model.playNext(-1) }.help("The recording before this one")
                             Button("Next", systemImage: "forward.fill") { model.playNext() }.help("The recording after this one")
                             Button(r.saved ? "Saved" : "Save", systemImage: r.saved ? "bookmark.fill" : "bookmark") { model.save(r, !r.saved) }.help(r.saved ? "Remove from the library" : "Keep in the library")
-                            Button("Live", systemImage: "dot.radiowaves.right") { model.listen(hz: r.hz, mode: r.mode) }.help("Listen live on this frequency").disabled(!model.running)
+                            Button("Tune In", systemImage: "antenna.radiowaves.left.and.right") { model.listen(hz: r.hz, mode: r.mode) }.help("Go to this frequency and listen live").disabled(!model.running)
                         }
                         .labelStyle(.iconOnly)
                     } else {
                         Picker("Play", selection: Binding(get: { model.playing ?? .live }, set: { $0 == .live ? model.listen(s) : model.playLoop(s) })) {
                             Text("Live").tag(AppModel.Playing.live)
-                            Text("Last minute").tag(AppModel.Playing.loop)
+                            Text("Recording").tag(AppModel.Playing.loop)
                         }
                         .pickerStyle(.segmented).labelsHidden().fixedSize().disabled(s.loop == nil)
                     }
@@ -448,6 +471,7 @@ struct PlayerView: View {
                         Button("Stop", systemImage: "stop.fill") { model.stopPlaying() }
                     }
                 }
+                .fixedSize()
             }
             .padding(16).frame(height: 170).background(.bar)
         }
@@ -462,21 +486,55 @@ struct PlayerView: View {
     }
 }
 
+/// The shape of the recording being played. A click or a drag goes to another place in it.
 private struct LoopView: View {
     @Environment(AppModel.self) private var model
+    let signal: Signal
     @State private var drag: Double?
 
     var body: some View {
-        @Bindable var model = model
-        TimelineView(.animation(minimumInterval: 0.1)) { _ in
-            VStack(spacing: 12) {
-                Slider(value: Binding(get: { drag ?? min(1, model.progress) }, set: { drag = $0 }), in: 0...1) { if !$0, let d = drag { model.progress = d; drag = nil } }
-                    .accessibilityLabel("Position")
-                Toggle("Repeat", isOn: $model.repeats).help(model.playing == .loop ? "Play the last minute again and again" : "When off, the next recording follows")
+        let outline = model.outline, seconds = model.playingSeconds
+        TimelineView(.animation(minimumInterval: 0.05)) { _ in
+            let at = drag ?? min(1, model.progress)
+            VStack(spacing: 6) {
+                GeometryReader { geo in
+                    Canvas { g, size in
+                        let bars = Outline.fit(outline, Int(size.width / 4)), wide = size.width / Double(max(1, bars.count)), middle = size.height / 2
+                        for (k, v) in bars.enumerated() {
+                            let h = max(2, Double(v) * size.height), x = Double(k) * wide
+                            g.fill(Path(roundedRect: CGRect(x: x, y: middle - h / 2, width: max(1, wide - 1.5), height: h), cornerRadius: 1),
+                                   with: .color((x + wide / 2) / size.width <= at ? signal.category.color : .secondary.opacity(0.35)))
+                        }
+                        g.fill(Path(CGRect(x: min(size.width - 2, at * size.width), y: 0, width: 2, height: size.height)), with: .color(.primary))
+                    }
+                    .contentShape(.rect)
+                    .gesture(DragGesture(minimumDistance: 0).onChanged { drag = max(0, min(1, $0.location.x / geo.size.width)) }
+                        .onEnded { model.progress = max(0, min(1, $0.location.x / geo.size.width)); drag = nil })
+                }
+                .frame(minHeight: 24, maxHeight: 92)
+                .help("Click to play from there")
+                .accessibilityElement().accessibilityLabel("Position").accessibilityValue("\(Int(at * seconds)) of \(Int(seconds)) seconds")
+                .accessibilityAdjustableAction { model.progress = max(0, min(0.99, model.progress + ($0 == .increment ? 0.05 : -0.05))) }
+                HStack(spacing: 0) {
+                    Text(place(at * seconds)).monospacedDigit().fixedSize()
+                    Spacer(minLength: 6)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 14) { if model.playing == .loop { EarlierRecordings(signal: signal).fixedSize() }; repeats.labelStyle(.titleOnly).fixedSize() }
+                        HStack(spacing: 6) { if model.playing == .loop { EarlierRecordings(signal: signal, isSmall: true).fixedSize() }; repeats.toggleStyle(.button).labelStyle(.iconOnly).fixedSize() }
+                    }
+                    Spacer(minLength: 6)
+                    Text(place(seconds)).monospacedDigit().fixedSize()
+                }
+                .foregroundStyle(.secondary)
             }
-            .frame(maxWidth: 520, maxHeight: .infinity).frame(maxWidth: .infinity)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
+    private var repeats: some View {
+        @Bindable var model = model
+        return Toggle("Repeat", systemImage: "repeat", isOn: $model.repeats).help(model.playing == .loop ? "Play it again and again" : "When off, the next recording follows")
+    }
+    private func place(_ seconds: Double) -> String { String(format: "%d:%02d", Int(seconds) / 60, Int(seconds) % 60) }
 }
 
 private struct WaterfallView: View {
