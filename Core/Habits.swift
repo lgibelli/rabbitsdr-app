@@ -14,7 +14,7 @@ struct Habits: Codable, Equatable {
     private(set) var all: [Habit] = []
 
     /// A frequency is never measured quite the same twice.
-    private static func tolerance(_ m: Mode) -> Double {
+    static func tolerance(_ m: Mode) -> Double {
         switch m {
         case .wfm: 30_000
         case .am, .nfm: 2_000

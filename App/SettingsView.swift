@@ -46,7 +46,6 @@ struct SettingsView: View {
                     if n > 0 { Button("Forget Them") { model.forgetHabits() } }
                 }
             }
-            Section("Skipped frequencies") { SkippedList() }
         }
         .formStyle(.grouped).frame(width: 520, height: 640)
         .onAppear { sizes = model.sizes() }

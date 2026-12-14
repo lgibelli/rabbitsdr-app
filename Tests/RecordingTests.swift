@@ -61,8 +61,26 @@ final class RecordingTests: XCTestCase {
         XCTAssertFalse(radio.isConstant(now: start.addingTimeInterval(600)))
         XCTAssertTrue(radio.isConstant(now: start.addingTimeInterval(2_000)))
         XCTAssertFalse(tower.isConstant(now: start.addingTimeInterval(2_000)))
-        tower.endless = 2
-        XCTAssertTrue(tower.isConstant(now: start))
+    }
+    func testWhatPausesAfterAllIsRecordedAgain() {
+        let start = Date()
+        var weather = Channel(hz: 124_350_000, mode: .am, since: start)
+        // Long unused before, so only what comes after the second endless recording may count.
+        for _ in 0..<300 { weather.look(false) }
+        weather.goesOn(now: start); XCTAssertFalse(weather.isConstant(now: start))
+        for _ in 0..<30 { weather.look(false) }
+        weather.goesOn(now: start); XCTAssertTrue(weather.isConstant(now: start))
+        var noise = weather
+        // Weak, so one look in five misses it.
+        for i in 0..<1_000 { weather.look(i % 5 != 0); XCTAssertTrue(weather.isConstant(now: start)) }
+        for _ in 0..<20 { noise.look(false) }
+        XCTAssertFalse(noise.isConstant(now: start)); XCTAssertEqual(noise.endless, 0)
+        // Earlier versions kept such frequencies for ever. They are free at once.
+        var old = Channel(hz: 124_350_000, mode: .am, since: start)
+        old.looks = 250; old.hits = 2; old.endless = 2
+        XCTAssertFalse(old.isConstant(now: start))
+        old.hits = 200
+        XCTAssertTrue(old.isConstant(now: start))
     }
 
     func testPlanFollowsTheUsersChoices() {
@@ -190,6 +208,35 @@ final class TranscriptTests: XCTestCase {
         XCTAssertEqual(RecordingStore(folder: folder).recordings.first?.words, words)       // from the library's own description
         store.delete(store.recordings); store.write(words, for: r.id); store.wait()
         XCTAssertTrue(store.recordings.isEmpty)
+    }
+}
+
+final class BookmarkTests: XCTestCase {
+    private func signal(_ hz: Double, _ mode: Mode, station: String? = nil) -> Signal {
+        Signal(id: "\(Int(hz / 100))-\(mode.rawValue)", hz: hz, mode: mode, name: "", band: "Band", category: BandPlan.band(at: hz)?.category ?? .other, snr: 20, firstSeen: Date(), lastSeen: Date(), station: station)
+    }
+    func testBookmarksFindTheirSignalAgain() throws {
+        var b = Bookmarks()
+        let station = signal(99.8e6, .wfm, station: "DEMO FM"), ham = signal(145.5e6, .nfm)
+        b.add(station); b.add(station); b.add(ham)
+        XCTAssertEqual(b.all.count, 2)
+        XCTAssertEqual(b.at(signal(99.81e6, .wfm))?.title, "DEMO FM", "measured a little differently")
+        XCTAssertNil(b.at(signal(99.9e6, .wfm)), "the next station")
+        XCTAssertNil(b.at(signal(145.5e6, .am)), "another kind of signal")
+        b.rename(ham, "  Sunday round "); XCTAssertEqual(b.at(ham)?.name, "Sunday round")
+        XCTAssertEqual(try JSONDecoder().decode(Bookmarks.self, from: JSONEncoder().encode(b)), b)
+        b.rename(ham, " "); XCTAssertNil(b.at(ham)?.name)
+        b.remove(signal(145.501e6, .nfm)); XCTAssertNil(b.at(ham))
+    }
+    func testBookmarksStayWithoutASignal() {
+        var b = Bookmarks()
+        let station = signal(99.8e6, .wfm, station: "DEMO FM")
+        XCTAssertTrue(b.missing(from: []).isEmpty)
+        b.add(station)
+        XCTAssertTrue(b.missing(from: [signal(99.79e6, .wfm)]).isEmpty)
+        let lost = b.missing(from: [signal(101e6, .wfm)])
+        XCTAssertEqual(lost.map(\.title), ["DEMO FM"]); XCTAssertTrue(lost[0].isAway); XCTAssertTrue(lost[0].playable)
+        XCTAssertNotNil(b.at(lost[0]), "so that it can be removed")
     }
 }
 

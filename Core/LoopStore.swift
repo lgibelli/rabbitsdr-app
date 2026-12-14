@@ -2,7 +2,8 @@ import AVFoundation
 import Foundation
 
 /// The last minute heard of each signal, kept as a small raw file and as an M4A for playback.
-/// When a signal is only visited now and then, the minute is stitched from the latest visits.
+/// When a signal is only visited now and then, the minute is stitched from the latest visits. Of a beacon, the last visit
+/// in which its name came through is kept in one piece.
 final class LoopStore {
     static let length = 60.0
     static let rate = 24_000.0
@@ -18,10 +19,10 @@ final class LoopStore {
     func audio(_ id: String) -> URL { folder.appending(path: "\(id).m4a") }
 
     /// Adds newly heard audio and calls back with the loop's length once the M4A is ready.
-    func append(_ samples: [Int16], to id: String, done: @escaping (Double) -> Void) {
+    func append(_ samples: [Int16], to id: String, fresh: Bool = false, done: @escaping (Double) -> Void) {
         guard samples.count > Int(Self.rate / 2) else { return }   // under half a second is just a click
         queue.async { [self] in
-            var all = (try? Data(contentsOf: raw(id))) ?? Data()
+            var all = fresh ? Data() : (try? Data(contentsOf: raw(id))) ?? Data()
             samples.withUnsafeBytes { all.append(contentsOf: $0) }
             let limit = Int(Self.length * Self.rate) * 2
             if all.count > limit { all = Data(all.suffix(limit)) }
@@ -50,6 +51,9 @@ final class LoopStore {
         }
         _ = try FileManager.default.replaceItemAt(url, withItemAt: fresh)
     }
+
+    /// Until everything is written.
+    func wait() { queue.sync {} }
 
     func removeAll(except keep: Set<String>) {
         queue.async { [folder] in
@@ -80,7 +84,8 @@ final class LoopTap {
     /// On the ham bands only.
     let ear: RepeaterEar?
     /// What a beacon calls itself, and how much had been heard when it was last looked for.
-    private var name: String?, named = 0
+    private(set) var name: String?
+    private var named = 0
 
     init(_ signal: Signal, centre: Double, decoders: [Decoder] = []) {
         self.signal = signal

@@ -4,38 +4,50 @@ import SwiftUI
 struct RecordingsView: View {
     @Environment(AppModel.self) private var model
     let page: AppModel.Page
-    @State private var showsBlocked = false
 
     private var list: [Recording] { page == .chatter ? model.chatter : page == .library ? model.library : model.everything }
 
     var body: some View {
-        let list = list
+        let list = list, skipped = page == .chatter ? model.skipped : [], showsSkipped = model.showsSkipped && !skipped.isEmpty
         VStack(spacing: 0) {
-            header(list).padding(16)
+            header(list, skipped).padding(16)
             if page == .chatter { SpeechModelOffer() }
             Divider()
-            if list.isEmpty { empty.frame(maxWidth: .infinity, maxHeight: .infinity) } else {
-                List(list) { RecordingRow(recording: $0, inLibrary: page == .library).listRowInsets(.init(top: 0, leading: 8, bottom: 0, trailing: 8)) }
-                    .listStyle(.plain).scrollContentBackground(.hidden)
+            if list.isEmpty, !showsSkipped { empty.frame(maxWidth: .infinity, maxHeight: .infinity) } else {
+                List {
+                    if showsSkipped {
+                        Section("Skipped frequencies") { ForEach(skipped) { SkippedRow(skipped: $0).listRowInsets(Self.insets) } }
+                        if !list.isEmpty { Section("Recordings") { rows(list) } }
+                    } else { rows(list) }
+                }
+                .listStyle(.plain).scrollContentBackground(.hidden)
             }
         }
     }
 
-    private func header(_ list: [Recording]) -> some View {
+    private static let insets = EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8)
+    private func rows(_ list: [Recording]) -> some View { ForEach(list) { RecordingRow(recording: $0, inLibrary: page == .library).listRowInsets(Self.insets) } }
+
+    private func header(_ list: [Recording], _ skipped: [AppModel.Skipped]) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(explanation)
-                if !list.isEmpty {
-                    let new = list.count { !$0.heard }
-                    Text("\(list.count) \(list.count == 1 ? "recording" : "recordings"), \(new == 0 ? "all heard" : "\(new) not heard yet")").foregroundStyle(.secondary)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    if !list.isEmpty {
+                        let new = list.count { !$0.heard }
+                        Text("\(list.count) \(list.count == 1 ? "recording" : "recordings"), \(new == 0 ? "all heard" : "\(new) not heard yet")").foregroundStyle(.secondary)
+                    }
+                    if !skipped.isEmpty {
+                        let n = skipped.count { $0.why != .wanted }
+                        Text(n == 0 ? "No frequency skipped" : n == 1 ? "1 frequency skipped" : "\(n) frequencies skipped").foregroundStyle(.secondary).padding(.leading, list.isEmpty ? 0 : 12)
+                            .help("Frequencies you blocked, and those that never pause, such as recorded airport information. When one of those falls silent more often than not, it’s recorded again by itself.")
+                        Button(model.showsSkipped ? "Hide" : "Show") { model.showsSkipped.toggle() }.buttonStyle(.link)
+                    }
                 }
             }
             Spacer()
             if page == .chatter {
                 PlacesMenu().fixedSize()
-                let hidden = model.plan.blocked.count + model.constant.count
-                Button(hidden == 0 ? "Skipped" : "Skipped (\(hidden))") { showsBlocked = true }
-                    .popover(isPresented: $showsBlocked, arrowEdge: .bottom) { ScrollView { SkippedList().padding(16) }.frame(width: 400).frame(maxHeight: 420) }
             }
             if page == .library { Button("Show in Finder") { model.showLibrary() } }
             // Like new mail: start with the oldest not heard yet and go on from there.
@@ -57,7 +69,7 @@ struct RecordingsView: View {
     @ViewBuilder private var empty: some View {
         if !model.query.isEmpty { ContentUnavailableView.search(text: model.query) } else {
             switch page {
-            case .library: ContentUnavailableView("Nothing saved yet", systemImage: "bookmark", description: Text("Press the bookmark next to a recording to keep it for good."))
+            case .library: ContentUnavailableView("Nothing saved yet", systemImage: "books.vertical", description: Text("Press the books next to a recording to keep it for good."))
             case .chatter where !model.plan.isOn:
                 ContentUnavailableView { Label("Not recording conversations", systemImage: "bubble.left.and.bubble.right") } actions: { Button("Start Recording Them") { model.plan.isOn = true } }
             default: ContentUnavailableView("Nothing yet", systemImage: "bubble.left.and.bubble.right", description: Text(model.firstSweep == nil ? "Voices come and go. Leave the app running and look again later." : "Recording starts after the first look around."))
@@ -86,29 +98,59 @@ struct PlacesMenu: View {
     }
 }
 
-/// Blocked frequencies, and those left out because they never stop talking.
-struct SkippedList: View {
+/// A frequency that is left out, with what was recorded there last, so that it's easy to tell whether that's right.
+private struct SkippedRow: View {
     @Environment(AppModel.self) private var model
+    let skipped: AppModel.Skipped
+    @State private var over = false
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Blocked by you").font(.headline)
-            if model.plan.blocked.isEmpty { Text("Use Block next to a recording when a frequency only repeats itself.").foregroundStyle(.secondary) }
-            ForEach(model.plan.blocked.sorted { $0.hz < $1.hz }) { b in
-                HStack { Text(megahertz(b.hz)).monospacedDigit(); Text(b.name).foregroundStyle(.secondary).lineLimit(1); Spacer(); Button("Unblock") { model.unblock(b.hz) } }
-            }
-            if !model.constant.isEmpty {
-                Text("Never pauses, skipped automatically").font(.headline).padding(.top, 8)
-                ForEach(model.constant) { c in
-                    HStack {
-                        Text(megahertz(c.hz)).monospacedDigit()
-                        Text(BandPlan.band(at: c.hz)?.name ?? "").foregroundStyle(.secondary).lineLimit(1)
-                        Spacer()
-                        if model.plan.wants(c.hz) { Button("Skip Again") { model.plan.wanted.removeAll { abs($0 - c.hz) < ChatterPlan.width } } } else { Button("Record Anyway") { model.want(c.hz) } }
+        let s = skipped, r = model.latest(on: s.hz), active = r != nil && model.playing == .recording(r!.id), color = BandPlan.band(at: s.hz)?.category.color ?? .secondary
+        HStack(spacing: 12) {
+            Button { if let r { active ? model.stopPlaying() : model.play(r) } else { model.listen(hz: s.hz) } } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: active ? "stop.fill" : over && r != nil ? "play.fill" : s.why == .blocked ? "nosign" : s.why == .wanted ? "record.circle" : "infinity").foregroundStyle(color).frame(width: 26)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(megahertz(s.hz)).font(.title3).monospacedDigit()
+                        Text([s.name, why].filter { !$0.isEmpty }.joined(separator: ", ")).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    .layoutPriority(1)
+                    if let text = r?.words?.text, !text.isEmpty { Text(text).font(.callout).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading).padding(.leading, 12).help("\(text)\n\nWritten down by the Mac, so expect mistakes.") }
+                    Spacer(minLength: 8)
+                    if let r {
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Label(length(r.seconds), systemImage: "play.fill").monospacedDigit()
+                            Text(clock(r.start)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                        }
+                        .fixedSize()
                     }
                 }
+                .contentShape(.rect)
             }
+            .buttonStyle(.plain).disabled(r == nil && !model.running)
+            .help(r == nil ? "Nothing recorded here is left, so a click tunes in" : "Play the last recording from here")
+            Button("Tune In", systemImage: "antenna.radiowaves.left.and.right") { model.listen(hz: s.hz) }.disabled(!model.running).help("Go to this frequency and listen live")
+            Group {
+                switch s.why {
+                case .blocked: Button("Unblock") { model.unblock(s.hz) }.help("Record conversations here again")
+                case .constant: Button("Record Anyway") { model.want(s.hz) }.help("Record here although it never pauses")
+                case .wanted: Button("Skip Again") { model.unwant(s.hz) }.help("Leave it out again because it never pauses")
+                }
+            }
+            .frame(width: 116, alignment: .trailing)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .buttonStyle(.bordered)
+        .padding(.horizontal, 10).padding(.vertical, 7)
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 48 }
+        .background(active ? AnyShapeStyle(color.opacity(0.16)) : over ? AnyShapeStyle(.primary.opacity(0.05)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 8))
+        .onHover { over = $0 }
+    }
+    private var why: String {
+        switch skipped.why {
+        case .blocked: "blocked by you"
+        case .constant: "never pauses"
+        case .wanted: "never pauses, recorded anyway"
+        }
     }
 }
 
@@ -149,9 +191,9 @@ struct RecordingRow: View {
             .accessibilityLabel("\(active ? "Stop" : "Play") \(megahertz(r.hz)), \(r.title), \(Int(r.seconds)) seconds, \(ago(r.start))\(r.heard ? "" : ", not heard yet")")
             HStack(spacing: 4) {
                 if r.kind == .chatter, !inLibrary {
-                    Button("Block", systemImage: "nosign") { model.block(r.hz, r.title) }.help("Never record \(megahertz(r.hz)) again. You can undo this under Skipped.")
+                    Button("Block", systemImage: "nosign") { model.block(r.hz, r.title) }.help("Never record \(megahertz(r.hz)) again. You can undo this on the Chatter page, under skipped frequencies.")
                 }
-                Button(r.saved ? "Remove from Library" : "Save", systemImage: r.saved ? "bookmark.fill" : "bookmark") { model.save(r, !r.saved) }
+                Button(r.saved ? "Remove from Library" : "Save", systemImage: r.saved ? "books.vertical.fill" : "books.vertical") { model.save(r, !r.saved) }
                     .help(r.saved ? "Remove from the library. It will be deleted with the other recordings." : "Keep in the library")
             }
             .labelStyle(.iconOnly).buttonStyle(.borderless).font(.title3).frame(width: 60, alignment: .trailing)

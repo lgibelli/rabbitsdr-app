@@ -199,6 +199,22 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(Morse.name(x.map { _ in .random(in: -1...1) }, tones: 980...1_060))
     }
 
+    /// A visit of some seconds holds the name only twice, and not every dot is clean.
+    func testBeaconNameIsReadFromAShortVisit() {
+        let round = 24_000 * 15 / 2, keys = Morse.keying("DMO"), dot = 2_400, begin = 24_000 * 4
+        var read = 0
+        for k in 0..<10 {
+            let x = (0..<24_000 * 19).map { i -> Float in
+                let j = i < begin ? -1 : ((i - begin) % round) / dot
+                return (j >= 0 && j < keys.count && keys[j] ? Float(0.02 * sin(2 * .pi * 1_020 * Double(i) / 24_000)) : 0) + .random(in: -0.12...0.12) + Float(0.1 * sin(2 * .pi * 30 * Double(i) / 24_000 + Double(k)))
+            }
+            let name = Morse.name(x, tones: 980...1_060)
+            XCTAssertTrue(name == nil || name == "DMO", name ?? "")
+            if name != nil { read += 1 }
+        }
+        XCTAssertGreaterThanOrEqual(read, 8)
+    }
+
     /// Noise, a steady tone, speech-like pulsing: none of it may turn into text.
     func testNothingIsReadWhereThereIsNoMorse() {
         for seed in 0..<40 {
@@ -487,5 +503,9 @@ final class CoreTests: XCTestCase {
         wait(for: [done], timeout: 20)
         XCTAssertEqual(lengths, [45, 60])
         XCTAssertGreaterThan(try Data(contentsOf: store.audio("x")).count, 5_000)
+        // A visit to a beacon in which its name came through is kept by itself.
+        let alone = expectation(description: "alone")
+        store.append([Int16](repeating: 1_000, count: Int(LoopStore.rate * 20)), to: "x", fresh: true) { XCTAssertEqual($0, 20); alone.fulfill() }
+        wait(for: [alone], timeout: 20)
     }
 }

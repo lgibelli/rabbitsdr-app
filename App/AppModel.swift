@@ -106,6 +106,7 @@ final class AppModel {
         speaker.finished = { [unowned self] in MainActor.assumeIsolated { self.playNext() } }
         Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in MainActor.assumeIsolated { if !self.cars.isEmpty { Car.forget(&self.cars) } } }
         Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { _ in MainActor.assumeIsolated { self.store.tidy(); self.mail.tidy(); self.updateOrbits(); self.expectSatellites() } }
+        loadBookmarks()
         if CommandLine.arguments.contains("--demo") { start(demo: true) } else { start() }
         if let data = try? Data(contentsOf: savedOrbits) { let o = Orbit.weatherSatellites(data); if !o.isEmpty { orbits = o } }
         updateOrbits()
@@ -173,6 +174,7 @@ final class AppModel {
             .filter { Date().timeIntervalSince($0.lastSeen) < Scanner.patience($0) }
         for i in signals.indices where signals[i].category == .beacon && signals[i].station?.count == 1 { signals[i].station = nil }   // misread by an earlier version
         channels = demo ? [] : ((try? JSONDecoder().decode([Channel].self, from: Data(contentsOf: savedChannels))) ?? [])
+        loadBookmarks()
         recordings = store.recordings
         messages = Message.adding(mail.newest(Self.messagesShown), to: []).list; picture = nil; satellite = nil; guidance = [:]; clock = nil; ticking = [:]
         project = demo ? ["OH2B": .init(at: Date().addingTimeInterval(-700), hz: 14.1e6, snr: 14, dashes: 3), "CS3B": .init(at: Date().addingTimeInterval(-690), hz: 14.1e6, snr: 9, dashes: 2), "4X6TU": .init(at: Date().addingTimeInterval(-3_100), hz: 21.15e6, snr: 6, dashes: 1), "ZS6DN": .init(at: Date().addingTimeInterval(-19_000), hz: 18.11e6, snr: 7, dashes: 2), "JA2IGY": .init(at: Date().addingTimeInterval(-260_000), hz: 14.1e6, snr: 4)] : ((try? JSONDecoder().decode([String: BeaconProject.Heard].self, from: Data(contentsOf: savedProject))) ?? [:])
@@ -275,6 +277,8 @@ final class AppModel {
     // MARK: Listening
 
     func listen(_ s: Signal) {
+        // A bookmark only stands in for a signal. What is received there belongs to a real one.
+        if s.isAway { return listen(hz: s.hz, mode: s.mode) }
         guard s.playable, running else { return }
         current = s
         playing = .live
@@ -367,6 +371,18 @@ final class AppModel {
         let hidden = plan.blocked.map(\.hz) + constant.map(\.hz).filter { !plan.wants($0) }
         return matching(recordings.filter { r in r.kind == .chatter && !hidden.contains { abs($0 - r.hz) < ChatterPlan.width } })
     }
+    /// A frequency whose conversations aren't recorded, or wouldn't be if nobody had asked for them.
+    struct Skipped: Identifiable { enum Why { case blocked, constant, wanted }; var hz: Double, name: String, why: Why; var id: Double { hz } }
+    var skipped: [Skipped] {
+        let all = plan.blocked.map { Skipped(hz: $0.hz, name: $0.name, why: .blocked) }
+            + constant.filter { !plan.blocks($0.hz) }.map { Skipped(hz: $0.hz, name: BandPlan.band(at: $0.hz)?.name ?? "", why: plan.wants($0.hz) ? .wanted : .constant) }
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return all.filter { s in q.isEmpty || [s.name, megahertz(s.hz)].contains { $0.lowercased().contains(q) } }.sorted { $0.hz < $1.hz }
+    }
+    /// The newest conversation recorded there before it was skipped.
+    func latest(on hz: Double) -> Recording? { recordings.filter { $0.kind == .chatter && abs($0.hz - hz) < ChatterPlan.width }.max { $0.start < $1.start } }
+    /// Skipped frequencies are left out of the list of conversations until somebody wants to see them.
+    var showsSkipped = false
     var everything: [Recording] { matching(recordings) }
     var library: [Recording] { matching(recordings.filter(\.saved)) }
     func recordings(of s: Signal) -> [Recording] { recordings.filter { $0.mode == s.mode && abs($0.hz - s.hz) < (s.mode == .usb || s.mode == .lsb ? 600 : 50) } }
@@ -379,6 +395,7 @@ final class AppModel {
     func block(_ hz: Double, _ name: String) { if !plan.blocks(hz) { plan.blocked.append(.init(hz: hz, name: name, since: Date())) }; plan.wanted.removeAll { abs($0 - hz) < ChatterPlan.width } }
     func unblock(_ hz: Double) { plan.blocked.removeAll { abs($0.hz - hz) < ChatterPlan.width } }
     func want(_ hz: Double) { if !plan.wants(hz) { plan.wanted.append(hz) } }
+    func unwant(_ hz: Double) { plan.wanted.removeAll { abs($0 - hz) < ChatterPlan.width } }
     func sizes() -> (saved: Int, other: Int) { store.size() }
     func showLibrary() { NSWorkspace.shared.activateFileViewerSelecting([store.libraryFolder]) }
 
@@ -582,6 +599,23 @@ final class AppModel {
         }
     }
 
+    // MARK: Bookmarks
+
+    private(set) var bookmarks = Bookmarks()
+    private var savedBookmarks: URL { home.appending(path: "bookmarks.json") }
+    /// Those made in the demo are gone with it.
+    private func loadBookmarks() { bookmarks = isDemo ? Bookmarks() : (try? JSONDecoder().decode(Bookmarks.self, from: Data(contentsOf: savedBookmarks))) ?? Bookmarks() }
+    private func change(_ how: (inout Bookmarks) -> Void) {
+        how(&bookmarks)
+        guard !isDemo else { return }
+        try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(bookmarks).write(to: savedBookmarks, options: .atomic)
+    }
+    func bookmark(_ s: Signal, _ on: Bool) { change { on ? $0.add(s) : $0.remove(s) } }
+    func rename(_ s: Signal, _ name: String) { change { $0.add(s); $0.rename(s, name) } }
+    /// Also those where nothing is received at the moment.
+    var bookmarked: [Signal] { sorted(matching(signals + bookmarks.missing(from: signals)).filter { bookmarks.at($0) != nil }) }
+
     // MARK: What to show
 
     /// Also signals without anything to hear or read.
@@ -591,10 +625,10 @@ final class AppModel {
     private static func id(_ r: Recording) -> String { "\(Int((r.hz / 100).rounded()))-\(r.mode.rawValue)" }
 
     /// During the first look around nothing has a recording yet.
-    private func isWorthListing(_ s: Signal) -> Bool { s.hasContent || recorded.contains(s.id) || s.isHere() || firstSweep != nil || s.id == current?.id }
+    private func isWorthListing(_ s: Signal) -> Bool { s.hasContent || recorded.contains(s.id) || s.isHere() || firstSweep != nil || s.id == current?.id || bookmarks.at(s) != nil }
     /// How strong a signal has to be, for each page on its own. Only what is shown changes, not what is received.
     var strengths = Strengths(UserDefaults.standard.dictionary(forKey: "strengths") as? [String: Int] ?? [:]) { didSet { UserDefaults.standard.set(strengths.saved, forKey: "strengths") } }
-    private func isStrong(_ s: Signal, on c: Category?) -> Bool { strengths.shows(s, on: c) || s.id == current?.id }
+    private func isStrong(_ s: Signal, on c: Category?) -> Bool { strengths.shows(s, on: c) || s.id == current?.id || bookmarks.at(s) != nil }
 
     func count(_ c: Category?) -> Int { signals.count { (c == nil || $0.category == c) && isStrong($0, on: c) && (showsAll || isWorthListing($0)) } }
     /// What the map shows.
@@ -604,15 +638,16 @@ final class AppModel {
     /// And how many because they are too weak.
     var weaker: Int { strengths[category] == Strengths.any ? 0 : found.count { !isStrong($0, on: category) && (showsAll || isWorthListing($0)) } }
 
-    private var found: [Signal] {
+    private var found: [Signal] { matching(signals) }
+    private func matching(_ list: [Signal]) -> [Signal] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        return signals.filter { s in
+        return list.filter { s in
             (category == nil || s.category == category)
-                && (q.isEmpty || s.title.lowercased().contains(q) || s.station?.lowercased().contains(q) == true || s.text?.lowercased().contains(q) == true || words(s)?.lowercased().contains(q) == true || s.band.lowercased().contains(q) || megahertz(s.hz).contains(q))
+                && (q.isEmpty || bookmarks.at(s)?.name?.lowercased().contains(q) == true || s.title.lowercased().contains(q) || s.station?.lowercased().contains(q) == true || s.text?.lowercased().contains(q) == true || words(s)?.lowercased().contains(q) == true || s.band.lowercased().contains(q) || megahertz(s.hz).contains(q))
         }
     }
-    var shown: [Signal] {
-        let list = found.filter { isStrong($0, on: category) && (showsAll || isWorthListing($0)) }
+    var shown: [Signal] { sorted(found.filter { isStrong($0, on: category) && (showsAll || isWorthListing($0)) }) }
+    private func sorted(_ list: [Signal]) -> [Signal] {
         switch sort {
         case .strength: return list.sorted { ($0.bare ? 0 : 1, $0.snr, $0.hz) > ($1.bare ? 0 : 1, $1.snr, $1.hz) }
         case .frequency: return list.sorted { $0.hz < $1.hz }

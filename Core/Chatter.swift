@@ -90,12 +90,22 @@ struct Channel: Codable, Identifiable, Equatable {
 
     /// A broadcast or a recorded announcement such as airport weather, not a conversation:
     /// it never paused twice in a row, or was there at practically every look for half an hour.
-    func isConstant(now: Date = Date()) -> Bool { endless >= 2 || looks >= 30 && hits / looks > 0.95 && now.timeIntervalSince(since) > 1_800 }
+    func isConstant(now: Date = Date()) -> Bool { endless >= 2 && !isOftenGone || looks >= 30 && hits / looks > 0.95 && now.timeIntervalSince(since) > 1_800 }
+    /// What never pauses is there at nearly every look, even when it comes in weakly.
+    private var isOftenGone: Bool { looks >= 20 && hits < looks / 2 }
 
     mutating func look(_ there: Bool) {
         looks += 1
         if there { hits += 1 } else { rest = 0 }
         if looks > 400 { looks /= 2; hits /= 2 }
+        // A long noise, or somebody who talked for minutes, isn't left out for ever.
+        if endless >= 2, isOftenGone { endless = 0 }
+    }
+    /// It went on for minutes without a pause, so it's left alone for a while, and longer each time.
+    mutating func goesOn(now: Date) {
+        endless += 1
+        if endless == 2 { looks = 0; hits = 0 }     // from here on, only what comes now counts
+        ignore(now: now, longest: 1_800)
     }
     /// Nothing worth hearing for now; look away a little longer each time.
     mutating func ignore(now: Date, first: Double = 60, longest: Double = 7_200) {

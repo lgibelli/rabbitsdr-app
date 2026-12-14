@@ -12,8 +12,12 @@
 - Helps you find a lost thermometer. Find It shows how strong it is, beeps at each transmission, counts down to the next one and compares the places you name. The app turns an RTL-SDR up and down in steps of a known size, so the strength keeps growing right up to the antenna. This was only tried with generated signals so far.
 - Keeps the names of aircraft beacons it has listened for. Before, it listened for a minute and then forgot what it had read, so most beacons stayed without a name.
 - Finds the simple aircraft beacons (NDB) on medium wave, with the Airspy HF+.
+- Reads the name of a beacon also from a short or noisy recording, and keeps the last recording in which it came through. Before, the minute spent listening for a name was thrown away, and what you could play was pieced together from short visits.
 - Counts how many of the four dashes of an international beacon get through.
 - Records conversations only where somebody really talks, and keeps only the parts with words. Before, a noise that sounded like speech for a moment was recorded for two minutes.
+- Bookmarks for frequencies you like. They are listed first on their page, also while nothing is received there, and can have a name of your own.
+- Lists the frequencies it skips on the Chatter page, where Show brings them up, with what was recorded there last. Before, they were in Settings.
+- Goes back to a frequency that it skipped because it never paused, once it's silent more often than not. Before, two long noises were enough to leave a frequency out for good.
 - One wide noise, or one strong transmitter that spills over, is no longer taken for several conversations on different frequencies.
 - With an RTL-SDR, a very strong station no longer appears again on wrong frequencies nearby. The app now turns the receiver down where its samples overflow. This was only tried with generated signals so far.
 - Writes down what is said in the last minute heard of each signal too, not only in recorded conversations. The search finds it, and airport information (ATIS) is recognised and explained.

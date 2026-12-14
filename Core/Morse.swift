@@ -40,7 +40,9 @@ enum Morse {
 
     /// The name of a navigation beacon: the same two to four letters again and again, always in the same rhythm.
     /// Laying the repetitions on top of each other removes whatever disturbs them one at a time.
-    static func name(_ audio: [Float], tones: ClosedRange<Double>) -> String? {
+    static func name(_ audio: [Float], tones: ClosedRange<Double>) -> String? { often(audio, tones) ?? twice(audio, tones) }
+
+    private static func often(_ audio: [Float], _ tones: ClosedRange<Double>) -> String? {
         guard var level = level(audio, tones) else { return nil }
         func names(_ l: [Float]) -> [String] { whole(l).filter { (2...4).contains($0.count) } }
         let plain = Dictionary(grouping: names(level), by: { $0 }).max { $0.value.count < $1.value.count }
@@ -63,6 +65,15 @@ enum Morse {
             return names(folded(rest)).first == name
         }.count
         return same * 3 >= rounds * 2 ? name : nil
+    }
+
+    /// In a short or noisy recording: the reader for weak signals finds the same letters twice, and the rhythm of the whole
+    /// name fits at just those moments.
+    private static func twice(_ audio: [Float], _ tones: ClosedRange<Double>) -> String? {
+        let words = (read(audio, tones: tones)?.words ?? []).filter { (2...4).contains($0.text.count) && $0.text.allSatisfy(\.isLetter) && $0.letters.reduce(0) { $0 + $1.marks.count } > 4 }
+        guard let (name, all) = Dictionary(grouping: words, by: \.text).max(by: { ($0.value.count, $0.key) < ($1.value.count, $1.key) }), all.count > 1, all.count * 2 > words.count else { return nil }
+        let places = find(name, in: audio, tones: tones)
+        return all.count { w in places.contains { abs($0.from - w.from) < 0.2 && abs($0.to - w.to) < 0.2 } } > 1 ? name : nil
     }
 
     /// Where a name that is already known was sent in a recording, dot by dot. It looks for the rhythm of the whole name,

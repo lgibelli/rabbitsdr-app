@@ -45,7 +45,11 @@ struct Signal: Identifiable, Codable, Equatable {
         if let best = ranked.first, best.value >= 2 { station = best.key }
     }
 
-    struct Loop: Codable, Equatable { var recorded: Date; var seconds: Double }
+    struct Loop: Codable, Equatable {
+        var recorded: Date; var seconds: Double
+        /// The name of a beacon, if it can be heard in there.
+        var name: String?
+    }
     var playable: Bool { mode != .none }
     /// There is something to hear or to read, or at least it is known what it is. The rest is mostly interference.
     var hasContent: Bool { loop != nil || text != nil || station != nil || !bare && !name.isEmpty && name != band }

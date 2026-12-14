@@ -13,7 +13,7 @@ struct ContentView: View {
                 Section("Recordings") {
                     Label("Chatter", systemImage: "bubble.left.and.bubble.right").badge(model.chatter.count { !$0.heard }).tag(AppModel.Page.chatter)
                     Label("All recordings", systemImage: "waveform").tag(AppModel.Page.recordings)
-                    Label("Library", systemImage: "bookmark").badge(model.library.count { !$0.heard }).tag(AppModel.Page.library)
+                    Label("Library", systemImage: "books.vertical").badge(model.library.count { !$0.heard }).tag(AppModel.Page.library)
                 }
                 Section("Discover") {
                     Label("Planes and Ships", systemImage: "airplane.departure").badge(model.crafts.count).tag(AppModel.Page.crafts)
@@ -266,14 +266,14 @@ struct SignalList: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        let shown = model.shown
+        let shown = model.shown, marked = model.bookmarked, others = marked.isEmpty ? shown : shown.filter { model.bookmarks.at($0) == nil }
         VStack(spacing: 0) {
             ViewThatFits(in: .horizontal) {
                 HStack { counts(shown.count); Spacer(minLength: 24); controls }
                 VStack(spacing: 6) { HStack { counts(shown.count); Spacer() }; HStack { Spacer(); controls } }
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
-            if shown.isEmpty {
+            if shown.isEmpty, marked.isEmpty {
                 Group {
                     if model.weaker > 0 {
                         ContentUnavailableView {
@@ -291,11 +291,16 @@ struct SignalList: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                List(shown) { SignalRow(signal: $0).listRowInsets(.init(top: 0, leading: 8, bottom: 0, trailing: 8)) }
-                    .listStyle(.plain).scrollContentBackground(.hidden)
+                List {
+                    if !marked.isEmpty { Section("Bookmarks") { rows(marked) } }
+                    if marked.isEmpty { rows(others) } else if !others.isEmpty { Section("Other signals") { rows(others) } }
+                }
+                .listStyle(.plain).scrollContentBackground(.hidden)
             }
         }
     }
+
+    private func rows(_ list: [Signal]) -> some View { ForEach(list) { SignalRow(signal: $0).listRowInsets(.init(top: 0, leading: 8, bottom: 0, trailing: 8)) } }
 
     @ViewBuilder private func counts(_ n: Int) -> some View {
         let more = model.unlisted
@@ -324,11 +329,13 @@ private struct SignalRow: View {
     @Environment(AppModel.self) private var model
     let signal: Signal
     @State private var over = false
+    @State private var editsName = false
+    @State private var name = ""
     /// It says its name, but nobody knows where it stands.
     private var isLost: Bool { signal.category == .beacon && signal.mode == .am && signal.station.map { AircraftBeacons.shared.find($0, hz: signal.hz).isEmpty } == true }
 
     var body: some View {
-        let s = signal, active = model.current?.id == s.id, live = active && model.playing == .live, replays = active && model.playing == .loop
+        let s = signal, mark = model.bookmarks.at(s), active = model.current?.id == s.id || s.isAway && model.current.map { $0.isByHand && $0.hz == s.hz && $0.mode == s.mode } == true, live = active && model.playing == .live, replays = active && model.playing == .loop
         HStack(spacing: 12) {
             Button { model.open(s) } label: {
                 HStack(spacing: 12) {
@@ -336,7 +343,7 @@ private struct SignalRow: View {
                         .foregroundStyle(s.category.color).frame(width: 26)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(megahertz(s.hz)).font(.title3.weight(.semibold)).monospacedDigit().lineLimit(1)
-                        Text(model.isAirport(s) ? "\(s.title), airport information" : s.station.map { s.mode == .wfm ? $0 : s.name.components(separatedBy: ", ").contains($0) ? s.name : "\(s.name), identifies as \($0)" + (isLost ? ", place unknown" : "") } ?? (s.bare ? "\(s.title): carrier only, probably interference" : s.playable ? (s.mode == .wfm ? s.name : "\(s.title), \(s.mode.title)") : "\(s.title), too wide for this receiver to play"))
+                        Text((mark?.name.map { "\($0), " } ?? "") + (model.isAirport(s) ? "\(s.title), airport information" : s.station.map { s.mode == .wfm ? $0 : s.name.components(separatedBy: ", ").contains($0) ? s.name : "\(s.name), identifies as \($0)" + (isLost ? ", place unknown" : "") } ?? (s.bare ? "\(s.title): carrier only, probably interference" : s.playable ? (s.mode == .wfm ? s.name : "\(s.title), \(s.mode.title)") : "\(s.title), too wide for this receiver to play")))
                             .font(.callout).foregroundStyle(s.station != nil && s.mode == .wfm ? .primary : .secondary).lineLimit(1)
                             .help(isLost ? "\(s.station!) isn’t in OurAirports’ list of aircraft beacons on this frequency, so it can’t be put on the map. It may be new, or have a new name." : "")
                     }
@@ -349,14 +356,16 @@ private struct SignalRow: View {
                             .frame(minWidth: 70, alignment: .leading).padding(.leading, 12).help("\(words)\n\nWritten down by the Mac, so expect mistakes.")
                     }
                     Spacer(minLength: 8)
-                    Text("\(Int(s.snr)) dB").monospacedDigit().frame(width: 52, alignment: .trailing).help("Strength above the noise")
-                    Text(ago(s.lastSeen)).foregroundStyle(.secondary).frame(width: 92, alignment: .trailing).help("Last on the air \(s.lastSeen.formatted(date: .abbreviated, time: .standard))")
-                    recording(s).frame(width: 104, alignment: .trailing)
+                    if s.isAway { Text("Not received lately").foregroundStyle(.secondary).help("The bookmark stays. As soon as something is received here, it appears again.") } else {
+                        Text("\(Int(s.snr)) dB").monospacedDigit().frame(width: 52, alignment: .trailing).help("Strength above the noise")
+                        Text(ago(s.lastSeen)).foregroundStyle(.secondary).frame(width: 92, alignment: .trailing).help("Last on the air \(s.lastSeen.formatted(date: .abbreviated, time: .standard))")
+                        recording(s).frame(width: 104, alignment: .trailing)
+                    }
                 }
                 .contentShape(.rect)
             }
             .buttonStyle(.plain).disabled(!model.canOpen(s))
-            .accessibilityLabel("\(s.loop.map { "\(replays ? "Stop" : "Play") \(length($0.seconds)) recorded of" } ?? "Tune in to") \(megahertz(s.hz)), \(s.station ?? s.name), \(Int(s.snr)) dB, heard \(ago(s.lastSeen))")
+            .accessibilityLabel("\(s.loop.map { "\(replays ? "Stop" : "Play") \(length($0.seconds)) recorded of" } ?? "Tune in to") \(megahertz(s.hz)), \(mark?.name ?? s.station ?? s.name), " + (s.isAway ? "not received lately" : "\(Int(s.snr)) dB, heard \(ago(s.lastSeen))"))
             .help(s.loop.map { "Play the last \(length($0.seconds)) heard. They may come from several visits, the latest at \(clock($0.recorded))." }
                   ?? (s.playable ? "Nothing recorded here, so a click tunes in" : "DAB blocks are 1.5 MHz wide; this receiver hears 0.77 MHz at once"))
             Group {
@@ -364,6 +373,7 @@ private struct SignalRow: View {
                 else if s.playable { Button("Tune In", systemImage: "antenna.radiowaves.left.and.right") { model.listen(s) }.disabled(!model.running).help("Go to this frequency and listen live") }
             }
             .buttonStyle(.bordered).fixedSize().frame(width: 92, alignment: .trailing)
+            BookmarkButton(signal: s).font(.title3)
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
         .alignmentGuide(.listRowSeparatorLeading) { _ in 48 }
@@ -371,9 +381,16 @@ private struct SignalRow: View {
         .opacity(Date().timeIntervalSince(s.lastSeen) > 1_800 ? 0.6 : 1)
         .onHover { over = $0 }
         .contextMenu {
+            Button(mark == nil ? "Bookmark" : "Remove Bookmark") { model.bookmark(s, mark == nil) }
+            Button(mark?.name == nil ? "Bookmark with a Name…" : "Rename…") { name = mark?.name ?? ""; editsName = true }
             EarlierRecordings(signal: s)
             if model.plan.blocks(s.hz) { Button("Record Conversations Here Again") { model.unblock(s.hz) } } else { Button("Never Record Conversations Here") { model.block(s.hz, s.station ?? s.name) } }
         }
+        .alert("Name of the bookmark", isPresented: $editsName) {
+            TextField("Who or what is it?", text: $name)
+            Button("Save") { model.rename(s, name) }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("\(megahertz(s.hz)) is listed first, under this name.") }
     }
 
     /// What there is to play, and from when.
@@ -389,6 +406,18 @@ private struct SignalRow: View {
                     .help(gone ? "It was seen while searching, but was gone before the receiver came back to record it." : "It was seen while searching. The receiver will come back to record it, strong signals first.")
             }
         }
+    }
+}
+
+/// Keeps a frequency at the top of its page.
+private struct BookmarkButton: View {
+    @Environment(AppModel.self) private var model
+    let signal: Signal
+    var body: some View {
+        let on = model.bookmarks.at(signal) != nil
+        Button(on ? "Remove Bookmark" : "Bookmark", systemImage: on ? "bookmark.fill" : "bookmark") { model.bookmark(signal, !on) }
+            .labelStyle(.iconOnly).buttonStyle(.borderless)
+            .help(on ? "Remove the bookmark" : "Bookmark this frequency. It’s then listed first, also while nothing is received there.")
     }
 }
 
@@ -428,9 +457,9 @@ struct PlayerView: View {
         if let s = model.current {
             HStack(spacing: 18) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(megahertz(s.hz)).font(.largeTitle.weight(.semibold)).monospacedDigit()
+                    HStack(spacing: 8) { Text(megahertz(s.hz)).font(.largeTitle.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7); BookmarkButton(signal: s).font(.title2) }
                     HStack(spacing: 6) {
-                        Text(s.station ?? s.title).foregroundStyle(.secondary).lineLimit(1)
+                        Text(model.bookmarks.at(s)?.name ?? s.station ?? s.title).foregroundStyle(.secondary).lineLimit(1)
                         if !DecodedPanel.suits(s, model) { InfoButton(about: model.explanation(s)) }
                     }
                     Text(state(s)).font(.callout).lineLimit(1)
@@ -467,7 +496,7 @@ struct PlayerView: View {
                         HStack {
                             Button("Previous", systemImage: "backward.fill") { model.playNext(-1) }.help("The recording before this one")
                             Button("Next", systemImage: "forward.fill") { model.playNext() }.help("The recording after this one")
-                            Button(r.saved ? "Saved" : "Save", systemImage: r.saved ? "bookmark.fill" : "bookmark") { model.save(r, !r.saved) }.help(r.saved ? "Remove from the library" : "Keep in the library")
+                            Button(r.saved ? "Saved" : "Save", systemImage: r.saved ? "books.vertical.fill" : "books.vertical") { model.save(r, !r.saved) }.help(r.saved ? "Remove from the library" : "Keep in the library")
                             Button("Tune In", systemImage: "antenna.radiowaves.left.and.right") { model.listen(hz: r.hz, mode: r.mode) }.help("Go to this frequency and listen live").disabled(!model.running)
                         }
                         .labelStyle(.iconOnly)
@@ -480,7 +509,7 @@ struct PlayerView: View {
                     }
                     if model.playing == .loop {
                         let saved = model.savedLoop(s)
-                        Button(saved == nil ? "Save to Library" : "Saved", systemImage: saved == nil ? "bookmark" : "bookmark.fill") { model.saveLoop(s) }.disabled(saved != nil)
+                        Button(saved == nil ? "Save to Library" : "Saved", systemImage: saved == nil ? "books.vertical" : "books.vertical.fill") { model.saveLoop(s) }.disabled(saved != nil)
                     }
                     HStack { Image(systemName: "speaker.wave.2"); Slider(value: $model.volumeHere, in: 0...1).frame(width: 120) }.accessibilityLabel("Volume").help("The volume on this frequency. It is remembered.")
                     HStack {

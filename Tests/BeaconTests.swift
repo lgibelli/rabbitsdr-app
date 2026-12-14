@@ -143,6 +143,24 @@ final class BeaconTests: XCTestCase {
         let source = Band([(113_000_000, "NRT", 1_020, -60)], [])
         XCTAssertEqual(names(source, known: [signal(113e6, .am, nil)]) { $0.beaconVisit() }.map(\.station), ["NRT"])
     }
+    /// The sound of the visit in which the name was read is kept, and a visit without it doesn't replace it.
+    func testTheRecordingWithTheNameIsKept() {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var out: [Signal] = [], c = Scanner.Callbacks()
+        c.signals = { s in out = s }
+        var beacon: Signal? { out.first { $0.station == "NRT" } }
+        let store = LoopStore(folder: dir), scanner = Scanner(source: Band([(113_000_000, "NRT", 1_020, -60)], []), loops: store, known: [signal(113e6, .am, nil)], callbacks: c)
+        XCTAssertTrue(scanner.beaconVisit())
+        scanner.settle()
+        XCTAssertEqual(beacon?.loop?.name, "NRT")
+        XCTAssertGreaterThan(beacon?.loop?.seconds ?? 0, 50)
+        let before = beacon?.loop
+        // The next visit is short.
+        XCTAssertTrue(scanner.record(113_100_000, [beacon!]))
+        scanner.settle()
+        XCTAssertEqual(beacon?.loop, before); XCTAssertNotNil(before)
+    }
     func testMediumWaveBeaconsAreFoundAmongInterference() {
         let source = Band([(345_000, "KL", 1_020, -82), (408_000, "ABC", 400, -78)], [(312_300, -60), (313_320, -62), (355_000, -70), (381_100, -65), (383_000, -65), (502_700, -55)])
         let found = names(source, known: []) { $0.mediumWaveVisit() }

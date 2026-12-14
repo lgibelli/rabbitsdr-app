@@ -226,6 +226,8 @@ final class Scanner {
         if signals.count < before { loops.removeAll(except: Set(signals.keys)) }
     }
 
+    /// Waits until the recordings are written, and tells about them.
+    func settle() { loops.wait(); mergeFinishedLoops(); publish() }
     private func mergeFinishedLoops() {
         let (loops, news) = lock.withLock { defer { finished = []; inbox = [] }; return (finished, inbox) }
         for (id, loop) in loops { signals[id]?.loop = loop }
@@ -328,8 +330,11 @@ final class Scanner {
         }
         if tap.signal.isOnlyText { return [] }
         if !tap.signal.isByHand {
-            loops.append(samples, to: id) { [self] seconds in
-                lock.withLock { finished.append((id, .init(recorded: when, seconds: seconds))) }
+            // What a beacon sends is its name. A visit in which that was lost doesn't replace one where it came through.
+            let name = tap.name, old = signals[id]?.loop, length = Double(samples.count) / LoopStore.rate
+            if let old, old.name != nil, name == nil || length < min(20, old.seconds), when.timeIntervalSince(old.recorded) < 7 * 86_400 { return samples }
+            loops.append(samples, to: id, fresh: name != nil) { [self] seconds in
+                lock.withLock { finished.append((id, .init(recorded: when, seconds: seconds, name: name))) }
             }
         }
         return samples
@@ -369,7 +374,7 @@ final class Scanner {
         return record(centre, busy[centre]!)
     }
 
-    private func record(_ centre: Double, _ here: [Signal]) -> Bool {
+    func record(_ centre: Double, _ here: [Signal]) -> Bool {
         let chosen = visits.go(centre, here)
         let taps = chosen.map { tap($0, centre) }, start = Date()
         callbacks.activity(.recording(centre, taps.count), nil)
@@ -599,7 +604,7 @@ final class Scanner {
         guard let seconds = listen(taps, noise) else { return false }
         // Interrupted too early, it gets another chance.
         if seconds < 45 { for s in here { beaconsAsked[s.id] = nil } }
-        taps.forEach { learn($0) }
+        taps.forEach { save($0) }
         publish()
         return true
     }
@@ -647,7 +652,7 @@ final class Scanner {
         for t in taps where t.decoded().station != nil {
             if signals[t.signal.id] == nil { signals[t.signal.id] = t.signal }
             signals[t.signal.id]!.lastSeen = now
-            learn(t)
+            save(t)
         }
         publish()
         return true
@@ -910,8 +915,7 @@ final class Scanner {
             var c = scanner.channels[k] ?? Channel(hz: s.hz, mode: s.mode, since: now)
             if f.speaks {
                 c.lastVoice = now
-                // Somebody who never pauses is left alone for a while, and longer each time.
-                if f.isEndless { c.endless += 1; c.ignore(now: now, longest: 1_800) } else { c.rest = 0; c.endless = 0 }
+                if f.isEndless { c.goesOn(now: now) } else { c.rest = 0; c.endless = 0 }
             } else if f.hadPicture { c.rest = 0 } else if heard.judged > 0 || f.course.openFor > 4 {
                 c.ignore(now: now, longest: Self.longestRest(c, f.patience))
             }
