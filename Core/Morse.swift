@@ -40,7 +40,8 @@ enum Morse {
 
     /// The name of a navigation beacon: the same two to four letters again and again, always in the same rhythm.
     /// Laying the repetitions on top of each other removes whatever disturbs them one at a time.
-    static func name(_ audio: [Float], tones: ClosedRange<Double>) -> String? { often(audio, tones) ?? twice(audio, tones) }
+    /// The reader for weak signals goes first: it's right nearly always, where the other way now and then reads MMT for DMO.
+    static func name(_ audio: [Float], tones: ClosedRange<Double>) -> String? { twice(audio, tones) ?? often(audio, tones) }
 
     /// How many dots and dashes a name has.
     private static func marks(_ name: String) -> Int { name.reduce(0) { n, c in n + (alphabet.first { $0.value == c }?.key.count ?? 0) } }

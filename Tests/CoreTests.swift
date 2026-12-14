@@ -186,33 +186,51 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual([14_030_000, 14_250_000, 7_100_000, 9_996_000, 145_500_000, 98_000_000].map(BandPlan.usualMode), [.cw, .usb, .lsb, .cw, .nfm, .wfm])
     }
 
+    /// A beacon that sends its name every 7.5 seconds, always with the same noise for the same number. Dots last 0.1 s.
+    private func beacon(_ name: String, seconds: Int, from begin: Int = 0, level: Double, noise: Float, _ dice: inout Dice) -> [Float] {
+        let keys = Morse.keying(name), round = 24_000 * 15 / 2
+        return (0..<24_000 * seconds).map { i -> Float in
+            let k = i < begin ? keys.count : (i - begin) % round / 2_400
+            return (k < keys.count && keys[k] ? Float(level * sin(2 * .pi * 1_020 * Double(i) / 24_000)) : 0) + .random(in: -noise...noise, using: &dice)
+        }
+    }
     /// As heard from a real beacon: clicks every half second, as strong as the Morse tone, used to count as dots.
     func testBeaconNameIsReadThroughClicks() {
-        let round = 24_000 * 15 / 2, keys = Morse.keying("DMO"), dot = 2_400
-        let clicks = (0..<118).map { $0 * 12_100 + .random(in: 0..<900) }
-        var x = (0..<round * 8).map { i -> Float in
-            let k = (i % round) / dot
-            return (k < keys.count && keys[k] ? Float(0.3 * sin(2 * .pi * 1_020 * Double(i) / 24_000)) : 0) + .random(in: -0.02...0.02)
+        for (name, seed) in (1...12).flatMap({ [("DMO", UInt64($0)), ("WLO", UInt64($0))] }) {
+            var dice = Dice(seed: seed), x = beacon(name, seconds: 60, level: 0.3, noise: 0.02, &dice)
+            for k in 0..<118 { let c = k * 12_100 + .random(in: 0..<900, using: &dice); for i in c..<min(c + .random(in: 20...120, using: &dice), x.count) { x[i] += (i - c) % 24 < 12 ? 6 : -6 } }
+            XCTAssertEqual(Morse.name(x, tones: 980...1_060), name, "noise \(seed)")
+            if seed == 1 { XCTAssertNil(Morse.name(x.map { _ in .random(in: -1...1, using: &dice) }, tones: 980...1_060)) }
         }
-        for c in clicks { for i in c..<min(c + .random(in: 20...120), x.count) { x[i] += (i - c) % 24 < 12 ? 6 : -6 } }
-        XCTAssertEqual(Morse.name(x, tones: 980...1_060), "DMO")
-        XCTAssertNil(Morse.name(x.map { _ in .random(in: -1...1) }, tones: 980...1_060))
+    }
+
+    /// Crackles as long as a dot, much stronger than the beacon. One of the two ways to read a name then finds an LO or a WLT now and
+    /// then, so the better one has to be asked first.
+    func testCracklesDontChangeABeaconsName() {
+        var read = 0
+        for seed in 1...50 {
+            var dice = Dice(seed: UInt64(seed)), x = beacon("WLO", seconds: 60, level: 0.02, noise: 0.02, &dice)
+            for _ in 0..<120 { let c = Int.random(in: 0..<x.count - 1_300, using: &dice); for i in c..<c + .random(in: 200..<1_200, using: &dice) { x[i] += .random(in: -0.5...0.5, using: &dice) } }
+            let got = Morse.name(x, tones: 980...1_060)
+            XCTAssertTrue(got == nil || got == "WLO", "\(got ?? ""), noise \(seed)")
+            if got != nil { read += 1 }
+        }
+        XCTAssertGreaterThanOrEqual(read, 48)
     }
 
     /// A visit of some seconds holds the name only twice, and not every dot is clean.
     func testBeaconNameIsReadFromAShortVisit() {
-        let round = 24_000 * 15 / 2, keys = Morse.keying("DMO"), dot = 2_400, begin = 24_000 * 4
-        var read = 0
-        for k in 0..<10 {
-            let x = (0..<24_000 * 19).map { i -> Float in
-                let j = i < begin ? -1 : ((i - begin) % round) / dot
-                return (j >= 0 && j < keys.count && keys[j] ? Float(0.02 * sin(2 * .pi * 1_020 * Double(i) / 24_000)) : 0) + .random(in: -0.12...0.12) + Float(0.1 * sin(2 * .pi * 30 * Double(i) / 24_000 + Double(k)))
+        for name in ["DMO", "WLO"] {
+            var read = 0
+            for seed in 1...40 {
+                var dice = Dice(seed: UInt64(seed))
+                let hum = beacon(name, seconds: 19, from: 24_000 * 4, level: 0.02, noise: 0.12, &dice).enumerated().map { $1 + Float(0.1 * sin(2 * .pi * 30 * Double($0) / 24_000 + Double(seed))) }
+                let got = Morse.name(hum, tones: 980...1_060)
+                XCTAssertTrue(got == nil || got == name, "\(got ?? "") for \(name), noise \(seed)")
+                if got != nil { read += 1 }
             }
-            let name = Morse.name(x, tones: 980...1_060)
-            XCTAssertTrue(name == nil || name == "DMO", name ?? "")
-            if name != nil { read += 1 }
+            XCTAssertGreaterThanOrEqual(read, 38, name)
         }
-        XCTAssertGreaterThanOrEqual(read, 8)
     }
 
     /// Noise, a steady tone, speech-like pulsing: none of it may turn into text.
