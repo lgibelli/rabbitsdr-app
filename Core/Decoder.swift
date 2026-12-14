@@ -2,7 +2,7 @@ import Foundation
 
 /// One message received in a digital mode.
 struct Message: Identifiable, Codable, Equatable {
-    enum Kind: String, Codable { case ft8 = "FT8", ft4 = "FT4", wspr = "WSPR", aprs = "APRS", packet = "Packet", acars = "ACARS", navtex = "NAVTEX", teletype = "Teletype" }
+    enum Kind: String, Codable { case ft8 = "FT8", ft4 = "FT4", wspr = "WSPR", aprs = "APRS", packet = "Packet", acars = "ACARS", navtex = "NAVTEX", teletype = "Teletype", psk = "PSK31", rtty = "RTTY" }
     var id = UUID()
     var time: Date
     var hz: Double
@@ -38,13 +38,15 @@ extension Message {
             let about: [(String, String)] = [("FQ", "Forecast for the sea"), ("W", "Weather warning"), ("F", "Weather forecast"), ("SM", "Measurements from weather stations"), ("SI", "Measurements from weather stations"),
                                              ("SS", "Measurements from ships and buoys"), ("SN", "Measurements from weather stations"), ("SX", "Weather report"), ("S", "Measurements"), ("N", "Notice"), ("A", "Description of the weather")]
             return about.first { from.hasPrefix($0.0) }?.1 ?? "From the weather service"
+        case .psk, .rtty: return spoken.map { $0.from + " " + $0.says } ?? "Typed by somebody, but it isn’t clear who"
         }
     }
 
-    /// Who sends a message in FT8, FT4 or WSPR, and what: the rest of a sentence that begins with the call sign.
+    /// Who sends a message in FT8, FT4, WSPR, PSK31 or RTTY, and what: the rest of a sentence that begins with the call sign.
     var spoken: (from: String, says: String, square: String?)? {
         var w = text.split(separator: " ").map(String.init)
         if kind == .wspr { return w.last.flatMap(Int.init).map { (w[0], "sends with " + WSPR.power($0), w.count > 2 ? w[1] : nil) } }
+        if kind == .psk || kind == .rtty { return from.map { f in (f, to.map { "writes to " + $0 } ?? (w.contains { $0.uppercased() == "CQ" } ? "calls anyone" : "writes"), Typing.square(text)) } }
         let square = w.last.flatMap { Locator.isSquare($0) ? $0 : nil }
         if square != nil { w.removeLast() }
         if w.first == "CQ" {
@@ -64,13 +66,14 @@ extension Message {
     }
 
     /// Longer than one line, so it needs a place of its own.
-    var isLong: Bool { kind == .navtex || kind == .teletype }
+    var isLong: Bool { isBulletin || kind == .psk || kind == .rtty }
+    var isBulletin: Bool { kind == .navtex || kind == .teletype }
     /// For lists, where a message has only one line.
     var line: String { isLong ? text.onOneLine : [from, text].compactMap { $0 }.joined(separator: ": ") }
 
     /// Safety messages are sent again every few hours, and the weather service sends the same on several frequencies.
     func repeats(_ old: Message) -> Bool {
-        guard isLong, kind == old.kind, let from, from == old.from, !from.contains("_"), abs(time.timeIntervalSince(old.time)) < 43_200 else { return false }
+        guard isBulletin, kind == old.kind, let from, from == old.from, !from.contains("_"), abs(time.timeIntervalSince(old.time)) < 43_200 else { return false }
         // The number 00 is for what can't wait, and is used for one message after the other.
         guard from.hasSuffix("00"), kind == .navtex else { return true }
         let a = text.prefix(60), b = old.text.prefix(60)
@@ -80,7 +83,7 @@ extension Message {
 
     /// Puts new messages in front of those already there, both newest first. Of a repeated one the better copy stays.
     static func adding(_ new: [Message], to list: [Message]) -> (list: [Message], added: [Message]) {
-        guard new.contains(where: \.isLong) else { return (new + list, new) }
+        guard new.contains(where: \.isBulletin) else { return (new + list, new) }
         var list = list, added: [Message] = []
         for m in new.reversed() {
             if let i = list.firstIndex(where: m.repeats) { if list[i].gaps <= m.gaps { continue }; list.remove(at: i) }
@@ -132,6 +135,7 @@ enum Decoders {
                 if live || mark?.name == "FT8" { out.append(FT8(four: false, dial: s.hz, emit: emit)) }
                 if live || mark?.name == "FT4" { out.append(FT8(four: true, dial: s.hz, emit: emit)) }
             }
+            if mark?.isTyping == true || live && band?.category == .ham && mark?.isText != true { out.append(TypingReader(dial: s.hz, isLower: s.mode == .lsb, emit: emit)) }
             if live || out.isEmpty && band?.category == .ham { out.append(SSTV(emit: emit)) }
             return out
         case .nfm:

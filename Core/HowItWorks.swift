@@ -25,6 +25,8 @@ struct HowItWorks: Equatable {
         case .acars: return acars
         case .navtex: return navtex
         case .teletype: return teletype
+        case .psk: return psk31
+        case .rtty: return rtty
         case nil: return of(s)
         }
     }
@@ -42,6 +44,8 @@ struct HowItWorks: Equatable {
         if name.contains("FT8") { return ft8 }
         if name.contains("FT4") { return ft4 }
         if name == "WSPR" { return wspr }
+        if name == "PSK31" { return psk31 }
+        if name == "RTTY" { return rtty }
         if name.contains("SSTV") { return sstv }
         if name.contains("ACARS") { return acars }
         if name.contains("AIS") { return ships }
@@ -154,6 +158,22 @@ struct HowItWorks: Equatable {
     static let wspr = HowItWorks(name: "WSPR, whispering around the world", kind: "Four tones, each held for 0.7 seconds",
         idea: "These stations don’t talk to each other. Each one only says who it is, where it is and how much power it uses, to find out how far that gets. It’s often less power than a night light takes, and it’s heard on other continents.\n\nThe trick is patience. Three facts, 50 bits, take almost two minutes to send. The four tones are 1.5 Hz apart, so all power is in a piece of the band narrower than a hair on the dial, and the receiver can collect each tone for a long time. The name is short for Weak Signal Propagation Reporter. It’s said like “whisper”.",
         reading: "Every transmission begins one second after an even minute, so the app listens for two minutes. Half of the bits are known in advance. It tries every frequency and beginning until that half fits, then follows the 2,000 most likely messages, bit by bit, and keeps the one that fits best. This works down to about 29 dB below the noise, far below what an ear can find.\n\nWSPR has no checksum, so a wrong message can slip through now and then.")
+    static let psk31 = HowItWorks(name: "PSK31, typing to each other", kind: "One tone that turns around, 31 times a second",
+        idea: """
+        Two people type and read along, letter by letter. All they send is one steady tone. A tone is a wave that goes up and down, and 31 times a second there is a choice: go on as before, or turn the wave upside down. A turn is a 0, no turn is a 1.
+
+        As in Morse code, common letters are short: an “e” is 11, a “Z” is 1010101101. Two zeros in a row never happen inside a letter, so they mark the gap between two. That is about as fast as most people type, and why capital letters take longer.
+
+        For each turn the tone fades out and in again, because a sudden one would click far across the band. The whole signal is only about 60 Hz wide, and 30 conversations fit where one voice would be.
+        """,
+        reading: "The app looks for tones that turn 31 times a second, anywhere in the 3 kHz it hears, and reads all of them at once. It doesn’t need to know where the wave began, only whether it looks like the moment before. There is no check for mistakes, so noise makes wrong letters. Where it can’t tell the turns from noise, the app shows nothing.")
+    static let rtty = HowItWorks(name: "RTTY, radio teletype", kind: "Two tones, 45 steps a second",
+        idea: """
+        This is how typewriters talked to each other by wire in the 1930s, and amateurs still send it the same way, most of all in contests. Two tones, 170 Hz apart, take turns. By ear it warbles.
+
+        Each letter begins with a step of the lower tone, then come five steps that say which letter it is, and one and a half of the upper tone, in which the machine had time to get ready for the next. Five steps make only 32 patterns, too few for letters and figures. So two of them mean “figures from now on” and “letters again”. If that one gets lost, “TOO” turns into “599”.
+        """,
+        reading: "The app looks for two tones at the right distance that take turns, and then for the rhythm of seven and a half steps. It weighs all letters of the last seconds together, so it notices when a change between figures and letters was lost. What isn’t certain appears as a low line.")
     static let packet = HowItWorks(name: "Packet radio and APRS", kind: "Two tones on narrow FM, 1,200 bits a second",
         idea: "A message is packed like a letter: who it’s from, who it’s for, the text, and a checksum. The bits become two tones, 1,200 and 2,200 Hz, as in old telephone modems. What counts is whether the tone changes or stays.\n\nAPRS is its best-known use. Stations send their position, the weather or a short message, and relays on hills repeat it so that it gets further.",
         reading: "The app follows the changes between the tones, finds where each packet begins and ends, and works out the checksum. If it doesn’t fit, the packet is thrown away.")

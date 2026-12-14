@@ -549,7 +549,7 @@ final class AppModel {
     func guidance(_ s: Signal) -> Guidance? { guidance[s.id] ?? s.direction }
     var currentMessages: [Message] {
         guard let s = current else { return [] }
-        return messages.filter { $0.hz >= s.hz - 100 && $0.hz <= s.hz + (s.mode == .usb ? 3_100 : 100) }
+        return messages.filter { $0.hz >= s.hz - (s.mode == .lsb ? 3_100 : 100) && $0.hz <= s.hz + (s.mode == .usb ? 3_100 : 100) }
     }
 
     func stopPlaying() {
@@ -739,7 +739,7 @@ final class AppModel {
     var diaryTurn: Diary.Topic? {
         switch activity {
         case .turn(let t): t
-        case .decoding(_, let what): ["FT8", "WSPR", "APRS", "ACARS", "safety messages for ships", "the weather service’s teletype"].contains(what) ? .messages : what.contains("satellite") ? .pictures : .beacons
+        case .decoding(_, let what): ["FT8", "WSPR", "APRS", "ACARS", "what somebody types", "safety messages for ships", "the weather service’s teletype"].contains(what) ? .messages : what.contains("satellite") ? .pictures : .beacons
         case .patrolling, .following: .voices
         case .sweeping, .recording: .stations
         case .sensors: .sensors

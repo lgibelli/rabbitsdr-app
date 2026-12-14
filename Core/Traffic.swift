@@ -16,9 +16,10 @@ enum Locator {
 }
 
 extension Message {
-    /// Who speaks to whom in FT8 and FT4, and the sender's locator if the message holds it. Nil for free text. In WSPR nobody speaks to anybody.
+    /// Who speaks to whom in FT8, FT4, PSK31 and RTTY, and the sender's locator if the message holds it. Nil for free text. In WSPR nobody speaks to anybody.
     var exchange: (from: String, to: String?, square: String?)? {
         if kind == .wspr { return spoken.map { ($0.from, nil, $0.square) } }
+        if kind == .psk || kind == .rtty { return from.map { ($0, to, Typing.square(text)) } }
         guard kind == .ft8 || kind == .ft4 else { return nil }
         var w = text.split(separator: " ").map { $0.trimmingCharacters(in: .init(charactersIn: "<>")) }
         func isCall(_ s: String) -> Bool { s.range(of: "^([A-Z0-9]{1,4}/)?[A-Z0-9]{1,2}[0-9]{1,3}[A-Z0-9]{0,3}[A-Z](/[A-Z0-9]{1,4})?$", options: .regularExpression) != nil }

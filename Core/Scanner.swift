@@ -736,7 +736,7 @@ final class Scanner {
             return due(a.centre) < due(b.centre)
         }!
         digitalVisits[place.centre] = now
-        var end = now.addingTimeInterval(20), slow = false
+        var end = now.addingTimeInterval(20), slow = false, staying = false
         if place.slot {
             // Messages start every 15 seconds. Use the wait to sweep a little more.
             let begin = (now.timeIntervalSince1970 / 15).rounded(.up) * 15
@@ -760,10 +760,13 @@ final class Scanner {
         }
         let before = digitalLuck[place.centre, default: 0]
         digitalLuck[place.centre] = max(0, before - 1)
-        while Date() < end, !interrupted {
+        // Somebody who types takes a minute or more to say something. That's worth staying for, but not for a whole contest.
+        let typists = taps.compactMap(\.typing), limit = end.addingTimeInterval(digitalOnly ? 150 : 90)
+        while Date() < end || Date() < limit && typists.contains(where: \.isBusy), !interrupted {
             guard let x = source.read() else { return false }
             let time = Date()
             DispatchQueue.concurrentPerform(iterations: taps.count) { _ = taps[$0].process(x, noise: noise, at: time) }
+            if time > end, !staying { staying = true; callbacks.activity(.decoding(place.centre, "what somebody types"), nil) }
         }
         for t in taps { t.decoders.forEach { $0.finish() } }
         Thread.sleep(forTimeInterval: 0.05)

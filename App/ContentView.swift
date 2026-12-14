@@ -487,7 +487,7 @@ struct PlayerView: View {
                     if model.playing == .live { WaterfallView(signal: s) } else { LoopView(signal: s); if !model.keyed.marks.isEmpty { KeysView(color: s.category.color) } }
                     if let words = model.playing == .loop ? model.words(s) : model.playingRecording?.words?.text, !words.isEmpty {
                         Text(words).lineLimit(3).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).help("Written down by the Mac, so expect mistakes.")
-                    } else if let text = s.text, model.playing == .live ? model.guidance(s) == nil && (s.mode != .cw || BandPlan.landmark(near: s.hz).map({ $0.teletype == nil }) == true) : !DecodedPanel.suits(s, model) {     // where it has its own place above, it isn't repeated
+                    } else if let text = s.text, model.playing == .live ? model.guidance(s) == nil && !DecodedPanel.isTyped(s) && (s.mode != .cw || BandPlan.landmark(near: s.hz).map({ $0.teletype == nil }) == true) : !DecodedPanel.suits(s, model) {     // where it has its own place above, it isn't repeated
                         Text(text.onOneLine).font(s.mode == .cw ? .body.monospaced() : .body).lineLimit(1).truncationMode(s.mode == .cw ? .head : .tail)
                             .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                     }

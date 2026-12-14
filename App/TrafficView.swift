@@ -18,7 +18,7 @@ struct MessagesPage: View {
         var start: Date { switch self { case .quarter: Date(timeIntervalSinceNow: -900); case .hour: Date(timeIntervalSinceNow: -3_600); case .day: Date(timeIntervalSinceNow: -86_400); case .all: .distantPast } }
     }
 
-    private static func band(_ m: Message) -> String { m.isLong ? m.kind.rawValue : BandPlan.band(at: m.hz)?.name ?? "" }
+    private static func band(_ m: Message) -> String { m.isBulletin ? m.kind.rawValue : BandPlan.band(at: m.hz)?.name ?? "" }
 
     var body: some View {
         let start = span.start, recent = model.messages.filter { $0.time >= start }, bands = Set(recent.map(Self.band)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
@@ -71,8 +71,8 @@ struct MessagesPage: View {
     }
 
     private func takesPart(_ call: String, _ m: Message) -> Bool { m.from == call || m.exchange?.from == call || m.exchange?.to == call }
-    /// A click on a message picks out the station that sent it. Teletype has no such stations, there the whole text is shown.
-    private func pick(_ m: Message) { if !m.isLong, let c = m.exchange?.from ?? m.from, c != chosen, !m.text.isEmpty { chosen = c } }
+    /// A click on a message picks out the station that sent it. Weather and warnings have no such stations, there the whole text is shown.
+    private func pick(_ m: Message) { if !m.isBulletin, let c = m.exchange?.from ?? m.from, c != chosen, !m.text.isEmpty { chosen = c } }
 
     private func map(_ t: Traffic) -> some View {
         // One station picked out: only that one and those it talked to.

@@ -50,9 +50,11 @@ struct DecodedPanel: View {
         // A recording has nothing that still arrives.
         guard model.playing == .live else { return s.mode == .cw && (mark?.isNavy == true || s.text != nil && mark?.isClock != true && mark?.teletype == nil) }
         if model.picture?.signal == s.id || !model.currentMessages.isEmpty { return true }
-        return s.category == .digital || s.mode == .cw || s.mode == .lrpt || mark?.isData == true || mark?.name.contains("packet") == true
+        return s.category == .digital || s.mode == .cw || s.mode == .lrpt || isTyped(s) || mark?.isData == true || mark?.name.contains("packet") == true
     }
 
+    /// Where people type to each other, or somebody does it right now.
+    static func isTyped(_ s: Signal) -> Bool { BandPlan.landmark(near: s.hz)?.isTyping == true || s.text.map(Typing.isLive) == true }
     private static func isNavigation(_ s: Signal) -> Bool { s.mode == .am && s.category == .beacon && (108e6...118e6).contains(s.hz) }
 
     var body: some View {
@@ -92,7 +94,7 @@ struct DecodedPanel: View {
                                                                             : "The app measures it while it receives the beacon, not from the recording. Press Tune In to try now. If nothing appears, it’s too weak, or not a beacon at all."))
         }
         else if BandPlan.landmark(near: s.hz)?.isClock == true { ClockView(signal: s) }
-        else if BandPlan.landmark(near: s.hz)?.teletype != nil { TeletypeView(signal: s).id(s.id) }
+        else if BandPlan.landmark(near: s.hz)?.teletype != nil || Self.isTyped(s) { TeletypeView(signal: s).id(s.id) }
         else if s.mode == .cw { MorseView(signal: s) }
         else if s.mode == .lrpt { SatelliteWaitView(state: model.satellite.flatMap { $0.signal == s.id && Date().timeIntervalSince($0.at) < 30 ? $0.state : nil }) }
         else { MessagesView(messages: model.currentMessages, waiting: "Waiting for a message", detail: waiting(s), isNarrow: isNarrow) }
@@ -232,6 +234,14 @@ private struct TeletypeView: View {
     let signal: Signal
     @State private var chosen = "now"
 
+    private var habit: String {
+        switch BandPlan.landmark(near: signal.hz)?.teletype?.kind {
+        case .navtex: "The stations take turns of ten minutes, so it may stay quiet until the next one in reach has its turn."
+        case .weather: "The weather service sends nearly all the time."
+        default: "Everybody within 3 kHz is read at once, each under their own frequency. Often nobody types for hours."
+        }
+    }
+
     var body: some View {
         let messages = model.currentMessages
         HStack(spacing: 0) {
@@ -253,8 +263,7 @@ private struct TeletypeView: View {
             else if model.playing == .live, let text = signal.text { LongText(text: text).defaultScrollAnchor(.bottom) }
             else {
                 ContentUnavailableView("Waiting for text", systemImage: "printer",
-                                       description: Text("The first letters appear about ten seconds after a transmission begins. " + (BandPlan.landmark(near: signal.hz)?.teletype?.kind == .navtex
-                                           ? "The stations take turns of ten minutes, so it may stay quiet until the next one in reach has its turn." : "The weather service sends nearly all the time.")))
+                                       description: Text("The first letters appear about ten seconds after a transmission begins. " + habit))
             }
         }
     }
