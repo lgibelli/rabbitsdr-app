@@ -38,18 +38,22 @@ struct MessagesView: View {
     }
 }
 
-/// What the signal being listened to says, shown in the way that suits it. Nothing appears where there is nothing to decode.
+/// What the signal being played says, live or in its recording, shown in the way that suits it. Nothing appears where there is nothing to decode.
 struct DecodedPanel: View {
     @Environment(AppModel.self) private var model
     @AppStorage("explains") private var explains = true
 
     /// Whether this kind of signal has a display at all.
     static func suits(_ s: Signal, _ model: AppModel) -> Bool {
-        if model.picture?.signal == s.id { return true }
-        if !model.currentMessages.isEmpty || model.guidance[s.id] != nil { return true }
+        if model.guidance(s) != nil || isNavigation(s) { return true }
         let mark = BandPlan.landmark(near: s.hz)
+        // A recording has nothing that still arrives.
+        guard model.playing == .live else { return s.mode == .cw && (mark?.isNavy == true || s.text != nil && mark?.isClock != true && mark?.teletype == nil) }
+        if model.picture?.signal == s.id || !model.currentMessages.isEmpty { return true }
         return s.category == .digital || s.mode == .cw || s.mode == .lrpt || mark?.isData == true || mark?.name.contains("packet") == true
     }
+
+    private static func isNavigation(_ s: Signal) -> Bool { s.mode == .am && s.category == .beacon && (108e6...118e6).contains(s.hz) }
 
     var body: some View {
         if let s = model.current {
@@ -80,8 +84,13 @@ struct DecodedPanel: View {
     }
 
     @ViewBuilder private func decoded(_ s: Signal, isNarrow: Bool) -> some View {
-        if let p = model.picture, p.signal == s.id { PictureView(picture: p.picture) }
-        else if let g = model.guidance[s.id] { GuidanceView(guidance: g, station: s.station) }
+        if model.playing == .live, let p = model.picture, p.signal == s.id { PictureView(picture: p.picture) }
+        else if let g = model.guidance(s) { GuidanceView(guidance: g, station: s.station) }
+        else if Self.isNavigation(s) {
+            ContentUnavailableView(model.playing == .live ? "Measuring your direction" : "Your direction isn’t known yet", systemImage: "safari",
+                                   description: Text(model.playing == .live ? "It takes a few seconds if this is a beacon and strong enough. Electronics nearby can look like one in the list, but send nothing to measure."
+                                                                            : "The app measures it while it receives the beacon, not from the recording. Press Tune In to try now. If nothing appears, it’s too weak, or not a beacon at all."))
+        }
         else if BandPlan.landmark(near: s.hz)?.isClock == true { ClockView(signal: s) }
         else if BandPlan.landmark(near: s.hz)?.teletype != nil { TeletypeView(signal: s).id(s.id) }
         else if s.mode == .cw { MorseView(signal: s) }
@@ -159,6 +168,38 @@ struct Thumbnail: View {
         return i
     }
     var body: some View { if let image { Image(nsImage: image).resizable().aspectRatio(contentMode: .fit) } else { Image(systemName: "photo") } }
+}
+
+/// Morse code as dots and dashes that light up while they are heard in the recording. A long text moves along.
+struct KeysView: View {
+    @Environment(AppModel.self) private var model
+    let color: Color
+
+    var body: some View {
+        let strip = model.keyed, seconds = model.playingSeconds
+        TimelineView(.animation(minimumInterval: 1 / 30)) { _ in
+            let now = strip.at(min(1, model.progress) * seconds)
+            Canvas { g, size in
+                // A name is made to fit. A long text stays readable and moves instead.
+                let fit = (size.width - 16) / strip.width, scale = fit >= 0.6 ? min(1, fit) : 1, width = strip.width * scale, dot = KeyStrip.dot * scale
+                let left = fit >= 0.6 ? (size.width - width) / 2 : min(8, max(size.width - width - 8, size.width / 2 - now.x))
+                for (k, m) in strip.marks.enumerated() {
+                    let box = CGRect(x: left + m.x * scale, y: 11 - dot / 2, width: m.width * scale, height: dot)
+                    guard box.maxX > 0, box.minX < size.width else { continue }
+                    if now.isOn, k == now.begun - 1 {
+                        g.fill(Path(roundedRect: box.insetBy(dx: -5, dy: -5), cornerRadius: dot / 2 + 5), with: .color(color.opacity(0.3)))
+                        g.fill(Path(roundedRect: box.insetBy(dx: -1.5, dy: -1.5), cornerRadius: dot / 2 + 1.5), with: .color(color))
+                    } else { g.fill(Path(roundedRect: box, cornerRadius: dot / 2), with: .color(k < now.begun ? color.opacity(0.65) : .secondary.opacity(0.35))) }
+                }
+                for l in strip.letters where left + l.x * scale > -10 && left + l.x * scale < size.width + 10 {
+                    g.draw(Text(String(l.sign)).font(.callout.monospaced().weight(.semibold)).foregroundStyle(.secondary), at: CGPoint(x: left + l.x * scale, y: 29))
+                }
+            }
+        }
+        .frame(height: 38)
+        .accessibilityElement().accessibilityLabel("Morse code").accessibilityValue(String(strip.letters.map(\.sign)))
+        .help("The Morse code in this recording. Each dot and dash lights up while you hear it.")
+    }
 }
 
 private struct MorseView: View {
@@ -302,7 +343,7 @@ private struct GuidanceView: View {
                 CompassView(degrees: degrees).frame(width: 190, height: 190)
                 VStack(alignment: .leading, spacing: 5) {
                     Text("You are \(Compass.name(degrees)) of \(station ?? "the beacon")").font(.title2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
-                    Text("\(Int(degrees.rounded()) % 360)° from magnetic north, \(spread < 2 ? "give or take a degree or two" : "but the readings scatter by \(Int(spread.rounded()))°. Buildings and hills bend the result").")
+                    Text("\(Int(degrees.rounded()) % 360)° from magnetic north\(turn.north.isEmpty ? "" : spread < 2 ? ", give or take a degree or two" : ", but the readings scatter by \(Int(spread.rounded()))°. Buildings and hills bend the result").")
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     if !turn.north.isEmpty { TurnView(turn: turn, degrees: degrees) }
                 }

@@ -245,6 +245,7 @@ final class Scanner {
     /// Writes what was decoded next to the signal it came from.
     private func take(_ d: Decoded, from source: Signal) {
         var s = signals[source.id] ?? (source.isByHand ? byHand : nil) ?? source
+        if case .guidance(let g) = d { s.guidance = g }
         switch d {
         case .slot(let kind, let messages):
             guard !messages.isEmpty else { return }

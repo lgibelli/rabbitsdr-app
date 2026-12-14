@@ -29,7 +29,7 @@ struct ContentView: View {
                 if !model.running, !model.signals.isEmpty { notice(offReason, "Start") { model.start() } }
                 page
                 if let s = model.current {
-                    if model.playing == .live, DecodedPanel.suits(s, model) { Divider(); DecodedPanel() }
+                    if DecodedPanel.suits(s, model) { Divider(); DecodedPanel() }
                     Divider()
                     PlayerView()
                 }
@@ -410,7 +410,7 @@ struct PlayerView: View {
                     Text(megahertz(s.hz)).font(.largeTitle.weight(.semibold)).monospacedDigit()
                     HStack(spacing: 6) {
                         Text(s.station ?? s.title).foregroundStyle(.secondary).lineLimit(1)
-                        if model.playing != .live || !DecodedPanel.suits(s, model) { InfoButton(about: model.explanation(s)) }
+                        if !DecodedPanel.suits(s, model) { InfoButton(about: model.explanation(s)) }
                     }
                     Text(state(s)).font(.callout).lineLimit(1)
                     if model.playing == .live {
@@ -428,10 +428,10 @@ struct PlayerView: View {
                 }
                 .frame(minWidth: 230, maxWidth: 270, alignment: .leading)
                 VStack(spacing: 8) {
-                    if model.playing == .live { WaterfallView(signal: s) } else { LoopView(signal: s) }
+                    if model.playing == .live { WaterfallView(signal: s) } else { LoopView(signal: s); if !model.keyed.marks.isEmpty { KeysView(color: s.category.color) } }
                     if let w = model.playingRecording?.words, !w.text.isEmpty {
                         Text(w.text).lineLimit(3).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).help("Written down by the Mac, so expect mistakes.")
-                    } else if let text = s.text, model.playing != .live || model.guidance[s.id] == nil, model.playing != .live || s.mode != .cw || BandPlan.landmark(near: s.hz).map({ $0.teletype == nil }) == true {     // live Morse code and teletype have their own place above
+                    } else if let text = s.text, model.playing == .live ? model.guidance(s) == nil && (s.mode != .cw || BandPlan.landmark(near: s.hz).map({ $0.teletype == nil }) == true) : !DecodedPanel.suits(s, model) {     // where it has its own place above, it isn't repeated
                         Text(text.onOneLine).font(s.mode == .cw ? .body.monospaced() : .body).lineLimit(1).truncationMode(s.mode == .cw ? .head : .tail)
                             .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                     }

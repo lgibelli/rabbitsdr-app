@@ -2,7 +2,7 @@ import Accelerate
 import Foundation
 
 /// What an aircraft navigation transmitter between 108 and 118 MHz tells a receiver about where it is.
-enum Guidance: Equatable {
+enum Guidance: Equatable, Codable {
     /// VOR: magnetic bearing from the beacon to the receiver, in degrees, and how far single readings scatter.
     case bearing(Double, spread: Double, turn: Turn)
     /// Landing beam: how much stronger one side's tone is. −1 is fully left of the runway line as a landing pilot sees it, +1 fully right.
@@ -10,7 +10,7 @@ enum Guidance: Equatable {
     case landing(Double, tones: SIMD2<Double>)
 
     /// Both signals of a VOR as they were received, during one turn of the beam. It begins when the beam points north. From −1 to 1.
-    struct Turn: Equatable { var north: [Float] = [], direction: [Float] = [] }
+    struct Turn: Equatable, Codable { var north: [Float] = [], direction: [Float] = [] }
 }
 
 /// Compares the tones these transmitters send. They differ by direction, which is the whole idea.

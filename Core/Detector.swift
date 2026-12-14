@@ -25,6 +25,12 @@ struct Signal: Identifiable, Codable, Equatable {
     var names: [String: Int]?
     /// FM only: kind of programme, traffic news, other frequencies.
     var about: StationInfo?
+    /// Aircraft navigation only: where the receiver is, as seen from there, when it was measured last.
+    var guidance: Guidance?
+    /// The same for signals saved by an earlier version, which kept only the sentence in the list.
+    var direction: Guidance? {
+        guidance ?? text?.firstMatch(of: /^You are .* of this beacon \((\d{1,3})°\)$/).flatMap { Double($0.1) }.map { .bearing($0, spread: 0, turn: .init()) }
+    }
 
     mutating func heard(names new: [String: Int]) {
         guard !new.isEmpty else { return }

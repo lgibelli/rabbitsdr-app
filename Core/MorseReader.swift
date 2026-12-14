@@ -48,7 +48,7 @@ struct MorseReader {
             guard depth < 4, to - from >= 4 else { return }
             let a = Int(from * rate), piece = Array(x[a..<min(x.count, Int(to * rate))])
             guard let (_, more) = words(piece, near, tone, least: 3) else { return }
-            let found = more.words.map { Morse.Word(text: $0.text, from: $0.from + from, to: $0.to + from) }
+            let found = more.words.map { $0.moved(by: Double(a) / rate) }
             all += found
             fill(from, found.first!.from, depth + 1); fill(found.last!.to, to, depth + 1)
         }
@@ -70,7 +70,8 @@ struct MorseReader {
     private static func words(_ audio: [Float], _ tones: ClosedRange<Double>, _ wanted: Double, least: Int) -> (Double, (speed: Int, words: [Morse.Word]))? {
         guard audio.count >= Int(rate * 3) else { return nil }
         let x = Array(audio[..<(audio.count / 2_400 * 2_400)])      // the filters want whole steps
-        for tone in candidates(x, tones, wanted) { if let r = read(cut(x, tone), least: least) { return (tone, r) } }
+        // The filters are late by 12.5 ms.
+        for tone in candidates(x, tones, wanted) { if let r = read(cut(x, tone), least: least) { return (tone, (r.speed, r.words.map { $0.moved(by: -0.0125) })) } }
         return nil
     }
 
@@ -411,9 +412,10 @@ struct MorseReader {
             if from >= 2 * parts, e.at <= p.steps - 2 * parts {
                 if word.text.isEmpty { word.from = Double(from) * step }
                 word.text.append(evidence > 4 * Float(at - first) ? nodes[e.node].letter! : "·")
+                word.letters.append(Morse.Letter(sign: word.text.last!, marks: p.marks[first..<at].map { Morse.Mark(from: Double($0.from) * step, to: Double($0.to) * step, isDash: nodes[$0.node].dash) }))
                 word.to = Double(e.at) * step
             }
-            if wide && i < gaps.count ? gaps[i] * 10 > usual * 17 : e.word, !word.text.isEmpty { out.append(word); word.text = "" }
+            if wide && i < gaps.count ? gaps[i] * 10 > usual * 17 : e.word, !word.text.isEmpty { out.append(word); word.text = ""; word.letters = [] }
         }
         if !word.text.isEmpty { out.append(word) }
         let letters = out.map(\.text).joined(), known = letters.filter { $0 != "·" }
@@ -463,7 +465,7 @@ final class MorseText {
     private func update() {
         let (x, start) = lock.withLock { changed = false; return (sound, Double(dropped) / Self.rate) }
         let end = start + Double(x.count) / Self.rate
-        let found = (Morse.read(x, tones: 450...950)?.words ?? []).map { Morse.Word(text: $0.text, from: $0.from + start, to: $0.to + start) }
+        let found = (Morse.read(x, tones: 450...950)?.words ?? []).map { $0.moved(by: start) }
         lock.withLock {
             let settled = kept.last?.to ?? -1
             latest = found.filter { $0.from > settled }
@@ -472,6 +474,9 @@ final class MorseText {
             if kept.count > 1_000 { kept.removeFirst(200) }
         }
     }
+
+    /// Every word so far, with the time of each dot and dash.
+    var words: [Morse.Word] { lock.withLock { kept + latest } }
 
     /// A new line for every pause of several seconds, when usually the other one begins.
     var text: String? {

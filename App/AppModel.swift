@@ -295,6 +295,7 @@ final class AppModel {
         current = s
         playing = .loop
         applySound()
+        readKeys(s)
     }
 
     // MARK: Recordings
@@ -311,6 +312,7 @@ final class AppModel {
         current = signals.first { $0.mode == r.mode && abs($0.hz - r.hz) < 50 }
             ?? Signal(id: Signal.byHand, hz: r.hz, mode: r.mode, name: r.name, band: r.band, category: r.category, snr: r.snr, firstSeen: r.start, lastSeen: r.start)
         applySound()
+        readKeys(current!)
     }
     /// After one recording comes the one received next.
     func playNext(_ step: Int = 1) {
@@ -417,8 +419,10 @@ final class AppModel {
     /// Messages from around the frequency being listened to.
     func explanation(_ s: Signal) -> HowItWorks {
         let mine = s.id == current?.id
-        return .of(s, read: mine ? currentMessages.first?.kind : nil, guidance: guidance[s.id], picture: picture?.signal == s.id)
+        return .of(s, read: mine ? currentMessages.first?.kind : nil, guidance: guidance(s), picture: picture?.signal == s.id)
     }
+    /// What was measured just now, or else the last time.
+    func guidance(_ s: Signal) -> Guidance? { guidance[s.id] ?? s.direction }
     var currentMessages: [Message] {
         guard let s = current else { return [] }
         return messages.filter { $0.hz >= s.hz - 100 && $0.hz <= s.hz + (s.mode == .usb ? 3_100 : 100) }
@@ -435,6 +439,35 @@ final class AppModel {
     /// How loud the recording being played is from beginning to end, and its length.
     var outline: [Float] { speaker.outline }
     var playingSeconds: Double { speaker.seconds }
+
+    /// The Morse code in the recording being played, with the time of every dot and dash, as far as it has been read.
+    private(set) var keyed = KeyStrip([])
+    private var keysWanted = 0
+    private func readKeys(_ s: Signal) {
+        keysWanted += 1; keyed = KeyStrip([])
+        let wanted = keysWanted, x = speaker.sound, mark = BandPlan.landmark(near: s.hz)
+        let isText = s.mode == .cw && mark?.isNavy != true && mark?.teletype == nil && mark?.isClock != true, isBeacon = s.mode == .am && s.category == .beacon
+        guard isText || isBeacon else { return }
+        @Sendable func show(_ w: [Morse.Word]) -> Bool {
+            let strip = KeyStrip(w)
+            return DispatchQueue.main.sync { MainActor.assumeIsolated { if self.keysWanted == wanted { self.keyed = strip; return true }; return false } }
+        }
+        let station = s.station
+        DispatchQueue.global(qos: .userInitiated).async {
+            if isBeacon {
+                for tones in [980.0...1_060, 380.0...420] {
+                    if let name = station ?? Morse.name(x, tones: tones), case let w = Morse.find(name, in: x, tones: tones), !w.isEmpty { _ = show(w); return }
+                }
+                return
+            }
+            // A long conversation takes a while, so it appears piece by piece.
+            let text = MorseText(), step = Int(14 * Speaker.rate)
+            for k in stride(from: 0, to: x.count, by: step) {
+                text.hear(Array(x[k..<min(x.count, k + step)])); text.read(waiting: true)
+                guard show(text.words) else { return }
+            }
+        }
+    }
     func loopFile(_ s: Signal) -> URL { loops.audio(s.id) }
 
     // MARK: Sensors

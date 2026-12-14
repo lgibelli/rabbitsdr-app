@@ -39,7 +39,7 @@ Names come from the band plan for Europe (ITU Region 1), so they say what a freq
 | --- | --- | --- |
 | FM station data (RDS) | Station name, song text | On the air |
 | | Kind of programme, traffic news, alarms, other frequencies, the station’s clock | Generated signals |
-| Morse code | The text of both sides of a conversation, also when it is weak, fades or is sent unevenly by hand | [Practice recordings of the ARRL](http://www.arrl.org/code-practice-files), as they are and with noise and fading added, and generated signals |
+| Morse code | The text of both sides of a conversation, also when it is weak, fades or is sent unevenly by hand. In a recording, each dot and dash lights up while you hear it. | [Practice recordings of the ARRL](http://www.arrl.org/code-practice-files), as they are and with noise and fading added, and generated signals |
 | Names of aircraft beacons | Their Morse identifier, also through interference | On the air on VHF. Generated signals on medium wave, which needs the Airspy HF+. |
 | FT8, FT4 | Every message, also in plain words | On the air, and 60 reference recordings from ft8_lib |
 | Packet radio, APRS | Positions, weather, messages | On the air |

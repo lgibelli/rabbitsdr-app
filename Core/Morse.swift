@@ -5,7 +5,16 @@ import Foundation
 /// sender's speed first, and says nothing at all when the sound doesn't look like Morse.
 /// Messages are read by `MorseReader`. Beacons, which repeat their name all day, have their own way here.
 enum Morse {
-    struct Word: Equatable { var text: String, from: Double, to: Double }       // in seconds
+    struct Word: Equatable {
+        var text: String, from: Double, to: Double       // in seconds
+        var letters: [Letter] = []
+        func moved(by s: Double) -> Word {
+            Word(text: text, from: from + s, to: to + s, letters: letters.map { l in Letter(sign: l.sign, marks: l.marks.map { Mark(from: $0.from + s, to: $0.to + s, isDash: $0.isDash) }) })
+        }
+    }
+    /// A letter with its dots and dashes, and when each of them was sent, in seconds.
+    struct Letter: Equatable { var sign: Character, marks: [Mark] }
+    struct Mark: Equatable { var from: Double, to: Double, isDash: Bool }
     struct Reading: Equatable {
         var speed: Int            // words a minute
         var words: [Word]
@@ -32,10 +41,7 @@ enum Morse {
     /// The name of a navigation beacon: the same two to four letters again and again, always in the same rhythm.
     /// Laying the repetitions on top of each other removes whatever disturbs them one at a time.
     static func name(_ audio: [Float], tones: ClosedRange<Double>) -> String? {
-        guard let (tone, x) = strongest(audio, tones) else { return nil }
-        // Clicks and voices are as strong beside the tone as on it; the Morse is not.
-        let below = strength(x, tone - 160), above = strength(x, tone + 160)
-        var level = zip(strength(x, tone), zip(below, above)).map { max(0, $0 - max($1.0, $1.1)) }
+        guard var level = level(audio, tones) else { return nil }
         func names(_ l: [Float]) -> [String] { whole(l).filter { (2...4).contains($0.count) } }
         let plain = Dictionary(grouping: names(level), by: { $0 }).max { $0.value.count < $1.value.count }
         if let plain, plain.value.count > 1 { return plain.key }
@@ -58,6 +64,71 @@ enum Morse {
         }.count
         return same * 3 >= rounds * 2 ? name : nil
     }
+
+    /// Where a name that is already known was sent in a recording, dot by dot. It looks for the rhythm of the whole name,
+    /// so it works also where single dots are lost.
+    static func find(_ name: String, in audio: [Float], tones: ClosedRange<Double>) -> [Word] {
+        let signs = Dictionary(alphabet.map { ($0.value, $0.key) }, uniquingKeysWith: { a, _ in a }), keys = name.compactMap { signs[$0] }
+        guard keys.count == name.count, keys.joined().count > 1, let fine = level(audio, tones) else { return [] }
+        let step = 0.01, top = fine.sorted()[fine.count * 98 / 100]
+        let e = stride(from: 0, to: fine.count - 4, by: 5).map { min(top, vDSP.mean(fine[$0..<$0 + 5])) }
+        /// Sums up to each moment, for the mean and the spread of any stretch.
+        func sums(_ v: [Float]) -> [Double] { var t = 0.0; return [0] + v.map { t += Double($0); return t } }
+        let all = sums(e), squares = sums(e.map { $0 * $0 })
+        let rhythm = [false, false] + keying(name)
+        /// How alike the sound is to the name at this speed, wherever it may begin.
+        func likeness(_ unit: Double) -> [Float] {
+            let n = Int(Double(rhythm.count) * unit / step)
+            guard n < e.count else { return [] }
+            let on = (0..<n).map { rhythm[min(rhythm.count - 1, Int(Double($0) * step / unit))] ? Float(1) : 0 }, mean = vDSP.mean(on), shape = vDSP.add(-mean, on), size = Double(vDSP.sumOfSquares(shape)).squareRoot()
+            return vDSP.convolve(e, withKernel: shape.reversed()).enumerated().map { i, v in
+                let m = (all[i + n] - all[i]) / Double(n), spread = squares[i + n] - squares[i] - Double(n) * m * m
+                return spread > 0 ? Float(Double(v) / (spread.squareRoot() * size)) : 0
+            }
+        }
+        func best(_ units: [Double]) -> (unit: Double, r: [Float], top: Float) { units.map { u in let r = likeness(u); return (u, r, r.max() ?? 0) }.max { $0.2 < $1.2 }! }
+        let rough = best((0..<33).map { 0.05 * pow(1.05, Double($0)) }), found = best((-4...4).map { rough.unit * (1 + 0.01 * Double($0)) })
+        guard found.top > 0.5 else { return [] }
+        let unit = found.unit, apart = Int(Double(rhythm.count) * unit / step * 0.9)
+        var r = found.r, starts: [Int] = []
+        while let i = r.indices.max(by: { r[$0] < r[$1] }), r[i] > max(0.45, 0.6 * found.top) {
+            starts.append(i)
+            for k in max(0, i - apart)...min(r.count - 1, i + apart) { r[k] = 0 }
+        }
+        /// How far the tone's beginning, or its end, is from where it should be.
+        func off(_ t: Double, begins: Bool) -> Double {
+            let wide = max(2, Int(0.45 * unit / step)), at = Int((t / step).rounded())
+            func change(_ d: Int) -> Double {
+                let k = at + d
+                guard k - wide >= 0, k + wide < all.count else { return 0 }
+                return (all[k + wide] - 2 * all[k] + all[k - wide]) * (begins ? 1 : -1) * (1 - 0.3 * abs(Double(d)) / Double(wide))
+            }
+            return Double((-wide...wide).max { change($0) < change($1) }!) * step
+        }
+        return starts.sorted().map { i in
+            // Transmitters aren't exact about the three dots of a dash. Whatever adds up is carried on to the next mark.
+            var t = (Double(i) * step) + 2 * unit, late = 0.0, letters: [Letter] = []
+            for (c, key) in zip(name, keys) {
+                var marks: [Mark] = []
+                for k in key {
+                    let long = k == "-" ? 3 * unit : unit, a = t + late, from = a + off(a, begins: true), to = max(from + unit / 3, from + long + off(from + long, begins: false))
+                    marks.append(Mark(from: from, to: to, isDash: k == "-"))
+                    late = to - (t + long); t += long + unit
+                }
+                letters.append(Letter(sign: c, marks: marks)); t += 2 * unit
+            }
+            return Word(text: name, from: letters.first!.marks.first!.from, to: letters.last!.marks.last!.to, letters: letters).moved(by: begins)
+        }
+    }
+
+    /// How strong the strongest of these tones is, 500 times a second. Clicks and voices are as strong beside the tone as on it; the Morse is not.
+    private static func level(_ audio: [Float], _ tones: ClosedRange<Double>) -> [Float]? {
+        guard let (tone, x) = strongest(audio, tones) else { return nil }
+        let below = strength(x, tone - 160), above = strength(x, tone + 160)
+        return zip(strength(x, tone), zip(below, above)).map { max(0, $0 - max($1.0, $1.1)) }
+    }
+    /// When the first value of `level` is from: 40 values are left out at the beginning, and the filters are late by 35 ms.
+    private static let begins = 0.045
 
     /// The strongest tone within `tones`, and the audio cut to whole tenths of a second.
     private static func strongest(_ audio: [Float], _ tones: ClosedRange<Double>) -> (Double, [Float])? {
