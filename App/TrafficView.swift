@@ -66,8 +66,8 @@ struct MessagesPage: View {
     }
 
     private func takesPart(_ call: String, _ m: Message) -> Bool { m.from == call || m.exchange?.from == call || m.exchange?.to == call }
-    /// A click on a message picks out the station that sent it.
-    private func pick(_ m: Message) { if let c = m.exchange?.from ?? m.from, c != chosen, !m.text.isEmpty { chosen = c } }
+    /// A click on a message picks out the station that sent it. Teletype has no such stations, there the whole text is shown.
+    private func pick(_ m: Message) { if !m.isLong, let c = m.exchange?.from ?? m.from, c != chosen, !m.text.isEmpty { chosen = c } }
 
     private func map(_ t: Traffic) -> some View {
         // One station picked out: only that one and those it talked to.

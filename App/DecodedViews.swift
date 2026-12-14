@@ -12,20 +12,23 @@ struct MessagesView: View {
 
     var body: some View {
         if messages.isEmpty { ContentUnavailableView(waiting, systemImage: "text.bubble", description: Text(detail)) } else {
-            Table(messages, selection: $selected) {
-                TableColumn("Time") { m in
-                    Text(m.time, format: Calendar.current.isDateInToday(m.time) ? .dateTime.hour().minute().second() : .dateTime.day().month(.abbreviated).hour().minute()).monospacedDigit().lineLimit(1)
-                }.width(min: 66, ideal: 90, max: 120)
-                TableColumn("Mode") { Text($0.kind.rawValue) }.width(60)
-                TableColumn("Frequency") { Text(String(format: "%.3f", $0.hz / 1e6)).monospacedDigit() }.width(66)
-                TableColumn("Message") { m in Text(m.line).fontWeight(.medium).lineLimit(1).help(m.text).textSelection(.enabled) }
-                TableColumn("What it means") { m in Text(m.meaning).foregroundStyle(.secondary).lineLimit(1).help(m.meaning) }
-                TableColumn("Strength") { m in Text(m.snr.map { "\(Int($0)) dB" } ?? "").monospacedDigit() }.width(58)
-            }
-            .onChange(of: selected) { if let pick, let m = messages.first(where: { $0.id == selected }) { pick(m) } }
-            if let m = messages.first(where: { $0.id == selected }), m.isLong {
-                Divider()
-                LongText(text: m.text).frame(height: 150)
+            VStack(spacing: 0) {
+                Table(messages, selection: $selected) {
+                    TableColumn("Time") { m in
+                        Text(m.time, format: Calendar.current.isDateInToday(m.time) ? .dateTime.hour().minute().second() : .dateTime.day().month(.abbreviated).hour().minute()).monospacedDigit().lineLimit(1)
+                    }.width(min: 66, ideal: 90, max: 120)
+                    TableColumn("Mode") { Text($0.kind.rawValue) }.width(60)
+                    TableColumn("Frequency") { Text(String(format: "%.3f", $0.hz / 1e6)).monospacedDigit() }.width(66)
+                    TableColumn("Message") { m in Text(m.line).fontWeight(.medium).lineLimit(1).help(m.text).textSelection(.enabled) }
+                    TableColumn("What it means") { m in Text(m.meaning).foregroundStyle(.secondary).lineLimit(1).help(m.meaning) }
+                    TableColumn("Strength") { m in Text(m.snr.map { "\(Int($0)) dB" } ?? "").monospacedDigit() }.width(58)
+                }
+                .onChange(of: selected) { if let pick, let m = messages.first(where: { $0.id == selected }) { pick(m) } }
+                .frame(minHeight: 60)
+                if let m = messages.first(where: { $0.id == selected }), m.isLong {
+                    Divider()
+                    LongText(text: m.text).frame(maxHeight: 150)
+                }
             }
         }
     }

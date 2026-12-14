@@ -36,7 +36,7 @@ Names come from the band plan for Europe (ITU Region 1), so they say what a freq
 | Names of aircraft beacons | Their Morse identifier, also through interference | On the air |
 | FT8, FT4 | Every message, also in plain words | On the air, and 60 reference recordings from ft8_lib |
 | Packet radio, APRS | Positions, weather, messages | On the air |
-| Safety messages for ships (NAVTEX, 518 and 490 kHz) | Warnings and forecasts in full, with what they are about. Repeated ones are listed once. | Generated signals |
+| Safety messages for ships (NAVTEX, 518 and 490 kHz) | Warnings and forecasts in full, with what they are about. Repeated ones are listed once. Letters can be wrong, so this is not for navigation. | Generated signals |
 | Teletype of the German weather service | The forecasts and measurements as they are sent | Generated signals |
 | Aircraft text messages (ACARS) | The text, with aircraft and flight | Generated signals |
 | Pictures (SSTV) | The picture, line by line: Martin, Scottie, Robot and PD formats | Generated signals and files made by [PySSTV](https://github.com/dnet/pySSTV) |

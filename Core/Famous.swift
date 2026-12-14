@@ -49,7 +49,7 @@ struct Famous: Identifiable {
         .init(name: "RWM Moscow", symbol: "metronome", group: "Time", story: "A time signal you can hear tick: seconds as short beeps, and its name in Morse code every half hour.", tip: "9.996 MHz is the safest choice.", places: at(.cw, 4_996, 9_996, 14_996)),
         .init(name: "Safety messages for ships (NAVTEX)", symbol: "ferry", group: "Ships and weather",
               story: "Gale warnings, drifting buoys, firing exercises: larger ships must carry a receiver that prints these. Stations all along the coasts share one frequency and take turns of ten minutes, the whole clock round. The app reads them, letter by letter.",
-              tip: "Best at night, when stations from 1,000 km away come in. 518 kHz is in English, 490 kHz in the languages of the coasts.", places: [.init(hz: 518_000, mode: .cw, label: "English"), .init(hz: 490_000, mode: .cw, label: "local")]),
+              tip: "Best at night, when stations from 1,000 km away come in. 518 kHz is in English, 490 kHz in the languages of the coasts. Letters can be wrong, so don’t navigate by this.", places: [.init(hz: 518_000, mode: .cw, label: "English"), .init(hz: 490_000, mode: .cw, label: "local")]),
         .init(name: "The German weather service by teletype", symbol: "printer", group: "Ships and weather",
               story: "Forecasts for the North Sea, the Baltic and the Mediterranean, sent to ships as text at 50 steps a second, with a technology from the 1930s. It sounds like a nervous flute.",
               tip: "Day and night. Try 4.583 and 7.646 MHz first, and 10.1008 or 11.039 MHz by day.", places: at(.cw, 4_583, 7_646, 10_100.8, 11_039, 14_467.3, 147.3)),
