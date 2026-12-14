@@ -151,6 +151,26 @@ final class RepeaterTests: XCTestCase {
         XCTAssertEqual(Channel.counting([recording(145.65e6, .nfm, 500, parts: 9)], in: all), all)
     }
 
+    func testWhatIsHeardWhileListeningCountsToo() throws {
+        let station = DemoSource.stations.first { $0.hz == 145.65e6 }!, ready = Date(timeIntervalSinceNow: 30)
+        while DemoVoice.shared.sound(station.speech).isEmpty, Date() < ready { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1)) }
+        try XCTSkipIf(DemoVoice.shared.sound(station.speech).isEmpty, "this Mac has no voice")
+        let lock = NSLock(), folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var channel: Channel?
+        let scanner = Scanner(source: DemoSource(realtime: false), loops: LoopStore(folder: folder), skipFirstSweep: true, callbacks: .init(channels: { all in lock.withLock { channel = all.first { $0.hz == station.hz } ?? channel } }))
+        scanner.watchSatellites(false)
+        scanner.listen(station.hz, station.mode)
+        scanner.start(); defer { scanner.stop() }
+        let end = Date(timeIntervalSinceNow: 90)
+        while Date() < end, lock.withLock({ channel?.transmissions ?? 0 }) < 3 { Thread.sleep(forTimeInterval: 0.1) }
+        let c = try XCTUnwrap(lock.withLock { channel })
+        XCTAssertGreaterThanOrEqual(c.transmissions ?? 0, 3)
+        // The last one may still be going on.
+        XCTAssertEqual((c.airtime ?? 0) / Double(c.transmissions ?? 1), station.lasts, accuracy: station.lasts / 2)
+        XCTAssertNotNil(c.lastVoice)
+    }
+
     func testPlansOfEarlierVersionsAreRead() throws {
         let old = try JSONDecoder().decode(ChatterPlan.self, from: Data(#"{"isOn":false,"places":[],"blocked":[],"wanted":[]}"#.utf8))
         XCTAssertFalse(old.isOn); XCTAssertTrue(old.places.isEmpty); XCTAssertTrue(old.staysUntilOver)
