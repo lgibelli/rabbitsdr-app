@@ -19,8 +19,9 @@ final class TeletypeTests: XCTestCase {
         super.record(issue)
     }
 
-    /// `snr` in 500 Hz. `turned` is for receivers that swap the two tones, `strength` for what happens on the way.
-    private func receive(_ steps: [Bool], at hz: Double, shift: Double, snr: Double, off: Double = 0, turned: Bool = false, pause: Double = 4, strength: (Double) -> Double = { _ in 1 }) -> (messages: [Message], text: String?) {
+    /// `snr` in 500 Hz. `turned` is for receivers that swap the two tones, `strength` for what happens on the way, and
+    /// `away` for when the receiver looks elsewhere, with how far its idea of how long that took is off.
+    private func receive(_ steps: [Bool], at hz: Double, shift: Double, snr: Double, off: Double = 0, turned: Bool = false, pause: Double = 4, away: (from: Double, seconds: Double, error: Double)? = nil, strength: (Double) -> Double = { _ in 1 }) -> (messages: [Message], text: String?) {
         var got: [Message] = [], dice = Dice(seed: seed)
         let lock = NSLock(), centre = hz + 100_000
         let signal = Signal(id: "test", hz: hz, mode: .cw, name: "", band: "", category: .digital, snr: 10, firstSeen: Date(), lastSeen: Date())
@@ -37,6 +38,10 @@ final class TeletypeTests: XCTestCase {
             for i in 0..<Rate.block { phase += turn; x.re[i] = a * Float(cos(phase)) + many[from + i]; x.im[i] = a * Float(sin(phase)) + many[from + Rate.block + i] }
             phase.formTruncatingRemainder(dividingBy: 2 * .pi)
             clock += 0.01
+            if let away, clock - pause > away.from {
+                if clock - pause < away.from + away.seconds { continue }
+                if clock - pause < away.from + away.seconds + 0.01 { tap.missed(away.seconds + away.error) }
+            }
             _ = tap.process(x, noise: 1)
         }
         tap.decoders.forEach { $0.finish() }
@@ -67,6 +72,21 @@ final class TeletypeTests: XCTestCase {
             XCTAssertEqual(got.messages.first?.meaning, "Forecast for the sea")
         }
     }
+    /// The sender's clock is a little fast, so the place where letters begin has to move along. It once lagged behind with
+    /// strong signals, until a sign that changes between letters and figures was lost.
+    func testAFastClockIsFollowed() {
+        var dice = Dice(seed: seed)
+        for (kind, shift) in [(Teletype.Kind.navtex, 170.0), (.weather, 450)] {
+            let steps = Teletype.sending(forecast + "\n" + warning + "\n" + forecast, as: kind), n = Int(Double(steps.count) * 11.98)
+            var phase = 0.0, x = IQ(re: [], im: [])
+            for i in 0..<n {
+                phase += 2 * .pi * (steps[min(steps.count - 1, Int(Double(i) / 11.988))] ? shift / 2 : -shift / 2) / Teletype.rate
+                x.re.append(Float(cos(phase) + .random(in: -0.6...0.6, using: &dice))); x.im.append(Float(sin(phase) + .random(in: -0.6...0.6, using: &dice)))
+            }
+            let text = String(Teletype.text(Teletype.read(x, kind, shift: shift)).map(\.character))
+            XCTAssertTrue(text.contains(forecast + "\n" + warning + "\n" + forecast.prefix(40)), text)
+        }
+    }
     /// Every letter comes twice, a third of a second apart, so a shorter interruption does no harm.
     func testAShortInterruptionCostsNothing() {
         let got = receive(Teletype.sending("ZCZC SB07\n\(warning)\nNNNN\n", as: .navtex), at: 518_000, shift: 170, snr: 15) { $0 > 9 && $0 < 9.25 ? 0 : 1 }
@@ -79,6 +99,22 @@ final class TeletypeTests: XCTestCase {
         XCTAssertLessThan(text.filter { $0 == "_" }.count, 14)
         // Apart from the gap, all of it is right.
         XCTAssertTrue(text.hasPrefix(String(warning.prefix(20))), text); XCTAssertTrue(text.hasSuffix(String(warning.suffix(40))), text)
+    }
+    /// The receiver looks for a satellite for a second in the middle of a message. What it missed has to show, and
+    /// nothing else may be wrong, wherever that happens and even if it isn't sure how long it was away.
+    func testWhatIsMissedElsewhereIsShownAsMissing() {
+        var dice = Dice(seed: seed)
+        for (kind, hz, shift, head, body) in [(Teletype.Kind.navtex, 518_000.0, 170.0, "SB07", warning + "\n" + forecast), (.weather, 4_583_000, 450, "123\nFQXX70 TEST 010600", forecast + "\n" + warning)] {
+            for _ in 0..<3 {
+                let steps = Teletype.sending("ZCZC \(head)\n\(body)\nNNNN\n", as: kind), length = Double(steps.count) / 100
+                let away = (from: Double.random(in: length * 0.3...length - 8, using: &dice), seconds: 1.0, error: Double.random(in: -0.03...0.03, using: &dice))
+                let got = receive(steps, at: hz, shift: shift, snr: 15, away: away), text = got.messages.first?.text ?? ""
+                XCTAssertEqual(got.messages.count, 1)
+                let first = text.prefix { $0 != "_" }, last = String(text.reversed().prefix { $0 != "_" }.reversed()), missing = body.count - first.count - last.count
+                XCTAssertTrue(body.hasPrefix(first) && body.hasSuffix(last), text)
+                XCTAssertTrue((3...20).contains(missing), "\(missing) missing: \(text)")
+            }
+        }
     }
     func testSomebodyWhoComesLateGetsTheRest() {
         let all = Teletype.sending("ZCZC SE30\n\(warning)\n\(forecast)\nNNNN\n", as: .navtex)

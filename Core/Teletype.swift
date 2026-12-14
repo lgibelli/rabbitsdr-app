@@ -37,10 +37,11 @@ enum Teletype {
     // MARK: From tones to steps
 
     /// For each moment how much speaks for the upper tone rather than the lower one during the length of one step:
-    /// the logarithm of how many times more likely it is.
-    static func steps(_ z: IQ, shift: Double, baud: Double) -> [Float] {
+    /// the logarithm of how many times more likely it is. Strong signals say little about when a step begins, because half
+    /// a step is clear enough. So `clear` tells how close its tone comes to its usual strength, which takes a whole one.
+    static func steps(_ z: IQ, shift: Double, baud: Double) -> Steps {
         let w = Int(rate / baud), n = z.count
-        guard n > w * 20 else { return [] }
+        guard n > w * 20 else { return Steps(fits: [], clear: []) }
         let off = offset(z, shift, baud)
         func strength(_ hz: Double) -> [Float] {
             let x = Mixer(shift: hz, rate: rate)(z), ones = [Float](repeating: 1 / Float(w), count: w), pad = [Float](repeating: 0, count: w)
@@ -64,7 +65,7 @@ enum Teletype {
         let table = (0...60).map { k -> (share: Float, sum: Float) in
             let x = 2 * pow(1.1, Float(k)); return ((1 - 0.5 * exp(-x / 2) + mixed * x) / (x + 2), x + 2)
         }
-        return (0..<n).map { i in
+        let fits = (0..<n).map { i -> Float in
             let seen = noise[i] / max(long[i], 1e-20), sum = table.first { $0.share <= seen }?.sum ?? table.last!.sum
             let quiet = max(long[i] / (seen > table[0].share ? 2 : sum), both[i] * 0.01, 1e-20)
             // What a tone can't show because it was hardly sent is taken from both together.
@@ -72,7 +73,14 @@ enum Teletype {
             func fits(_ power: Float, _ r: Float) -> Float { MorseReader.bessel(2 * power.squareRoot() * r / quiet) - power / quiet }
             return max(-40, min(40, fits(h, high[i]) - fits(l, low[i])))
         }
+        // One crash of static mustn't outvote everything else, so no single step counts for more than 12.
+        let clear = (0..<n).map { i -> Float in
+            let usual = a[i] > b[i] ? upper[i] / max(share[i], 0.1) : (both[i] - upper[i]) / max(1 - share[i], 0.1)
+            return 0.1 * abs(fits[i]) * (0.7 + 0.3 * min(1, max(a[i], b[i]) / max(usual, 1e-20)))
+        }
+        return Steps(fits: vDSP.clip(fits, to: -12...12), clear: clear)
     }
+    struct Steps { let fits: [Float], clear: [Float] }
 
     /// How far the middle between both tones is from where it should be.
     private static func offset(_ z: IQ, _ shift: Double, _ baud: Double) -> Double {
@@ -93,17 +101,12 @@ enum Teletype {
     /// How likely a step is if nothing is known about it, compared to the better of both tones at half its weight.
     private static func open(_ v: Float) -> Float { let x = abs(v) / 2; return x + log(1 + exp(-2 * x)) - 0.6931472 }
 
-    /// One crash of static mustn't outvote everything else, so no single step counts for more than 12. But a step that
-    /// is looked at in its middle shows only one of the tones, and the more clearly it does, the better is its place.
-    private static func weigh(_ all: [Float]) -> (steps: [Float], clear: [Float]) { (vDSP.clip(all, to: -12...12), all.map { 0.1 * abs($0) }) }
-
     // MARK: NAVTEX
 
     /// Every letter is sent twice, the second time five letters later. Where letters begin, and which of the two
     /// one is, comes from the way through the whole stretch on which most of that is right.
-    static func navtex(_ all: [Float]) -> [Code] {
-        let w = 12, half = 7 * w, round = 2 * half, n = all.count, later = 5 * half
-        let (steps, clear) = weigh(all)
+    static func navtex(_ all: Steps) -> [Code] {
+        let steps = all.fits, clear = all.clear, w = 12, half = 7 * w, round = 2 * half, n = steps.count, later = 5 * half
         let count = (n - later - half) / round
         guard count > 10 else { return [] }
         // Both copies of a letter together, for every moment at which it could begin.
@@ -165,17 +168,17 @@ enum Teletype {
     // MARK: Weather service
 
     /// Each letter begins with a low step and ends with one and a half high ones, with five in between.
-    static func weather(_ all: [Float]) -> [Code] {
-        let w = 24, letter = 180, n = all.count, sure: Float = 0.6931472
-        let (steps, clear) = weigh(all)
+    static func weather(_ all: Steps) -> [Code] {
+        let steps = all.fits, clear = all.clear, w = 24, letter = 180, n = steps.count, sure: Float = 0.6931472
         guard n > letter * 10 else { return [] }
         let free = steps.map(open)
         func way(_ turn: Float) -> (Float, [Int]) {
             var best = [Float](repeating: 0, count: n + 1), from = [Int16](repeating: 0, count: n + 1)
             func known(_ i: Int, _ high: Float) -> Float { high * turn * steps[i] / 2 - free[i] + sure + clear[i] }
             for t in 1...n {
-                // Between two letters the upper tone stays on, or nothing at all is sent.
-                var top = best[t - 1] + max(known(t - 1, 1), 0) / Float(w) - 0.05, long = 0
+                // Between two letters the upper tone stays on, or nothing at all is sent. That counts half, because the sign
+                // for letters looks much the same, and without it everything after would be read as figures.
+                var top = best[t - 1] + 0.5 * max(known(t - 1, 1), 0) / Float(w) - 0.05, long = 0
                 if t >= letter + 2 {
                     for d in letter - 2...letter + 2 {
                         let s = t - d
@@ -194,6 +197,22 @@ enum Teletype {
         return (turn > 0 ? a.1 : b.1).map { s in
             Code(fits: five.map { c in (0..<5).reduce(Float(0)) { $0 + (c[$1] ? 1 : -1) * turn * steps[s + ($1 + 1) * w] / 2 } }, time: Double(s) / rate,
                  isWhole: turn * steps[s] < -2 && turn * steps[s + 6 * w] > 2)
+        }
+    }
+
+    /// Takes out everything that was sent while the receiver was elsewhere, at least in part. What is left of such a
+    /// letter may look like another one, so it counts as not received at all.
+    static func without(_ gaps: [ClosedRange<Double>], _ codes: [Code], _ kind: Kind) -> [Code] {
+        func isSteady(_ a: Code, _ b: Code) -> Bool { abs(b.time - a.time - kind.pace) < 0.002 }
+        return gaps.reduce(codes) { codes, gap in
+            // The second copy of a letter ends 0.42 s after the first one began. Nobody knows to the millisecond how long the gap was.
+            var from = gap.lowerBound - (kind == .navtex ? 0.42 : kind.pace) - 0.03, to = gap.upperBound
+            var before = codes.prefix { $0.time < from - kind.pace / 2 }, after = codes.drop { $0.time < to + 0.05 }
+            // Letters begin at another moment afterwards. Near the gap it isn't clear when that changed, so only those count that come evenly.
+            if let cut = before.indices.suffix(12).first(where: { $0 > 0 && !isSteady(codes[$0 - 1], codes[$0]) }) { before = codes[..<cut]; from = codes[cut - 1].time + kind.pace }
+            if let cut = after.indices.prefix(12).dropFirst().last(where: { !isSteady(codes[$0 - 1], codes[$0]) }) { after = codes[cut...] }
+            if let first = after.first { to = first.time - kind.pace / 2 }
+            return before + stride(from: from, to: to, by: kind.pace).map { Code(fits: [Float](repeating: 0, count: 32), time: $0, isWhole: false) } + after
         }
     }
 
@@ -230,17 +249,54 @@ enum Teletype {
         }
         var s = score[0] >= score[1] ? 0 : 1, chosen: [(shift: Int, code: Int)] = []
         for b in from.reversed() { chosen.append((b[s].state, b[s].code)); s = b[s].state }
+        chosen.reverse()
+        // How sure it is which of both a code stands for. Spaces and new lines are the same in both, and as figures
+        // the words around a message would be +:+: and ,,,, which nobody sends.
+        var known = zip(chosen, shifts(codes)).map { $0.code >= 26 || $1[$0.shift] > 0.95 }
+        for i in chosen.indices.dropLast(3) where chosen[i].shift == 0 {
+            let four = chosen[i..<(i + 4)]
+            if [[25, 2, 25, 2], [13, 13, 13, 13]].contains(four.map(\.code)), four.allSatisfy({ $0.shift == 0 }) { for k in i..<(i + 4) { known[k] = true } }
+        }
         var out: [Letter] = [], last = -1.0
-        for (c, choice) in zip(codes, chosen.reversed()) {
+        for (i, c) in codes.enumerated() {
+            let choice = chosen[i]
             let wait = c.time - last, isSteady = c.isWhole && (abs(wait - Kind.navtex.pace) < 0.002 || abs(wait - Kind.weather.pace) < 0.002)
             last = c.time
             let all = zip(c.fits, usual[choice.shift]).map(+), top = all[choice.code]
-            let sure = 1 / all.reduce(Float(0)) { $0 + exp(min(20, $1 - top)) } > 0.9
+            let sure = known[i] && 1 / all.reduce(Float(0)) { $0 + exp(min(20, $1 - top)) } > 0.9
             let x = sure ? (choice.shift == 1 ? shifted : plain)[choice.code] : "_"
             if x == "\0" || x == "\r" || x == "\n" && out.last?.character == "\n" { continue }
             out.append(Letter(character: x, time: c.time, sure: sure, usual: usual[choice.shift][choice.code], isSteady: isSteady))
         }
         return out
+    }
+
+    /// For each code, how likely it stands for a letter and how likely for a figure, from everything before and after it.
+    private static func shifts(_ codes: [Code]) -> [[Float]] {
+        func sum(_ a: Float, _ b: Float) -> Float { let top = max(a, b); return top + log(1 + exp(min(a, b) - top)) }
+        // How well a code fits if the state before it is the first one, and the state after it the second.
+        let ways = codes.map { c in
+            (0..<2).map { s -> [Float] in
+                // Names and headings have rare letters too, so how common they are counts only half as much here.
+                let x = zip(c.fits, usual[s]).map { $0 + $1 / 2 }, top = x.max()!
+                var other: Float = 0
+                for k in 0..<32 where k != letters && k != figures && x[k] > top - 12 { other += exp(x[k] - top) }
+                let stays = top + log(max(other, 1e-6))
+                return [sum(x[letters], stays - (s == 0 ? 0 : 9)), sum(x[figures], stays - (s == 1 ? 0 : 9))]
+            }
+        }
+        var after = [[Float]](repeating: [0, 0], count: codes.count + 1)
+        for k in codes.indices.reversed() {
+            let w = ways[k], a = (0..<2).map { sum(w[$0][0] + after[k + 1][0], w[$0][1] + after[k + 1][1]) }, top = max(a[0], a[1])
+            after[k] = [a[0] - top, a[1] - top]
+        }
+        var before: [Float] = [0, -1]
+        return codes.indices.map { k in
+            let w = ways[k], d = before[1] + after[k][1] - before[0] - after[k][0], second = 1 / (1 + exp(-max(-40, min(40, d))))
+            let b = [sum(before[0] + w[0][0], before[1] + w[1][0]), sum(before[0] + w[0][1], before[1] + w[1][1])], top = max(b[0], b[1])
+            before = [b[0] - top, b[1] - top]
+            return [1 - second, second]
+        }
     }
 
     /// The parts that can be read. Other sounds turn into letters here and there too, but mostly into those that
@@ -252,8 +308,8 @@ enum Teletype {
             // A machine sends at an even pace. Music doesn't, even where it has two tones.
             guard all[a..<a + size].filter(\.isSteady).count >= steady else { return false }
             let sure = all[a..<a + size].filter(\.sure), common = sure.reduce(0) { $0 + $1.usual } / Float(max(1, sure.count))
-            let most = Dictionary(grouping: sure, by: \.character).values.map(\.count).max() ?? 0
-            return most < 14 && (sure.count > 15 && common > Self.common || sure.count > 19 && common > Self.common - 0.5)
+            let kinds = Dictionary(grouping: sure, by: \.character).values.map(\.count)
+            return kinds.count > 4 && kinds.max()! < 14 && (sure.count > 15 && common > Self.common || sure.count > 19 && common > Self.common - 0.5)
         }
         // One such stretch may be luck. Several in a row are a text, all of them together.
         var out = all.map { _ in false }, from: Int?
@@ -295,7 +351,7 @@ enum Teletype {
             // Silence, or too much noise.
             if i > 0, all[i].time - all[i - 1].time > 20 { close(i, whole: false) }
             if good[i] { if start == nil { start = (i, false) } }
-            else if let s = start, i > s.at + 8, i + 30 < n, !good[i..<(i + 30)].contains(true) { close(i, whole: false) }
+            else if let s = start, i > s.at + 8, i + 45 < n, !good[i..<(i + 45)].contains(true) { close(i, whole: false) }
             i += 1
         }
         if isOver { close(n, whole: false); rest = n }
@@ -361,7 +417,7 @@ final class TeletypeReader: Decoder {
     private let mixer = Mixer(shift: 700, rate: Rate.audio)
     private let filters: (FIR, FIR) = { let t = lowpass(cutoff: 450, rate: Rate.audio, taps: 513); return (FIR(t, by: 40), FIR(t, by: 40)) }()
     private let lock = NSLock(), queue = DispatchQueue(label: "teletype", qos: .utility)
-    private var fresh = IQ(), last = Date(), busy = false, shown = "", read: Double?
+    private var fresh = IQ(), last = Date(), busy = false, shown = "", read: Double?, taken = 0, gaps: [ClosedRange<Double>] = []
     // Only used on the queue.
     private var sound = IQ(), dropped = 0, settled = -1.0, codes: [Teletype.Code] = []
 
@@ -377,7 +433,7 @@ final class TeletypeReader: Decoder {
     func process(_ d: Demodulator, at time: Date) {
         let x = mixer(IQ(re: d.plain, im: [Float](repeating: 0, count: d.plain.count))), re = filters.0(x.re), im = filters.1(x.im)
         let due = lock.withLock {
-            fresh.re += re; fresh.im += im; last = time
+            fresh.re += re; fresh.im += im; taken += re.count; last = time
             if busy || fresh.count < Int(Teletype.rate * 3) { return false }
             busy = true
             return true
@@ -385,17 +441,30 @@ final class TeletypeReader: Decoder {
         if due { queue.async { [weak self] in self?.read(isOver: false) } }
     }
     func finish() { queue.sync { read(isOver: true) } }
+    /// The receiver was elsewhere for so many seconds.
+    func missed(_ seconds: Double) {
+        let silence = [Float](repeating: 0, count: max(0, Int(seconds * Teletype.rate)))
+        lock.withLock {
+            let from = Double(taken) / Teletype.rate
+            fresh.re += silence; fresh.im += silence; taken += silence.count
+            gaps.append(from...Double(taken) / Teletype.rate)
+        }
+    }
 
     private func read(isOver: Bool) {
-        let (new, now) = lock.withLock { defer { fresh = IQ() }; return (fresh, last) }
+        let (new, now, gaps) = lock.withLock { () -> (IQ, Date, [ClosedRange<Double>]) in
+            defer { fresh = IQ() }
+            gaps.removeAll { $0.upperBound < settled - 1 }
+            return (fresh, last, gaps)
+        }
         sound.re += new.re; sound.im += new.im
         let end = Double(dropped + sound.count) / Teletype.rate
         defer { lock.withLock { busy = false } }
         guard sound.count > Int(Teletype.rate * 8) else { return }
         // What comes next tells more about what was before, so the last few seconds are read again.
         let until = isOver ? end : end - 5
-        for var c in Teletype.read(sound, kind, shift: shift) {
-            c.time += Double(dropped) / Teletype.rate
+        let all = Teletype.read(sound, kind, shift: shift).map { c in var c = c; c.time += Double(dropped) / Teletype.rate; return c }
+        for c in Teletype.without(gaps, all, kind) {
             if c.time > settled + kind.pace / 2, c.time < until { codes.append(c); settled = c.time }
         }
         settled = max(settled, until - kind.pace)
@@ -416,9 +485,9 @@ final class TeletypeReader: Decoder {
         let before = cut < 0 ? "" : readable { $0 < cut }
         if !before.isEmpty { history = String((history + before + "\n\n").suffix(6_000)) }
         codes.removeAll { $0.time < cut }
-        let all = history + readable { $0 >= cut }
+        let whole = history + readable { $0 >= cut }
         if let i = good.lastIndex(of: true) { latest = letters[i].time }
-        lock.withLock { shown = String(all.suffix(6_000)); read = latest.map { end - $0 }; listened = end }
+        lock.withLock { shown = String(whole.suffix(6_000)); read = latest.map { end - $0 }; listened = end }
     }
     private var latest: Double?
     private var history = ""        // from before the letters that are still kept

@@ -115,6 +115,9 @@ final class LoopTap {
         return y
     }
 
+    /// The receiver was elsewhere for so many seconds. Only teletype goes on afterwards.
+    func missed(_ seconds: Double) { teletype?.missed(seconds) }
+
     /// What the transmission says about itself, as far as it has been understood.
     /// Reading Morse code takes a moment, which mustn't hold up the sound. Without `waiting`, this is what had been read before.
     func decoded(waiting: Bool = true) -> (station: String?, text: String?) {

@@ -476,10 +476,23 @@ final class Scanner {
         }
         let readers = taps.compactMap(\.teletype)
         source.tune(centre)
-        var told = now
+        var told = now, before = now
         while Date().timeIntervalSince(now) < 330, !interrupted {
+            // A satellite would be gone by the end. Looking for one takes a second, which costs about ten letters.
+            let due = satelliteDue
+            if before.timeIntervalSince(due) > 60 {
+                guard satelliteLook() else { return nil }
+                if satelliteDue != due {
+                    source.tune(centre)
+                    guard source.read() != nil else { return nil }
+                    let away = Date().timeIntervalSince(before)
+                    if away > 8 { break }       // there was one
+                    taps.forEach { $0.missed(away) }
+                }
+            }
             guard let x = source.read() else { return nil }
             let time = Date()
+            before = time
             DispatchQueue.concurrentPerform(iterations: taps.count) { _ = taps[$0].process(x, noise: noise, at: time) }
             guard time.timeIntervalSince(told) > 2 else { continue }
             told = time
