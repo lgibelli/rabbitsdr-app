@@ -29,6 +29,10 @@ final class TimeSignal: Decoder {
         var minute: Minute?
         /// RWM: how far the Earth is ahead of the atomic clocks, in seconds.
         var earth: Double?
+        /// How its seconds lie next to those of this Mac.
+        var check: ClockCheck.Result?
+        /// Which second of the minute the last row is by this Mac.
+        var macSecond: Int?
     }
     /// What one minute said, as odds for a one, and which time that was once it's certain.
     struct Minute: Equatable {
@@ -70,6 +74,7 @@ final class TimeSignal: Decoder {
     private(set) var state = State()
     /// The sample at which a minute begins, and which one. Counted from the first sample ever.
     private var minute: (at: Int, time: Date)?
+    private var check = ClockCheck()
 
     init(_ station: Station = .dcf77, emit: @escaping (Decoded) -> Void) { self.station = station; self.emit = emit }
 
@@ -79,7 +84,12 @@ final class TimeSignal: Decoder {
         return (a.map { Float(cos($0)) }, a.map { Float(-sin($0)) })
     }()
 
-    func process(_ d: Demodulator, at time: Date) { feed(vDSP.dot(d.plain, Self.waves.0), vDSP.dot(d.plain, Self.waves.1)) }
+    func process(_ d: Demodulator, at time: Date) {
+        let x = d.plain, n = x.count / 4
+        let parts = (0..<4).map { k in let r = k * n..<(k + 1) * n; return (re: vDSP.dot(x[r], Self.waves.0[r]), im: vDSP.dot(x[r], Self.waves.1[r])) }
+        if let b = check.hear(parts, at: time) { emit(.beat(b)) }
+        feed(parts.reduce(0) { $0 + $1.re }, parts.reduce(0) { $0 + $1.im })
+    }
 
     func feed(_ x: Float, _ y: Float) {
         // Switches and lightning crackle far above any carrier down here. Cut to size, a click spoils no more than its own moment.
@@ -101,6 +111,7 @@ final class TimeSignal: Decoder {
         guard now % Self.rate == 0, re.count >= 5 * Self.rate else { return }
         if re.count > longest * Self.rate { let n = 60 * Self.rate; re.removeFirst(n); im.removeFirst(n); dropped += n }
         study()
+        state.check = check.result(falls: station == .dcf77 ? true : station == .rwm ? false : nil)
         emit(.ticking(state))
     }
 
@@ -128,6 +139,7 @@ final class TimeSignal: Decoder {
         func row(_ s: Int) -> [Float] { stride(from: 0, to: rate, by: 2).map { k in let i = first + s * rate + k; return max(0, min(1, (level[i] + level[i + 1]) / 2 / 1.25)) } }
         state.rows = (max(0, count - 60)..<count).map(row)
         state.second = nil; state.odds = []
+        state.macSecond = check.start.map { Int(($0 + Double(dropped + first + (count - 1) * rate) / Double(rate)).rounded()) % 60 }
         if station == .rwm, certain { level.removeFirst(first); pulses(level, seconds: count) }
         guard coded, certain, steps[begin] > 0.25, count >= 30 else { return }
         level.removeFirst(first)

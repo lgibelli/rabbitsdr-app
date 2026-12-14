@@ -54,8 +54,8 @@ Names come from the band plan for Europe (ITU Region 1), so they say what a freq
 | VOR navigation beacons | Your direction from the beacon, with the two waves it is measured from | On the air. The direction was right for the one beacon compared with a map. |
 | International Beacon Project | Which of the 18 beacons around the world get through, and how many of their four dashes, from 100 watts down to a tenth of a watt | Generated signals |
 | Landing beams (ILS) | Which side of the runway line you are on | Generated signals |
-| DCF77 clock | Time and date, added up over several minutes when it is weak. You see every bit, what it counts, and which ones were misheard. | Generated signals |
-| RWM time signal, Moscow | The beginning of the minute, what is sent when, and how far the Earth has drifted from the atomic clocks. It doesn’t send the time of day. | Generated signals |
+| DCF77 clock | Time and date, added up over several minutes when it is weak. You see every bit, what it counts, which ones were misheard, and how far this Mac’s clock is off, in thousandths of a second. | Generated signals |
+| RWM time signal, Moscow | The beginning of the minute, what is sent when, and how far the Earth has drifted from the atomic clocks, and its pulses next to this Mac’s clock, with the difference in thousandths of a second. It doesn’t send the time of day. | Generated signals |
 | Ham radio repeaters | The call sign they send in Morse code, their low tone (CTCSS), and keys pressed on a radio (DTMF) | Generated signals with noise and voices |
 | Aircraft positions (ADS-B, 1090 MHz) | Flight number, kind, height, speed and place of each aircraft, on a map. Needs an RTL-SDR. | On the air, published messages and generated signals |
 | Ship positions (AIS) | Name, kind, speed, destination and place of each ship, on a map. Not for navigation. | Published messages and generated signals |

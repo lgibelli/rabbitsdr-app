@@ -107,6 +107,8 @@ enum Decoded {
     case beacon(String, BeaconProject.Heard)
     /// What a time signal looks like, whether or not it can be read.
     case ticking(TimeSignal.State)
+    /// Its strength, ten times a second.
+    case beat(ClockCheck.Beat)
 }
 
 /// Turns one kind of transmission into something readable. Fed with every 10 ms block of a signal.

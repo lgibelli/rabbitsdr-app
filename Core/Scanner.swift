@@ -294,6 +294,8 @@ final class Scanner {
     private func tap(_ s: Signal, _ centre: Double, live: Bool = false) -> LoopTap {
         LoopTap(s, centre: centre, decoders: Decoders.suitable(for: s, live: live) { [weak self] d in
             guard let self else { return }
+            // Nobody sees a clock run unless it's tuned in, and then it shouldn't wait for the rest.
+            if case .beat = d { if live { callbacks.decoded(s, d) }; return }
             lock.withLock { self.inbox.append((s, d)) }
         })
     }
@@ -321,6 +323,7 @@ final class Scanner {
         case .guidance(.bearing(let degrees, _, _)): s.text = "You are \(Compass.name(degrees)) of this beacon (\(Int(degrees.rounded()) % 360)°)"; s.name = "VOR beacon"
         case .guidance(.landing(let side, _)): s.text = abs(side) < 0.1 ? "You are on the runway line" : "You are to the \(side < 0 ? "left" : "right") of the runway line"; s.name = "Landing beam (ILS)"
         case .clock(let t): s.text = "Sent the time: " + t.formatted(date: .abbreviated, time: .shortened); prove(&s)
+        case .beat: return
         case .navy: s.text = "Recognised by its rhythm, 200 bits a second. The content is encrypted."; prove(&s)
         case .ticking(let t):
             // At this spot, something with a beat once a second and a mark once a minute is the clock.

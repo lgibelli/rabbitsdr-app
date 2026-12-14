@@ -48,6 +48,7 @@ final class AppModel {
     private var savedProject: URL { home.appending(path: "beacons.json") }
     /// What each time signal looked like when it was last received.
     private(set) var ticking: [String: (state: TimeSignal.State, at: Date)] = [:]
+    @ObservationIgnored let strip = ClockStrip()
 
     // MARK: Recordings
 
@@ -402,7 +403,7 @@ final class AppModel {
     func savedLoop(_ s: Signal) -> Recording? { s.loop.flatMap { l in recordings.first { $0.saved && $0.hz == s.hz && abs($0.start.addingTimeInterval($0.seconds).timeIntervalSince(l.recorded)) < 1 } } }
     func mark(_ list: [Recording], heard: Bool) { store.mark(list, heard: heard) }
     func save(_ r: Recording, _ on: Bool, note: String? = nil) { store.save(r, on, note: note) }
-    func delete(_ r: Recording) { if playing == .recording(r.id) { stopPlaying() }; store.delete([r]) }
+    func delete(_ r: Recording) { if playing == .recording(r.id) { stopPlaying() }; store.delete([r]); tell { $0.forget(r.id) }; saveDiary() }
 
     func isHidden(_ hz: Double) -> Bool { plan.blocks(hz) || !plan.wants(hz) && constant.contains { abs($0.hz - hz) < ChatterPlan.width } }
     /// Frequencies left out because they never stop.
@@ -492,6 +493,7 @@ final class AppModel {
         case .clock(let t): clock = (t, Date().timeIntervalSince(t)); tell { [place] in $0.heardClock(t, s, from: place, at: Date()) }
         case .navy: break
         case .ticking(let t): ticking[s.id] = (t, Date())
+        case .beat(let b): strip.add(b, of: s.id)
         case .beacon(let call, let h): project[call] = h; tell { [place] in $0.heard(call, h, from: place, at: Date()) }; if !isDemo { try? JSONEncoder().encode(project).write(to: savedProject, options: .atomic) }
         case .satellite(let t): satellite = (s.id, t, Date()); if t.frames > 0 { tell { $0.heardSatellite(s, at: Date()) } }
         }

@@ -107,6 +107,17 @@ final class DiaryTests: XCTestCase {
         XCTAssertTrue(e.entries.isEmpty)
     }
 
+    func testDeletingARecordingTakesItsWordsAway() {
+        var d = Diary(), r = Recording(kind: .chatter, hz: 145.5e6, mode: .nfm, name: "2 m", station: nil, band: "2 m", category: .ham, start: t0.addingTimeInterval(-60), seconds: 40, snr: 20)
+        d.heard([r], at: t0)
+        XCTAssertEqual(d.entries.count, 1)
+        let version = d.version
+        d.forget(UUID()); XCTAssertEqual(d.version, version)
+        d.forget(r.id); XCTAssertTrue(d.entries.isEmpty); XCTAssertGreaterThan(d.version, version)
+        // Neither the same recording nor its words, written down only now, bring it back.
+        r.seconds = 41
+        d.heard([r], at: t0.addingTimeInterval(5)); XCTAssertTrue(d.entries.isEmpty)
+    }
     func testClocksAndInternationalBeacons() {
         var d = Diary()
         d.heardClock(t0, signal(77_500, .cw, .beacon), from: berlin, at: t0); d.heardClock(at(60), signal(77_500, .cw, .beacon), from: berlin, at: at(60))

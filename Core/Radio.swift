@@ -204,15 +204,16 @@ final class DemoSource: RadioSource {
     private static let rds = stations.map { $0.name.isEmpty ? [] : RDS.transmission(programme: 0xF000, name: $0.name, text: $0.text, info: $0.about) }
     private static let keying = stations.map { $0.text.isEmpty || $0.mode == .wfm ? [] : Morse.keying($0.text) }
     private static let noise: [Float] = (0..<400_000).map { _ in .random(in: -6e-5...6e-5) + .random(in: -6e-5...6e-5) }
-    private let realtime: Bool
+    private let realtime: Bool, epoch: Date?
     private var started = Date()
     private var delivered = 0.0
 
     private let satellite = LRPTSender(quality: 45, scene: DemoWeather().point)
 
-    init(realtime: Bool = true) { self.realtime = realtime }
+    /// Some stations follow the time of day. With `epoch` it's always the same when a frequency is tuned in.
+    init(realtime: Bool = true, epoch: Date? = nil) { self.realtime = realtime; self.epoch = epoch; started = epoch ?? Date() }
 
-    func tune(_ hz: Double) { centre = hz; started = Date(); delivered = 0; hearsPlanes = false }
+    func tune(_ hz: Double) { centre = hz; started = epoch ?? Date(); delivered = 0; hearsPlanes = false }
     func tuneToSensors(converted: Double?) -> Bool { tune(433.92e6 + PulseCatcher.offset); return true }
     var coverage: [ClosedRange<Double>] { AirspySource.coverage }
 
@@ -336,6 +337,8 @@ enum DemoData: Equatable {
 
     /// Strength, and change of phase in radians per second, for a block that begins at a moment of UTC.
     func block(at utc: Double) -> [(level: Float, turn: Double)] {
+        // The clocks come a little late, as if from far away and compared with a clock that isn't quite right.
+        let utc = self == .clock || self == .pulses ? utc - Self.late : utc
         // Looked up once here, because the loop below runs 768,000 times a second.
         let bits = self == .clock ? TimeSignal.bits(for: Int((utc + 0.005) / 60) + 1) : []
         return (0..<Rate.block).map { wave(at: utc + Double($0) / Rate.radio, bits) }
@@ -379,6 +382,7 @@ enum DemoData: Equatable {
         }
     }
 
+    static let late = 0.023
     private static let moscow = Morse.keying("RWM   ")
     private static let warning = Teletype.sending("ZCZC XA42\nTHIS IS ONLY A DEMONSTRATION.\nONE RUBBER DUCK REPORTED ADRIFT IN POSITION 00-00N 000-00E.\nSHIPS IN THE AREA ARE REQUESTED TO KEEP A STRAIGHT FACE.\nNNNN\n", as: .navtex)
     private static let forecast = Teletype.sending("ZCZC 042\nFQXX42 DEMO 010000\nTHIS IS ONLY A DEMONSTRATION.\nWIND FROM NOWHERE, FORCE 0. SEA 0 M, FLAT AS A PANCAKE.\nOUTLOOK FOR TOMORROW: MORE OF THE SAME, 1013 HPA.\nNNNN\n", as: .weather)

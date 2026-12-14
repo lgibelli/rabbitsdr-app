@@ -283,21 +283,32 @@ private struct ClockView: View {
     let signal: Signal
     private var station: TimeSignal.Station { .init(hz: signal.hz) }
     private var isCoded: Bool { station == .dcf77 }
+    /// Those who send no time of day are for setting a clock by. With DCF77 the minute says more.
+    @AppStorage("comparesCoded") private var comparesCoded = false
+    @AppStorage("comparesPlain") private var comparesPlain = true
+    private var compares: Binding<Bool> { isCoded ? $comparesCoded : $comparesPlain }
 
     var body: some View {
         if let t = model.ticking[signal.id], !t.state.rows.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(title(t.state)).font(.headline).monospacedDigit()
-                    Text(detail(t.state)).foregroundStyle(.secondary).lineLimit(1)
+                    if compares.wrappedValue, let r = t.state.check {
+                        Text(ClockCompareView(signal: signal, state: t.state).headline(r)).font(.headline).monospacedDigit()
+                    } else {
+                        Text(title(t.state)).font(.headline).monospacedDigit()
+                        if !compares.wrappedValue { Text(detail(t.state)).foregroundStyle(.secondary).lineLimit(1) }
+                    }
                     Spacer()
                     if Date().timeIntervalSince(t.at) > 5 { Text("Received \(ago(t.at))").foregroundStyle(.secondary) }
+                    Picker("Show", selection: compares) { Text("Compare Clocks").tag(true); Text("Last Minute").tag(false) }.pickerStyle(.segmented).labelsHidden().fixedSize()
                 }
+                if compares.wrappedValue { ClockCompareView(signal: signal, state: t.state) } else {
                 Canvas { draw(t.state, $0, $1) }
                     .accessibilityLabel("The last minute, one column for each second").accessibilityValue(title(t.state))
                 if isCoded || station == .rwm { Canvas { name(t.state, $0, $1) }.frame(height: isCoded ? 30 : 16).accessibilityHidden(true) }
                 if let m = t.state.minute, isCoded { Divider(); MinuteReading(minute: m) }
                 if station == .rwm { Divider(); Programme(earth: t.state.earth) }
+                }
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
         } else { ContentUnavailableView("Listening for the seconds", systemImage: "clock", description: Text("The first ones appear after five seconds.")) }
@@ -405,7 +416,7 @@ private struct MinuteReading: View {
 }
 
 /// What RWM sends when, and what its double pulses say.
-private struct Programme: View {
+struct Programme: View {
     let earth: Double?
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { t in

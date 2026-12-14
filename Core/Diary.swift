@@ -225,6 +225,12 @@ struct Diary {
             add(Entry(time: end, kind: kind, text: text, details: kind == .picture ? r.text : words ?? r.extras, hz: r.hz, snr: r.snr, about: about))
         }
     }
+    /// Whoever deletes a recording doesn't want its words to stay here. It's still known as told, so it doesn't come back.
+    mutating func forget(_ recording: UUID) {
+        let before = entries.count
+        entries.removeAll { [.voice, .picture].contains($0.kind) && $0.about == recording.uuidString }
+        if entries.count != before { version += 1 }
+    }
     /// The picture itself comes when the satellite has set. This is told when it rises.
     mutating func heardSatellite(_ s: Signal, at now: Date) {
         guard isNews(.picture, s.id, after: 1_800, at: now) else { return }
