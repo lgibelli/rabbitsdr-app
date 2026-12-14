@@ -66,6 +66,32 @@ final class PassesTests: XCTestCase {
         }
     }
 
+    /// What comes over the network may be broken. That mustn't end the app, or keep it busy for ever.
+    func testNonsenseIsLeftOut() {
+        func list(_ change: (inout [String: Any]) -> Void) -> Int {
+            var o: [String: Any] = ["OBJECT_NAME": "METEOR-M2 4", "EPOCH": "2026-12-13T23:26:09.132576", "MEAN_MOTION": 14.22446115, "ECCENTRICITY": 0.00074274, "INCLINATION": 98.7288, "RA_OF_ASC_NODE": 305.2398, "ARG_OF_PERICENTER": 18.231, "MEAN_ANOMALY": 341.9133, "MEAN_MOTION_DOT": 5.0e-8]
+            change(&o)
+            return Orbit.weatherSatellites(try! JSONSerialization.data(withJSONObject: [o])).count
+        }
+        XCTAssertEqual(list { _ in }, 1)
+        XCTAssertEqual(list { $0["EPOCH"] = "2026-12-13T23:26:09" }, 1)
+        for e in ["", ".", "...", "yesterday", "2026-12-13", "1957-10-04T19:28:34", "9999-01-01T00:00:00"] { XCTAssertEqual(list { $0["EPOCH"] = e }, 0, e) }
+        // A satellite that turns once a day never sets.
+        for (key, values) in [("MEAN_MOTION", [1.0027, 0, -14, 1e300]), ("ECCENTRICITY", [1, -0.1, 0.7]), ("INCLINATION", [1e300, -1]), ("MEAN_ANOMALY", [1e308]), ("MEAN_MOTION_DOT", [5, -1e200])] {
+            for v in values { XCTAssertEqual(list { $0[key] = v }, 0, "\(key) \(v)") }
+        }
+        XCTAssertEqual(list { $0["OBJECT_NAME"] = "METEOR-M2 3 DEB" }, 0)
+        XCTAssertEqual(list { $0["MEAN_MOTION"] = nil }, 0)
+        for other in ["", "[]", "{}", "No GP data found", "[1, 2]"] { XCTAssertTrue(Orbit.weatherSatellites(Data(other.utf8)).isEmpty) }
+    }
+    /// Even if one that never sets got in, the search comes to an end.
+    func testASatelliteThatNeverSetsIsNotFollowedForEver() throws {
+        let o = try JSONDecoder().decode(Orbit.self, from: Data(#"{"OBJECT_NAME":"TEST","EPOCH":"2026-12-13T00:00:00","MEAN_MOTION":1.0027379,"ECCENTRICITY":0,"INCLINATION":0,"RA_OF_ASC_NODE":0,"ARG_OF_PERICENTER":0,"MEAN_ANOMALY":100,"MEAN_MOTION_DOT":0}"#.utf8))
+        let above = stride(from: -180.0, to: 180, by: 30).compactMap { Globe("0, \(Int($0))") }.filter { $0.look(at: o.place(at: o.measured), o.measured).height > 30 }
+        XCTAssertFalse(above.isEmpty)
+        for g in above { XCTAssertEqual(Pass.next([o], over: g, after: o.measured), []) }
+    }
+
     func testPlacesCanBeTypedInTwoWays() throws {
         let a = try XCTUnwrap(Globe("jo62qn")), b = try XCTUnwrap(Globe(" 52.5625, 13.375 "))
         XCTAssertEqual(a.latitude, b.latitude, accuracy: 0.001); XCTAssertEqual(a.longitude, b.longitude, accuracy: 0.05)

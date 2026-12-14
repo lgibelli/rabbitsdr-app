@@ -14,12 +14,18 @@ struct Orbit: Decodable {
     /// Always in UTC, with six digits after the second.
     var measured: Date {
         let parts = epoch.split(separator: ".")
-        return ((try? Date(parts[0] + "Z", strategy: .iso8601)) ?? .distantPast).addingTimeInterval(parts.count > 1 ? Double("0." + parts[1]) ?? 0 : 0)
+        guard let first = parts.first, let whole = try? Date(first + "Z", strategy: .iso8601) else { return .distantPast }
+        return whole.addingTimeInterval(parts.count > 1 ? Double("0." + parts[1]) ?? 0 : 0)
     }
 
     /// The ones that send pictures. N2-2 fell silent in 2019. The list also has pieces that came off.
     static func weatherSatellites(_ data: Data) -> [Orbit] {
-        ((try? JSONDecoder().decode([Orbit].self, from: data)) ?? []).filter { $0.title.wholeMatch(of: /METEOR-M2 [3-9]/) != nil && $0.measured > .distantPast && $0.turns > 1 }
+        ((try? JSONDecoder().decode([Orbit].self, from: data)) ?? []).filter { $0.title.wholeMatch(of: /METEOR-M2 [3-9]/) != nil && $0.isSound }
+    }
+    /// Whatever comes over the network may be wrong. These fly 500 to 1,500 km up, nearly in a circle.
+    private var isSound: Bool {
+        measured > Date(timeIntervalSince1970: 1_700_000_000) && measured < Date().addingTimeInterval(30 * 86_400) && (12.4...15.3).contains(turns) && (0..<0.05).contains(eccentricity)
+            && abs(change) < 0.01 && [tilt, node, perigee, anomaly].allSatisfy { (0...360).contains($0) }
     }
     static let address = URL(string: "https://celestrak.org/NORAD/elements/gp.php?NAME=METEOR-M2&FORMAT=JSON")!
     /// From 13 December 2026, for a Mac that has never been online. They get less exact by the month.
@@ -96,7 +102,8 @@ struct Pass: Identifiable, Equatable {
             var out: [Pass] = [], p: Pass?
             // One may have begun already. One that begins before the end is followed until it's over.
             var t = now.addingTimeInterval(-1_200)
-            while t < now.addingTimeInterval(hours * 3_600) || p != nil {
+            let end = now.addingTimeInterval(hours * 3_600)
+            while t < end || p != nil && t < end.addingTimeInterval(3_600) {
                 let l = place.look(at: o.place(at: t), t)
                 if l.height >= horizon {
                     if p == nil { p = Pass(satellite: o.name, rises: t, sets: t, top: t, height: l.height, from: l.direction, over: l.direction, to: l.direction) }
