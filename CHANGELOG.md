@@ -24,7 +24,7 @@ The first version to download.
 - Records conversations whenever nobody listens live. Recordings are deleted after some days unless saved to the library.
 - Reads RDS, Morse code, FT8, FT4, APRS, ACARS, SSTV, VOR, ILS and DCF77, and recognises navy transmitters on very long waves. The README says which of these were checked on the air.
 - Receives pictures from the Meteor-M weather satellites. So far only checked with generated signals.
-- Keeps one processor core busy while it receives a satellite, because an idle Mac can make noise on that frequency.
+- Keeps one processor core busy while it receives a satellite with the Airspy, because the power adapter of a Mac with little to do can make noise on that frequency if the antenna is close to it.
 - Shows beacons and time signals on a map: aircraft beacons by their identifier, ham radio beacons by the locator they send, and the 18 international beacons that take turns on five short wave frequencies. These were only checked with generated signals so far.
 - Writes down what people say in recorded conversations, with the speech recogniser of macOS. This happens on the Mac. When the speech model is missing, the app offers to download it from Apple.
 - Lists only signals with something to hear or read, or on the air right now. The others are one click away.

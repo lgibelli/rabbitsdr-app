@@ -1,8 +1,9 @@
 import Foundation
 import IOKit.ps
 
-/// A Mac with little to do can make noise from 70 to 180 MHz, probably because its power supply works in bursts at light
-/// loads. Measured on one MacBook Air M5: 10 dB at 137.9 MHz. One busy core ends it within 0.2 s and takes about 6 W.
+/// The power adapter of a Mac with little to do can make noise from 70 to 180 MHz, probably because it works in bursts at
+/// light loads. Measured on one MacBook Air M5 with the antenna touching its adapter: 10 dB at 137.9 MHz. One busy core
+/// ended it within 0.2 s and takes about 6 W. With the antenna elsewhere the noise was gone, so this may not be needed then.
 /// Work at background priority, or with short pauses, isn't enough.
 final class BusyCore {
     private var thread: Thread?

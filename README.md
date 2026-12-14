@@ -54,7 +54,8 @@ Names come from the band plan for Europe (ITU Region 1), so they say what a freq
 - It can follow conversations only within 600 kHz at a time, so while it listens in one place it misses the others.
 - DAB blocks are shown on the map but can't be played, because they are wider than this receiver can hear at once. Amateur television is too wide for the same reason.
 - AIS, VDL2 and digital voice (DMR, D-STAR and others) are not decoded.
-- While a weather satellite passes, up to a quarter of an hour, nothing else is received. The app also keeps one processor core busy then, because an idle Mac can make noise on the satellites' frequency: 10 dB on a MacBook Air M5. You can switch this off in Settings. The app doesn't look for satellites while you listen to a frequency or to the sensors.
+- While a weather satellite passes, up to a quarter of an hour, nothing else is received. You can switch this off in Settings. The app doesn't look for satellites while you listen to a frequency or to the sensors.
+- Keep the antenna away from the Mac's power adapter. With an antenna touching the adapter of a MacBook Air M5, there were 10 dB of noise on the satellites' frequency whenever the Mac had little to do. It was gone when the antenna was moved. Work for one processor core silenced it too, so with the Airspy the app keeps one core busy during a pass.
 
 ## Requirements
 
