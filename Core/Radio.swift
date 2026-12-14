@@ -182,7 +182,7 @@ final class DemoSource: RadioSource {
         .init(hz: 999_000, mode: .am, level: -45, tone: 440), .init(hz: 1_215_000, mode: .am, level: -62, tone: 330),
         .init(hz: 6_070_000, mode: .am, level: -50, tone: 523), .init(hz: 7_074_000, mode: .usb, level: -70, tone: 0, data: .ft8),
         .init(hz: 7_125_000, mode: .lsb, level: -65, tone: 900, every: 20, lasts: 12), .init(hz: 9_420_000, mode: .am, level: -55, tone: 392),
-        .init(hz: 14_250_000, mode: .usb, level: -68, tone: 800, every: 15, lasts: 10), .init(hz: 14_074_000, mode: .usb, level: -72, tone: 0, data: .ft8),
+        .init(hz: 14_250_000, mode: .usb, level: -68, tone: 800, every: 15, lasts: 10), .init(hz: 14_074_000, mode: .usb, level: -72, tone: 0, data: .ft8), .init(hz: 14_095_600, mode: .usb, level: -84, tone: 0, data: .wspr),
         .init(hz: 14_230_000, mode: .usb, level: -70, tone: 0, data: .picture), .init(hz: 144_800_000, mode: .nfm, level: -68, tone: 0, data: .packet), .init(hz: 77_500, mode: .cw, level: -60, tone: 0, data: .clock), .init(hz: 9_996_000, mode: .cw, level: -66, tone: 0, data: .pulses),
         .init(hz: 88_500_000, mode: .wfm, level: -48, tone: 440, name: "DEMO ONE", text: "This station is made up", about: .init(type: 1, elsewhere: [91.8e6, 95.3e6, 101.7e6])), .init(hz: 91_200_000, mode: .wfm, level: -55, tone: 587, name: "Atlas FM", text: "Still not a real station", about: .init(type: 24)),
         .init(hz: 99_800_000, mode: .wfm, level: -40, tone: 659, name: "Fake Hit", text: "Now playing: a sine wave", about: .init(type: 10, elsewhere: [89.4e6])), .init(hz: 104_400_000, mode: .wfm, level: -52, tone: 494, name: "NoRadio", about: .init(type: 9, traffic: .distantPast)),
@@ -330,7 +330,7 @@ final class DemoSource: RadioSource {
 
 /// Digital transmissions for the demo. Callsigns starting with Q belong to no country, and the positions are in the empty ocean at 0° north, 0° east.
 enum DemoData: Equatable {
-    case ft8, picture, packet, clock, pulses
+    case ft8, wspr, picture, packet, clock, pulses
     case beacon(bearing: Double)
     case teletype(Teletype.Kind)
 
@@ -342,6 +342,11 @@ enum DemoData: Equatable {
     }
     private func wave(at utc: Double, _ bits: [Int]) -> (level: Float, turn: Double) {
         switch self {
+        case .wspr:
+            let t = utc.truncatingRemainder(dividingBy: 120) - 1, k = Int(t * WSPR.spacing)
+            guard t >= 0, k < WSPR.count else { return (0, 0) }
+            let (tones, hz) = Self.whispers[Int(utc / 120) % Self.whispers.count]
+            return (1, 2 * .pi * (1_500 + hz + (Double(tones[k]) - 1.5) * WSPR.spacing))
         case .ft8:
             let slots = Self.slots, t = utc.truncatingRemainder(dividingBy: 15) - 0.5
             return Self.pick(slots[Int(utc / 15) % slots.count], t * Self.rate)
@@ -397,6 +402,7 @@ enum DemoData: Equatable {
         }
     }
 
+    private static let whispers: [(tones: [Int], hz: Double)] = [("Q4FUN", "JJ11", 23, -40.0), ("Q8VOX", "JJ22", 10, 25), ("Q2TOY", "JJ10", 37, 61)].map { (WSPR.tones(WSPR.pack(.plain(call: $0.0, square: $0.1, power: $0.2))!), $0.3) }
     private static let slots: [[(level: Float, turn: Double)]] = [
         [("CQ Q1DEM JJ00", 740, 1), ("CQ DX Q4FUN JJ11", 1_310, 0.5), ("Q2TOY Q5TRY -14", 1_890, 0.3), ("CQ Q9NIL IJ99", 2_360, 0.2)],
         [("Q1DEM Q3NOT JJ01", 1_020, 0.7), ("Q4FUN Q6YET IJ90", 1_560, 0.35), ("Q5TRY Q2TOY R-09", 2_130, 0.3)],

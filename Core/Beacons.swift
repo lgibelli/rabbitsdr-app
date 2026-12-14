@@ -96,7 +96,7 @@ enum Beacons {
         let sure = named.compactMap { $0.1.count == 1 ? $0.1[0] : nil }
         for (s, fits) in named {
             guard let e = fits.count == 1 ? fits[0] : sure.isEmpty ? nil : fits.min(by: { a, b in distance(a, sure) < distance(b, sure) }) else { continue }
-            out.append(Beacon(id: e.ident, kind: .aircraft, place: "\(e.name), \(Locale.current.localizedString(forRegionCode: e.country) ?? e.country)", latitude: e.latitude, longitude: e.longitude, heard: s.lastSeen, hz: s.hz, snr: s.snr))
+            out.append(Beacon(id: e.ident, kind: .aircraft, place: "\(e.name), \(Locale.english.localizedString(forRegionCode: e.country) ?? e.country)", latitude: e.latitude, longitude: e.longitude, heard: s.lastSeen, hz: s.hz, snr: s.snr))
         }
         // Ham beacons send their call and their locator in Morse code.
         for s in signals where s.mode == .cw && BandPlan.band(at: s.hz)?.category != .digital {

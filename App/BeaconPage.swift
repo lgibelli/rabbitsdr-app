@@ -18,6 +18,7 @@ struct BeaconPage: View {
                 if !reads { Toggle("Map", isOn: $showsMap).toggleStyle(.button) }
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
+            .onAppear { if let e = model.arrive(.beacon) { chosen = e.about } }
             Divider()
             if reads { SignalList() } else if showsMap {
                 // Ages grow also when nothing new arrives.

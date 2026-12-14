@@ -141,7 +141,7 @@ enum BandPlan {
         var isProject: Bool { name == "International beacon project" }
         var isClock: Bool { name.contains("time signal") }
         /// Texts that the app can read, so it needs to keep no sound.
-        var isText: Bool { teletype != nil || ["FT8", "FT4", "APRS", "ACARS", "packet"].contains { name.contains($0) } }
+        var isText: Bool { teletype != nil || ["FT8", "FT4", "WSPR", "APRS", "ACARS", "packet"].contains { name.contains($0) } }
         /// Machines talking to machines.
         var isData: Bool { category == .digital || ["ACARS", "AIS", "VDL2"].contains { name.contains($0) } }
     }
@@ -157,7 +157,8 @@ enum BandPlan {
          (22.1, "England, GVT"), (23.4, "Germany, DHO38"), (24.0, "USA, NAA"), (26.7, "Turkey, TBB")].map {
             Landmark(hz: $0.0 * 1e3, name: "Submarine radio, \($0.1)", category: .other, mode: .cw, width: 120)
         } +
-        digital("FT8", .usb, 1.840, 3.573, 5.357, 7.074, 10.136, 14.074, 18.100, 21.074, 24.915, 28.074, 144.174)
+        digital("WSPR", .usb, 1.8366, 3.5686, 5.2872, 5.3647, 7.0386, 10.1387, 14.0956, 18.1046, 21.0946, 24.9246, 28.1246, 50.293, 144.489)
+        + digital("FT8", .usb, 1.840, 3.573, 5.357, 7.074, 10.136, 14.074, 18.100, 21.074, 24.915, 28.074, 144.174)
         + digital("FT4", .usb, 10.140, 14.080, 18.104, 21.140, 24.919, 28.180)
         + [490_000, 518_000].map { Landmark(hz: $0, name: "NAVTEX, safety messages for ships", category: .digital, mode: .cw, width: 300) }
         + [147_300, 4_583_000, 7_646_000, 10_100_800, 11_039_000, 14_467_300].map { Landmark(hz: $0, name: "Teletype, German weather service", category: .digital, mode: .cw, width: 300) }
@@ -197,8 +198,11 @@ enum BandPlan {
     static let weatherSatellites = landmarks.filter { $0.mode == .lrpt }.map(\.hz)
 
     static func landmark(near hz: Double) -> Landmark? {
-        landmarks.first {
+        // Some share their piece of a band. Then the exact frequency decides.
+        landmarks.first { $0.mode == .usb && abs(hz - $0.hz) < 1 } ?? landmarks.first {
             switch $0.mode {
+            // All of WSPR happens in 200 Hz.
+            case .usb where $0.name == "WSPR": abs(hz - $0.hz) <= 60 || abs(hz - $0.hz - 1_500) <= 200
             case .usb: hz >= $0.hz - 100 && hz <= $0.hz + $0.width
             case .lsb: hz <= $0.hz + 100 && hz >= $0.hz - $0.width
             default: abs(hz - $0.hz) <= $0.width

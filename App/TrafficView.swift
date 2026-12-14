@@ -45,6 +45,11 @@ struct MessagesPage: View {
                 }
             } else { MessagesView(messages: list, pick: pick).frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
+        .onAppear {
+            guard let e = model.arrive(.message) else { return }
+            if e.time < span.start { span = .all }
+            if model.messages.contains(where: { takesPart(e.about, $0) }) { chosen = e.about }
+        }
         .onChange(of: band) { chosen = nil; remote.fit() }
         .onChange(of: span) { remote.fit() }
         .onChange(of: traffic.stations[chosen ?? ""] == nil) { _, gone in if gone { chosen = nil } }

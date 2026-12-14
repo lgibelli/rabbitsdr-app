@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A diary of everything on the air, as it happens and in plain words: a thermometer that got warmer, a plane and how far away it is, a station on FT8 and its country, a conversation, a beacon, a clock. While its page is open, the receiver takes turns between all of them. A click on a line leads to the place that shows more, and what doesn’t interest you can be left out. The lines are kept as long as recordings, except those about cars.
+- Reads WSPR, where stations find out how far a few milliwatts go. Every 20 minutes or so, and more often while the page with the messages is open, the receiver stays for the two minutes that a message takes. Only tried with generated signals so far.
 - Stays until a conversation is over and records all of it. Before, a recording ended after two minutes without a pause, and the receiver moved on after three. You can switch this off in Settings.
 - Looks at the repeaters of the 2 m and 70 cm ham bands much more often.
 - Shows planes and ships around you on a map, with name, height, speed, direction and how far away they are. Planes (ADS-B) need an RTL-SDR, ships (AIS) work with both receivers. Ships were only tried with published messages and generated signals so far.
@@ -10,7 +12,7 @@
 - Shows Morse code as dots and dashes that light up while you hear them in a recording.
 - Shows the compass of an aircraft beacon and how it works while its recording plays, and remembers the direction. 0.1.0 showed them only with Tune In, and forgot the direction when you quit the app.
 - Shows the number that each tyre sensor sends.
-- Click a thermometer or a tyre to see its last message as it was received, with every bit and what it says. You can hear it in slow motion, with each bit lit up, or as fast as it was. Like the readings, it is never saved.
+- Click a thermometer or a tyre to see its last message as it was received, with every bit and what it says. You can hear it in slow motion, with each bit lit up, or as fast as it was. The message is never saved.
 - Helps you find a lost thermometer. Find It shows how strong it is, beeps at each transmission, counts down to the next one and compares the places you name. The app turns an RTL-SDR up and down in steps of a known size, so the strength keeps growing right up to the antenna. This was only tried with generated signals so far.
 - Keeps the names of aircraft beacons it has listened for. Before, it listened for a minute and then forgot what it had read, so most beacons stayed without a name.
 - Finds the simple aircraft beacons (NDB) on medium wave, with the Airspy HF+.

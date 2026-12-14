@@ -14,7 +14,7 @@ struct SensorsView: View {
     }
 
     var body: some View {
-        if let hunt = model.hunt { FinderView(hunt: hunt) } else { all }
+        if let hunt = model.hunt { FinderView(hunt: hunt) } else { all.onAppear { if let e = model.arrive(.thermometer, .tyre) { opened = e.kind == .tyre ? model.cars.first { $0.id == e.about }?.wheels.first?.id : e.about } } }
     }
 
     private var all: some View {

@@ -3,7 +3,7 @@ import SwiftUI
 @MainActor @Observable
 final class AppModel {
     enum Playing: Hashable { case live, loop, recording(Recording.ID) }
-    enum Page: Hashable { case signals(Category?), sensors, crafts, chatter, recordings, library, messages, famous }
+    enum Page: Hashable { case signals(Category?), diary, sensors, crafts, chatter, recordings, library, messages, famous }
     enum Sort: String, CaseIterable { case strength = "Strength", frequency = "Frequency", recent = "Last heard" }
 
     private(set) var signals: [Signal] = []
@@ -27,6 +27,7 @@ final class AppModel {
             if oldValue != .sensors, page == .sensors, hunt != nil, playing == nil { startSensors() }
             if oldValue == .crafts, page != .crafts { watch(nil); forgetCrafts() }
             scanner?.prefer(digital: showsDigital)
+            if (oldValue == .diary) != (page == .diary) { shareTurns() }
         }
     }
     /// While one of these pages is open, the receiver looks only for messages.
@@ -205,6 +206,7 @@ final class AppModel {
         mail = MessageStore(folder: place)
         mail.days = keepDays
         mail.tidy()
+        loadDiary()
         signals = demo ? [] : ((try? JSONDecoder().decode([Signal].self, from: Data(contentsOf: savedSignals))) ?? [])
             .filter { Date().timeIntervalSince($0.lastSeen) < Scanner.patience($0) }
         for i in signals.indices where signals[i].category == .beacon && signals[i].station?.count == 1 { signals[i].station = nil }   // misread by an earlier version
@@ -224,7 +226,7 @@ final class AppModel {
         let id = session, speaker = speaker
         // Everything from the scanner's thread is handed to the main thread, and ignored once a newer session began.
         func main(_ work: @escaping @MainActor () -> Void) { DispatchQueue.main.async { if id == self.session { work() } } }
-        store.changed = { all in main { self.recordings = all; self.scribe.wake() } }
+        store.changed = { all in main { self.recordings = all; self.scribe.wake(); self.tell { $0.heard(all.filter { !self.isHidden($0.hz) }, at: Date()) } } }
         store.tidy()
         scanner = Scanner(source: source, loops: loops, recordings: store, known: signals, channels: channels, plan: plan, callbacks: .init(
             activity: { a, p in main { self.activity = a; self.firstSweep = p; if case .stopped = a { self.ended() } } },
@@ -237,7 +239,7 @@ final class AppModel {
             audio: { speaker.live($0) },
             level: { v, o in main { self.level = (v, o) } },
             burst: { b in main { self.received(b) } },
-            tyre: { t in main { Car.add(t, to: &self.cars) } },
+            tyre: { t in main { self.received(t) } },
             decoded: { s, d in main { self.received(d, from: s) } },
             channels: { c in main { self.channels = c } },
             crafts: { c in main { self.received(c) } }))
@@ -247,7 +249,8 @@ final class AppModel {
         scanner?.prefer(digital: showsDigital)
         scanner?.start()
         // The Airspy can't reach the thermometers. An RTL-SDR beside it listens to nothing else.
-        if chosen == .airspy, RTLSource.isConnected, let second = try? RTLSource() { sensorWatch = SensorWatch(second, burst: { b in main { self.received(b) } }, tyre: { t in main { Car.add(t, to: &self.cars) } }, crafts: { c in main { self.received(c) } }) }
+        if chosen == .airspy, RTLSource.isConnected, let second = try? RTLSource() { sensorWatch = SensorWatch(second, burst: { b in main { self.received(b) } }, tyre: { t in main { self.received(t) } }, crafts: { c in main { self.received(c) } }) }
+        shareTurns()
     }
     private(set) var receiver = Receiver.airspy
     /// Nil for whichever is plugged in.
@@ -292,6 +295,7 @@ final class AppModel {
 
     private func received(_ s: [Signal]) {
         signals = s.filter { !$0.isByHand }
+        tell { [signals, place] in $0.heard(signals, from: place, at: Date()) }
         let newest = signals.compactMap(\.loop?.recorded).max()
         if newest != lastSample { lastSample = newest; scribe.wake() }
         // What was tuned to by hand may turn out to be a signal that is in the list.
@@ -301,6 +305,7 @@ final class AppModel {
 
     private func save() {
         lastSave = Date()
+        saveDiary()
         guard !isDemo, !signals.isEmpty, let data = try? JSONEncoder().encode(signals) else { return }
         try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         try? data.write(to: savedSignals)
@@ -484,17 +489,18 @@ final class AppModel {
                 store.add(Recording(id: p.id, kind: .picture, hz: s.hz, mode: s.mode, name: s.name.isEmpty ? "Picture" : s.name, band: s.band, category: s.category, start: Date(), seconds: 0, snr: s.snr, text: p.note ?? "Picture in \(p.mode) format"), picture: p)
             }
         case .guidance(let g): guidance[s.id] = g
-        case .clock(let t): clock = (t, Date().timeIntervalSince(t))
+        case .clock(let t): clock = (t, Date().timeIntervalSince(t)); tell { [place] in $0.heardClock(t, s, from: place, at: Date()) }
         case .navy: break
         case .ticking(let t): ticking[s.id] = (t, Date())
-        case .beacon(let call, let h): project[call] = h; if !isDemo { try? JSONEncoder().encode(project).write(to: savedProject, options: .atomic) }
-        case .satellite(let t): satellite = (s.id, t, Date())
+        case .beacon(let call, let h): project[call] = h; tell { [place] in $0.heard(call, h, from: place, at: Date()) }; if !isDemo { try? JSONEncoder().encode(project).write(to: savedProject, options: .atomic) }
+        case .satellite(let t): satellite = (s.id, t, Date()); if t.frames > 0 { tell { $0.heardSatellite(s, at: Date()) } }
         }
     }
     private func add(_ new: [Message]) {
         let (all, added) = Message.adding(new, to: messages)
         messages = Array(all.prefix(Self.messagesShown))
         mail.add(added)
+        tell { [place] in $0.heard(added, from: place, at: Date()) }
     }
     /// Messages from around the frequency being listened to.
     func explanation(_ s: Signal) -> HowItWorks {
@@ -603,7 +609,7 @@ final class AppModel {
 
     // MARK: Planes and ships
 
-    /// Those heard within the last minutes. They are never saved.
+    /// Those heard within the last minutes. They aren't saved, but the diary keeps a line for each.
     private(set) var crafts: [Craft] = []
     /// What the second receiver was asked to listen for, if there is one.
     private var watched: Craft.Traffic?
@@ -612,16 +618,33 @@ final class AppModel {
 
     func watch(_ t: Craft.Traffic?) {
         guard t == nil || running && canWatch(t!) else { return }
-        if t != nil, t != watching { forgetCrafts() }       // after stopping, the last ones stay in sight
+        // After stopping, the last ones stay in sight. One from the diary is there from the beginning.
+        if t != nil, t != watching { crafts = [sought].compactMap { $0 }.map { var c = $0; c.measure(from: harbour); return c } }
         if let sensorWatch { watched = t; sensorWatch.watch(t); return }
         if t != nil { stopPlaying() } else if watching == nil { return }
         scanner?.watch(t)
     }
-    func forgetCrafts() { crafts = [] }
-    private func received(_ c: [Craft]) { if watching != nil, page == .crafts { let here = place; crafts = c.map { var c = $0; c.measure(from: here); return c } } }
+    func forgetCrafts() { sought = nil; crafts = [] }
+    private func received(_ c: [Craft]) {
+        let here = harbour
+        if page == .diary {
+            for x in c { known[x.id] = x }
+            return tell { $0.heard(c, from: here, at: Date()) }
+        }
+        guard watching != nil, page == .crafts else { return }
+        // The one somebody came for stays, also if it has fallen silent.
+        crafts = (c + [sought].compactMap { $0 }.filter { s in !c.contains { $0.id == s.id } }).map { var c = $0; c.measure(from: here); return c }
+    }
+    /// The planes and ships of the demo are where nothing is, in the Bermuda Triangle.
+    var harbour: Globe? { isDemo ? Globe(zone: "America/Nassau") : place }
+    /// Those in the diary, as they were heard last, and the one that was clicked there.
+    @ObservationIgnored private var known: [String: Craft] = [:]
+    private var sought: Craft?
 
+    private func received(_ t: TyreCatcher.Heard) { Car.add(t, to: &cars); tell { $0.heard(t.tyre, snr: t.snr, at: t.time) } }
     private func received(_ b: Burst) {
         if let r = Sensors.read(b) {
+            tell { $0.heard(r, snr: b.snr, hz: 433.92e6 + b.offset, at: b.time) }
             if let i = sensors.firstIndex(where: { $0.id == r.key }) { sensors[i].heard(r, b) } else { sensors.append(Sensor(r, b)) }
         } else if let d = Sensors.describe(b) {
             if let i = strangers.firstIndex(where: { $0.timing == d.timing }) {
@@ -631,6 +654,85 @@ final class AppModel {
                 strangers.append(Stranger(timing: d.timing, bits: d.bits, snr: b.snr, lastSeen: b.time))
                 if strangers.count > 30 { strangers.removeFirst() }
             }
+        }
+    }
+
+    // MARK: Diary
+
+    /// Newest first. Only what somebody sees is here; the rest of the diary needs no redrawing.
+    private(set) var diary: [Diary.Entry] = []
+    @ObservationIgnored private var teller = Diary()
+    @ObservationIgnored private var savedVersion = 0
+    private var savedDiary: URL { home.appending(path: "diary.json") }
+    private func tell(_ how: (inout Diary) -> Void) {
+        let before = teller.version
+        how(&teller)
+        if teller.version != before { diary = teller.entries }
+    }
+    private func loadDiary() {
+        teller = isDemo ? Diary() : Diary((try? JSONDecoder().decode([Diary.Entry].self, from: Data(contentsOf: savedDiary))) ?? [])
+        teller.tidy(days: keepDays)
+        savedVersion = teller.version; known = [:]; diary = teller.entries
+    }
+    private func saveDiary() {
+        tell { $0.tidy(days: keepDays) }
+        guard !isDemo, teller.version != savedVersion else { return }
+        savedVersion = teller.version
+        let kept = teller.kept, file = savedDiary
+        try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        DispatchQueue.global(qos: .utility).async { try? JSONEncoder().encode(kept).write(to: file, options: .atomic) }
+    }
+
+    /// What the diary leaves out. The receiver then spends no time on it either.
+    var diaryWithout = Set((UserDefaults.standard.stringArray(forKey: "diaryWithout") ?? []).compactMap(Diary.Topic.init)) {
+        didSet { UserDefaults.standard.set(diaryWithout.map(\.rawValue).sorted(), forKey: "diaryWithout"); shareTurns() }
+    }
+    func canHear(_ t: Diary.Topic) -> Bool { t == .sensors ? canReachSensors || hasSensorReceiver : t == .planes ? canWatch(.planes) : true }
+    private func shareTurns() {
+        let topics = page == .diary ? Set(Diary.Topic.allCases.filter { !diaryWithout.contains($0) && canHear($0) }) : nil
+        // A second receiver takes over what only it can hear.
+        sensorWatch?.keepDiary(topics)
+        scanner?.keepDiary(hasSensorReceiver ? topics?.subtracting([.sensors, .planes]) : topics, converted: converted * 1e6)
+    }
+    var diaryShown: [Diary.Entry] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return diary.filter { e in !diaryWithout.contains(e.topic) && (q.isEmpty || [e.text, e.details, megahertz(e.hz)].contains { $0?.lowercased().contains(q) == true }) }
+    }
+    /// What the receiver is doing for the diary right now.
+    var diaryTurn: Diary.Topic? {
+        switch activity {
+        case .turn(let t): t
+        case .decoding(_, let what): ["FT8", "WSPR", "APRS", "ACARS", "safety messages for ships", "the weather service’s teletype"].contains(what) ? .messages : what.contains("satellite") ? .pictures : .beacons
+        case .patrolling, .following: .voices
+        case .sweeping, .recording: .stations
+        case .sensors: .sensors
+        case .crafts(let t): t == .planes ? .planes : .ships
+        case .listening, .paused, .stopped: nil
+        }
+    }
+
+    /// What was clicked in the diary, until the page that shows it has picked it out.
+    private var goal: Diary.Entry?
+    func arrive(_ kinds: Diary.Kind...) -> Diary.Entry? { defer { goal = nil }; return goal.flatMap { kinds.contains($0.kind) ? $0 : nil } }
+    /// Goes to where there is more about it.
+    func open(_ e: Diary.Entry) {
+        goal = e
+        let id = e.about.split(separator: " ").last.map(String.init), signal = signals.first { $0.id == id } ?? signals.filter { $0.station == e.about }.min { abs($0.hz - e.hz) < abs($1.hz - e.hz) }
+        switch e.kind {
+        case .thermometer, .tyre: page = .sensors; if playing == nil { startSensors() }
+        case .plane, .ship:
+            sought = known[e.about]
+            UserDefaults.standard.set((e.kind == .plane ? Craft.Traffic.planes : .ships).rawValue, forKey: "traffic")
+            page = .crafts
+        case .message: page = .messages
+        case .beacon: page = .signals(signal?.category ?? .beacon)
+        case .station, .morse:
+            page = .signals(e.kind == .station ? .radio : .ham)
+            if let signal, signal.loop != nil { playLoop(signal) }
+        case .voice:
+            page = .chatter
+            if let r = recordings.first(where: { $0.id.uuidString == e.about }) { play(r) }
+        case .picture: page = recordings.contains { $0.id.uuidString == e.about && $0.category != .satellite } ? .recordings : .signals(.satellite)
         }
     }
 
@@ -700,7 +802,7 @@ struct Sensor: Identifiable {
     var offset: Double
     var lastSeen: Date
     var times = 1
-    /// The last message as it was received. Like the readings, it is never saved.
+    /// The last message as it was received. It is never saved.
     var telegram: Telegram?
 
     init(_ r: Reading, _ b: Burst) { id = r.key; telegram = Sensors.telegram(b); reading = r; strengths = [b.snr]; offset = b.offset; lastSeen = b.time; rhythm.add(b.time) }

@@ -20,6 +20,7 @@ struct HowItWorks: Equatable {
         switch read {
         case .ft8: return ft8
         case .ft4: return ft4
+        case .wspr: return wspr
         case .aprs, .packet: return packet
         case .acars: return acars
         case .navtex: return navtex
@@ -40,6 +41,7 @@ struct HowItWorks: Equatable {
         let mark = BandPlan.landmark(near: s.hz), band = BandPlan.band(at: s.hz), name = mark?.name ?? ""
         if name.contains("FT8") { return ft8 }
         if name.contains("FT4") { return ft4 }
+        if name == "WSPR" { return wspr }
         if name.contains("SSTV") { return sstv }
         if name.contains("ACARS") { return acars }
         if name.contains("AIS") { return ships }
@@ -133,6 +135,9 @@ struct HowItWorks: Equatable {
     static let ft4 = HowItWorks(name: "FT4", kind: "Four tones in turns of 7.5 seconds",
         idea: "FT4 is the quick relative of FT8, made for contests. Stations take turns of 7.5 seconds instead of 15, and send four tones that change 21 times a second. The messages are the same. The price for the speed is a wider signal that has to be a little stronger.",
         reading: "As with FT8, the app looks for the pattern that marks a signal at the end of each turn, and shows a message only if all its checks agree.")
+    static let wspr = HowItWorks(name: "WSPR, whispering around the world", kind: "Four tones, each held for 0.7 seconds",
+        idea: "These stations don’t talk to each other. Each one only says who it is, where it is and how much power it uses, to find out how far that gets. It’s often less power than a night light takes, and it’s heard on other continents.\n\nThe trick is patience. Three facts, 50 bits, take almost two minutes to send. The four tones are 1.5 Hz apart, so all power is in a piece of the band narrower than a hair on the dial, and the receiver can collect each tone for a long time. The name is short for Weak Signal Propagation Reporter. It’s said like “whisper”.",
+        reading: "Every transmission begins one second after an even minute, so the app listens for two minutes. Half of the bits are known in advance. It tries every frequency and beginning until that half fits, then follows the 2,000 most likely messages, bit by bit, and keeps the one that fits best. This works down to about 29 dB below the noise, far below what an ear can find.\n\nWSPR has no checksum, so a wrong message can slip through now and then.")
     static let packet = HowItWorks(name: "Packet radio and APRS", kind: "Two tones on narrow FM, 1,200 bits a second",
         idea: "A message is packed like a letter: who it’s from, who it’s for, the text, and a checksum. The bits become two tones, 1,200 and 2,200 Hz, as in old telephone modems. What counts is whether the tone changes or stays.\n\nAPRS is its best-known use. Stations send their position, the weather or a short message, and relays on hills repeat it so that it gets further.",
         reading: "The app follows the changes between the tones, finds where each packet begins and ends, and works out the checksum. If it doesn’t fit, the packet is thrown away.")
@@ -237,6 +242,10 @@ struct HowItWorks: Equatable {
         reading: "The app looks at these frequencies more often than at others, and stays until nobody has answered for half a minute. It measures the low tone once a second and compares it with the 50 usual ones. It shows a call sign only after reading the same one twice. If somebody presses keys on their radio to control the repeater, it writes those down too.")
     static let dab = HowItWorks(name: "DAB, digital radio", kind: "1,536 carriers side by side",
         idea: "One block carries a dozen or more stations at once, as data on 1,536 thin carriers, 1.5 MHz wide together.", reading: "That is wider than the app can take in at once, so it can’t play it.")
+
+    static let diary = HowItWorks(name: "The diary", kind: "One receiver, taking turns",
+        idea: "All of this is in the air around your antenna at the same time, day and night. But a receiver hears only a small piece of it at once, less than a hundredth of the whole. So the diary isn’t complete. It tells what was sent while the receiver happened to be there.\n\nHow often something can be heard decides how long to wait for it. Planes send twice a second, so a few seconds are enough. A thermometer sends about once a minute, so the receiver has to stay that long. People talk whenever they like.",
+        reading: "While this page is open, the receiver goes round: planes, messages, voices, sensors, radio stations, ships, beacons. A round takes some minutes. It stays with a conversation for three minutes at most, so the Chatter page has only part of a longer one. With any other page open, the receiver stays until people have finished, if you left that on in Settings. Leave out what doesn’t interest you, and the others have their turn more often.\n\nOnly news gets a line: a thermometer when the temperature has changed, a station on FT8 when it wasn’t heard for six hours, a plane once an hour. On other pages the app goes on writing what it comes across.\n\nThe lines stay as long as your recordings. Only those about cars are gone when you quit. Planes and ships want everybody to know where they are, but nobody who drives by knows that their tyres can be heard.")
 
     // MARK: At 433.92 MHz
 

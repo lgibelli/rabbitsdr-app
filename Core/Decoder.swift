@@ -2,7 +2,7 @@ import Foundation
 
 /// One message received in a digital mode.
 struct Message: Identifiable, Codable, Equatable {
-    enum Kind: String, Codable { case ft8 = "FT8", ft4 = "FT4", aprs = "APRS", packet = "Packet", acars = "ACARS", navtex = "NAVTEX", teletype = "Teletype" }
+    enum Kind: String, Codable { case ft8 = "FT8", ft4 = "FT4", wspr = "WSPR", aprs = "APRS", packet = "Packet", acars = "ACARS", navtex = "NAVTEX", teletype = "Teletype" }
     var id = UUID()
     var time: Date
     var hz: Double
@@ -10,7 +10,7 @@ struct Message: Identifiable, Codable, Equatable {
     var from: String?
     var to: String?
     var text: String
-    /// As WSJT-X reports it for FT8 and FT4.
+    /// As WSJT-X reports it for FT8, FT4 and WSPR: compared with all the noise in 2,500 Hz.
     var snr: Float?
     var latitude: Double?, longitude: Double?
 }
@@ -20,24 +20,9 @@ extension Message {
     var meaning: String {
         switch kind {
         case .ft8, .ft4:
-            var w = text.split(separator: " ").map(String.init)
-            func place(_ s: String) -> String { ", from locator \(s)" }
-            let square = w.last.flatMap { Locator.isSquare($0) ? $0 : nil }
-            if square != nil { w.removeLast() }
-            if w.first == "CQ" {
-                let wanted = w.count > 2 ? w[1] : ""
-                return "\(w.last!) calls " + (wanted.isEmpty ? "anyone" : wanted == "DX" ? "distant stations" : "“\(wanted)” stations") + (square.map(place) ?? "")
-            }
-            guard w.count >= 2 else { return "Free text" }
-            let to = w[0], from = w[1]
-            guard w.count > 2 else { return square.map { "\(from) answers \(to)\(place($0))" } ?? "\(from) calls \(to)" }
-            switch w[2] {
-            case "73": return "\(from) says goodbye to \(to)"
-            case "RR73", "RRR": return "\(from) confirms and says goodbye to \(to)"
-            case let r where r.hasPrefix("R+") || r.hasPrefix("R-"): return "\(from) confirms; hears \(to) at \(r.dropFirst()) dB"
-            case let r where r.hasPrefix("+") || r.hasPrefix("-"): return "\(from) hears \(to) at \(r) dB"
-            default: return ""
-            }
+            guard let (from, says, square) = spoken else { return text.split(separator: " ").count { !Locator.isSquare(String($0)) } < 2 ? "Free text" : "" }
+            return "\(from) \(says)" + (square.map { ", from locator \($0)" } ?? "")
+        case .wspr: return spoken.map { "\($0.from) \($0.says)" + ($0.square.map { ", from locator \($0)" } ?? "") } ?? ""
         case .aprs: return latitude.map { String(format: "At %.3f° %@, %.3f° %@", abs($0), $0 < 0 ? "S" : "N", abs(longitude ?? 0), (longitude ?? 0) < 0 ? "W" : "E") } ?? ""
         case .packet: return to.map { "To \($0)" } ?? ""
         case .acars: return "Between an airliner and its company"
@@ -53,6 +38,28 @@ extension Message {
             let about: [(String, String)] = [("FQ", "Forecast for the sea"), ("W", "Weather warning"), ("F", "Weather forecast"), ("SM", "Measurements from weather stations"), ("SI", "Measurements from weather stations"),
                                              ("SS", "Measurements from ships and buoys"), ("SN", "Measurements from weather stations"), ("SX", "Weather report"), ("S", "Measurements"), ("N", "Notice"), ("A", "Description of the weather")]
             return about.first { from.hasPrefix($0.0) }?.1 ?? "From the weather service"
+        }
+    }
+
+    /// Who sends a message in FT8, FT4 or WSPR, and what: the rest of a sentence that begins with the call sign.
+    var spoken: (from: String, says: String, square: String?)? {
+        var w = text.split(separator: " ").map(String.init)
+        if kind == .wspr { return w.last.flatMap(Int.init).map { (w[0], "sends with " + WSPR.power($0), w.count > 2 ? w[1] : nil) } }
+        let square = w.last.flatMap { Locator.isSquare($0) ? $0 : nil }
+        if square != nil { w.removeLast() }
+        if w.first == "CQ" {
+            let wanted = w.count > 2 ? w[1] : ""
+            return (w.last!, "calls " + (wanted.isEmpty ? "anyone" : wanted == "DX" ? "distant stations" : "“\(wanted)” stations"), square)
+        }
+        guard w.count >= 2 else { return nil }
+        let to = w[0], from = w[1]
+        guard w.count > 2 else { return (from, (square == nil ? "calls " : "answers ") + to, square) }
+        switch w[2] {
+        case "73": return (from, "says goodbye to \(to)", nil)
+        case "RR73", "RRR": return (from, "confirms and says goodbye to \(to)", nil)
+        case let r where r.hasPrefix("R+") || r.hasPrefix("R-"): return (from, "confirms; hears \(to) at \(r.dropFirst()) dB", nil)
+        case let r where r.hasPrefix("+") || r.hasPrefix("-"): return (from, "hears \(to) at \(r) dB", nil)
+        default: return nil
         }
     }
 
@@ -85,7 +92,7 @@ extension Message {
 
 /// What a decoder got out of a signal.
 enum Decoded {
-    /// Everything heard in one FT8 or FT4 slot, possibly nothing.
+    /// Everything heard in one slot of FT8, FT4 or WSPR, possibly nothing.
     case slot(Message.Kind, [Message])
     case message(Message)
     case picture(Picture)
@@ -119,6 +126,7 @@ enum Decoders {
         case .usb, .lsb:
             var out: [Decoder] = []
             if s.mode == .usb {
+                if mark?.name == "WSPR", abs(s.hz - mark!.hz) < 60 { out.append(WSPRReader(dial: s.hz, emit: emit)) }
                 if live || mark?.name == "FT8" { out.append(FT8(four: false, dial: s.hz, emit: emit)) }
                 if live || mark?.name == "FT4" { out.append(FT8(four: true, dial: s.hz, emit: emit)) }
             }

@@ -100,6 +100,7 @@ struct DecodedPanel: View {
 
     private func waiting(_ s: Signal) -> String {
         let name = BandPlan.landmark(near: s.hz)?.name ?? s.name
+        if name == "WSPR" { return "Stations begin with every even minute and need almost two minutes. The first result comes after one full turn." }
         if name.contains("FT8") || name.contains("FT4") { return "Stations take turns of 15 seconds. The first result comes after one full turn." }
         if name.contains("SSTV") { return "A picture appears here as soon as somebody sends one." }
         return "Messages are short bursts. They appear here as they arrive."

@@ -25,9 +25,7 @@ struct Craft: Identifiable, Equatable {
 
     mutating func measure(from here: Globe?) {
         guard let here, let y = latitude, let x = longitude else { away = nil; return }
-        let r = Double.pi / 180, a = here.latitude * r, b = y * r, turn = (x - here.longitude) * r
-        let way = atan2(sin(turn) * cos(b), cos(a) * sin(b) - sin(a) * cos(b) * cos(turn)) / r
-        away = Away(distance: Self.distance((here.latitude, here.longitude), (y, x)), direction: way < 0 ? way + 360 : way)
+        away = here.away(y, x)
     }
 
     mutating func move(to y: Double, _ x: Double, at time: Date) {
@@ -52,6 +50,17 @@ struct Craft: Identifiable, Equatable {
         return 12_742 * asin(min(1, h.squareRoot()))
     }
 }
+
+extension Globe {
+    /// How far somewhere else is, and in which direction.
+    func away(_ y: Double, _ x: Double) -> Craft.Away {
+        let r = Double.pi / 180, a = latitude * r, b = y * r, turn = (x - longitude) * r
+        let way = atan2(sin(turn) * cos(b), cos(a) * sin(b) - sin(a) * cos(b) * cos(turn)) / r
+        return .init(distance: Craft.distance((latitude, longitude), (y, x)), direction: way < 0 ? way + 360 : way)
+    }
+}
+
+func kilometres(_ d: Double) -> String { d < 10 ? "\(d.formatted(.number.precision(.fractionLength(1)))) km" : "\(Int(d.rounded()).formatted()) km" }
 
 /// Listens for planes or ships, and for nothing else, until told to stop.
 enum CraftWatch {

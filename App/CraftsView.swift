@@ -26,7 +26,7 @@ struct CraftsView: View {
             }
         }
         // Whoever opens this page wants to see somebody. What plays goes on, though, and so does a stopped receiver's silence.
-        .onAppear { if model.watching == nil, model.playing == nil, model.canWatch(kind) { model.watch(kind) } }
+        .onAppear { if let e = model.arrive(.plane, .ship) { chosen = e.about }; if model.watching == nil, model.playing == nil, model.canWatch(kind) { model.watch(kind) } }
         .onChange(of: kind) { chosen = nil; if model.watching != nil { model.watch(model.canWatch(kind) ? kind : nil) }; model.forgetCrafts() }
         .onChange(of: model.crafts.contains { $0.id == chosen }) { _, there in if !there { chosen = nil } }
     }
@@ -51,7 +51,7 @@ struct CraftsView: View {
     private var map: some View {
         let placed = model.crafts.filter { $0.latitude != nil }
         return WorldMap(places: placed.map { .init(id: $0.id, latitude: $0.latitude!, longitude: $0.longitude!, filled: $0.kind != .mark, rank: $0.height ?? $0.speed ?? 0, label: $0.title, heading: $0.kind == .mark ? nil : $0.course) },
-                        lines: [], trails: placed.filter { $0.id == chosen || chosen == nil }.map { $0.track.map { ($0.latitude, $0.longitude) } }, chosen: $chosen, remote: remote, closest: 110)
+                        lines: [], trails: placed.filter { c in c.id == chosen || !placed.contains { $0.id == chosen } }.map { $0.track.map { ($0.latitude, $0.longitude) } }, chosen: $chosen, remote: remote, closest: 110)
             .overlay(alignment: .topLeading) { if let c = model.crafts.first(where: { $0.id == chosen }) { card(c).padding(12) } }
             .modifier(MapFurniture(remote: remote, all: "Show All", isEmpty: placed.isEmpty))
             .overlay { if placed.isEmpty { Text("Nobody has said where they are yet.").padding(8).background(.regularMaterial, in: .rect(cornerRadius: 6)) } }
@@ -67,7 +67,7 @@ struct CraftsView: View {
             if let d = c.destination { Text("Going to \(d)") }
             if let way = c.way { Text(way) }
             if let a = c.away {
-                Text("\(Self.kilometres(a.distance)) from \(model.place?.name ?? "you"), to the \(Compass.name(a.direction))")
+                Text("\(kilometres(a.distance)) from \(model.harbour?.name ?? "you"), to the \(Compass.name(a.direction))")
                 if model.place?.name != nil, !model.isDemo { SettingsLink { Text("Set My Place") }.controlSize(.small) }
             }
             if let v = c.climb, abs(v) >= 1 { Text(String(format: "%@ %.0f m a second", v > 0 ? "Climbing" : "Descending", abs(v))) }
@@ -76,8 +76,6 @@ struct CraftsView: View {
         }
         .font(.callout).padding(12).frame(maxWidth: 260, alignment: .leading).background(.regularMaterial, in: .rect(cornerRadius: 8))
     }
-
-    private static func kilometres(_ d: Double) -> String { d < 10 ? "\(d.formatted(.number.precision(.fractionLength(1)))) km" : "\(Int(d.rounded()).formatted()) km" }
 
     private var table: some View {
         Table(model.crafts.sorted(using: order), selection: $chosen, sortOrder: $order) {
@@ -88,7 +86,7 @@ struct CraftsView: View {
             } else {
                 TableColumn("Going to", value: \.sortDestination) { c in Text(c.destination ?? "") }.width(min: 80, ideal: 140)
             }
-            TableColumn("Distance", value: \.sortDistance) { c in Text(c.away.map { Self.kilometres($0.distance) } ?? "").monospacedDigit().help(c.away.map { "To the \(Compass.name($0.direction)) of \(model.place?.name ?? "you")" } ?? "It hasn’t said where it is.") }.width(min: 65, ideal: 80)
+            TableColumn("Distance", value: \.sortDistance) { c in Text(c.away.map { kilometres($0.distance) } ?? "").monospacedDigit().help(c.away.map { "To the \(Compass.name($0.direction)) of \(model.harbour?.name ?? "you")" } ?? "It hasn’t said where it is.") }.width(min: 65, ideal: 80)
             TableColumn("Speed", value: \.sortSpeed) { c in Text(c.speed.map { kind == .planes ? "\(Int($0)) km/h" : String(format: "%.1f knots", $0 / 1.852) } ?? "").monospacedDigit() }.width(min: 70, ideal: 90)
             TableColumn("Direction") { c in Text(c.course.map(Compass.name) ?? "") }.width(min: 70, ideal: 90)
             TableColumn("Strength", value: \.snr) { c in Text("\(Int(c.snr)) dB").monospacedDigit() }.width(min: 60, ideal: 70)

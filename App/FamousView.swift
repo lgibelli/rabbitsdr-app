@@ -71,7 +71,7 @@ private struct FamousRow: View {
 }
 
 /// Lays buttons out in lines, like words.
-private struct Flow: Layout {
+struct Flow: Layout {
     var spacing: CGFloat
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { place(proposal.width ?? .infinity, subviews).size }
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {

@@ -63,7 +63,7 @@ struct Signal: Identifiable, Codable, Equatable {
     /// The id of whatever somebody tuned to by hand.
     static let byHand = "manual"
     var isByHand: Bool { id == Self.byHand }
-    /// Nothing but short texts that the app reads: FT8, FT4, packet radio and ACARS. Their sound isn't worth keeping.
+    /// Nothing but short texts that the app reads: FT8, FT4, WSPR, packet radio and ACARS. Their sound isn't worth keeping.
     var isOnlyText: Bool { BandPlan.landmark(near: hz).map { $0.isText && $0.mode == mode } ?? false }
 }
 

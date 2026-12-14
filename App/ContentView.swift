@@ -8,6 +8,7 @@ struct ContentView: View {
         @Bindable var model = model
         NavigationSplitView {
             List(selection: $model.page) {
+                Label("Diary", systemImage: "book.pages").tag(AppModel.Page.diary)
                 row(nil, "Everything", "dot.radiowaves.left.and.right")
                 Section("Kinds of signal") { ForEach(Category.allCases) { row($0, $0.title, $0.symbol) } }
                 Section("Recordings") {
@@ -59,6 +60,7 @@ struct ContentView: View {
         switch model.page {
         case .chatter, .recordings, .library: RecordingsView(page: model.page!)
         case .famous: FamousView()
+        case .diary where model.running || !model.diary.isEmpty: DiaryView()
         case _ where !model.running && model.signals.isEmpty: welcome
         case .messages: MessagesPage()
         case .sensors: SensorsView()
@@ -98,6 +100,7 @@ struct ContentView: View {
         case .listening: return "Exploring waits while you listen live"
         case .sensors: return "Listening for thermometers and tyres at 433.92 MHz"
         case .crafts(let t): return t == .planes ? "Listening for planes at 1090 MHz" : "Listening for ships at 162 MHz"
+        case .turn(let t): return t == .sensors ? "Listening for thermometers and tyres at 433.92 MHz" : t == .planes ? "Listening for planes at 1090 MHz" : "Listening for ships at 162 MHz"
         case .paused: return "Paused"
         case .stopped: return "Receiver is off"
         }
