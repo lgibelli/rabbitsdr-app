@@ -180,6 +180,7 @@ final class DiaryTests: XCTestCase {
         var s = Signal(id: "t", hz: 7_074_000, mode: .usb, name: "FT8", band: "", category: .digital, snr: 10, firstSeen: Date(timeIntervalSince1970: 0), lastSeen: Date(timeIntervalSince1970: 0))
         XCTAssertNil(s.said)
         s.text = "1 message: CQ Q1DEM JJ00"; let said = try XCTUnwrap(s.said); XCTAssertEqual(said.timeIntervalSinceNow, 0, accuracy: 5)
+        s.learnText("1 message: CQ Q1DEM JJ00")
         s.lastSeen = Date(); s.snr = 3; XCTAssertEqual(s.said, said)
         XCTAssertEqual(try JSONDecoder().decode(Signal.self, from: JSONEncoder().encode(s)), s)
         s.text = nil; XCTAssertNil(s.said)

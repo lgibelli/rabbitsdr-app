@@ -101,6 +101,7 @@ struct ContentView: View {
         case .sensors: return "Listening for thermometers and tyres at 433.92 MHz"
         case .crafts(let t): return t == .planes ? "Listening for planes at 1090 MHz" : "Listening for ships at 162 MHz"
         case .turn(let t): return t == .sensors ? "Listening for thermometers and tyres at 433.92 MHz" : t == .planes ? "Listening for planes at 1090 MHz" : "Listening for ships at 162 MHz"
+        case .idle: return "Waiting for the next turn"
         case .paused: return "Paused"
         case .stopped: return "Receiver is off"
         }

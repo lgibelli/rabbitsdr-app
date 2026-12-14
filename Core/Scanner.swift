@@ -5,7 +5,7 @@ import Foundation
 /// to record the rest, and drops all that the moment the user wants to listen to something.
 final class Scanner {
     enum Activity: Equatable {
-        case sweeping(Double), recording(Double, Int), listening(Double), sensors, crafts(Craft.Traffic), paused, stopped(String)
+        case sweeping(Double), recording(Double, Int), listening(Double), sensors, crafts(Craft.Traffic), paused, idle, stopped(String)
         case patrolling(Double), following(Double, Int), decoding(Double, String)
         /// A short turn for the diary: sensors, planes or ships.
         case turn(Diary.Topic)
@@ -40,9 +40,11 @@ final class Scanner {
     private let recordings: RecordingStore?
     private let callbacks: Callbacks
     private let fft = Spectrum()
-    private let lock = NSLock()
+    private let lock = NSCondition()
     private var target: (hz: Double, mode: Mode)?
     private var targetChanged = false
+    // A changed schedule also interrupts a long conversation or decode.
+    private var scheduleChanged = false
     private var isPaused = false, isStopped = false, wantsSensors = false, converted: Double?, one: Homing?, wantsCrafts: Craft.Traffic?
 
     private var signals: [String: Signal] = [:]
@@ -72,10 +74,19 @@ final class Scanner {
     func expect(_ p: [ClosedRange<Date>]?) { lock.withLock { passes = p } }
     private var maybeSatellite: Bool { let now = Date(); return lock.withLock { wantsSatellites && passes?.contains { $0.contains(now) } ?? true } }
     private var prefersDigital = false
-    func prefer(digital on: Bool) { lock.withLock { prefersDigital = on } }
+    func prefer(digital on: Bool) { lock.withLock { if prefersDigital != on { prefersDigital = on; scheduleChanged = true } } }
     private var forDiary: Set<Diary.Topic>?
     /// While somebody reads the diary, everything in it has its turn within a few minutes.
-    func keepDiary(_ topics: Set<Diary.Topic>?, converted hz: Double? = nil) { lock.withLock { forDiary = topics; if topics != nil { converted = hz } } }
+    func keepDiary(_ topics: Set<Diary.Topic>?, converted hz: Double? = nil) {
+        lock.withLock {
+            if forDiary != topics || (topics != nil && converted != hz) { scheduleChanged = true }
+            forDiary = topics
+            if topics != nil { converted = hz }
+        }
+    }
+    private var canSweep: Bool { diary?.contains(.stations) ?? true }
+    private var canPatrol: Bool { diary?.contains(.voices) ?? true }
+    private var canWatchSatellites: Bool { lock.withLock { wantsSatellites && (forDiary?.contains(.pictures) ?? true) } }
     private var diary: Set<Diary.Topic>? { lock.withLock { forDiary } }
     func follow(_ new: ChatterPlan) { lock.withLock { plan = new } }
     private var currentPlan: ChatterPlan { lock.withLock { plan } }
@@ -90,22 +101,33 @@ final class Scanner {
     func stopListening() { lock.withLock { target = nil; targetChanged = true } }
     /// Stay where the sensors are until told otherwise, and perhaps look for one in particular.
     func listenForSensors(_ on: Bool, converted hz: Double? = nil, for one: Homing? = nil) {
-        lock.withLock { wantsSensors = on; converted = hz; self.one = one; if on { target = nil; wantsCrafts = nil }; targetChanged = true }
+        lock.withLock { wantsSensors = on; if on { converted = hz }; self.one = one; if on { target = nil; wantsCrafts = nil }; targetChanged = true }
     }
     /// Stay with the planes or the ships until told otherwise.
     func watch(_ crafts: Craft.Traffic?) {
         lock.withLock { wantsCrafts = crafts; if crafts != nil { target = nil; wantsSensors = false }; targetChanged = true }
     }
-    func pause(_ on: Bool) { lock.withLock { isPaused = on } }
-    func stop() { lock.withLock { isStopped = true } }
+    func pause(_ on: Bool) { lock.withLock { isPaused = on; targetChanged = true; lock.signal() } }
+    func stop() { lock.withLock { isStopped = true; lock.signal() } }
 
-    private var interrupted: Bool { lock.withLock { isStopped || isPaused || wantsSensors || wantsCrafts != nil || target != nil } }
+    private var interrupted: Bool { lock.withLock { isStopped || isPaused || scheduleChanged || wantsSensors || wantsCrafts != nil || target != nil } }
 
     private func run() {
         var sincePublish = Date.distantPast
         while true {
-            let (stopped, paused, wanted, sensors, crafts) = lock.withLock { (isStopped, isPaused, target, wantsSensors, wantsCrafts) }
+            let (stopped, paused, wanted, sensors, crafts) = lock.withLock {
+                targetChanged = false
+                scheduleChanged = false
+                return (isStopped, isPaused, target, wantsSensors, wantsCrafts)
+            }
             if stopped { return }
+            if paused {
+                callbacks.activity(.paused, nil)
+                lock.withLock {
+                    while isPaused && !isStopped { lock.wait() }
+                }
+                continue
+            }
             mergeFinishedLoops()
             if Date().timeIntervalSince(sincePublish) > 0.4 { publish(); sincePublish = Date() }
             var ok = true
@@ -114,18 +136,20 @@ final class Scanner {
             } else if sensors {
                 ok = watchSensors()
             } else if let crafts {
-                lock.withLock { targetChanged = false }
                 callbacks.activity(.crafts(crafts), nil)
-                ok = CraftWatch.run(source, crafts, until: { lock.withLock { targetChanged || isStopped } }, tell: callbacks.crafts)
+                ok = CraftWatch.run(source, crafts, until: { lock.withLock { targetChanged || isPaused || isStopped } }, tell: callbacks.crafts)
                 // It ends by itself only where this receiver can't go.
                 lock.withLock { if !targetChanged, !isStopped { wantsCrafts = nil } }
-            } else if paused {
-                callbacks.activity(.paused, nil)
-                ok = source.read() != nil
-            } else if swept < windows.count {
+            } else if swept < windows.count, canSweep {
                 ok = sweepNext()          // the first pass over everything comes before any recording
             } else {
+                let began = Date()
                 ok = oneRound()
+                // For example, only satellites are wanted and none is due yet.
+                if ok, !interrupted, Date().timeIntervalSince(began) < 0.2 {
+                    callbacks.activity(.idle, nil)
+                    Thread.sleep(forTimeInterval: 0.25)
+                }
             }
             if !ok {
                 publish()
@@ -140,10 +164,11 @@ final class Scanner {
     /// A few minutes, most of them spent where people talk, with the digital frequencies in between.
     private func oneRound() -> Bool {
         tidy()
+        if let topics = diary { return diaryRound(topics) }
+        guard !interrupted else { return true }
         guard satelliteLook() else { return false }
         // Somebody is looking at the messages. Waiting for the next slot leaves a few seconds each time to sweep.
         if digitalOnly { return (!teletypeDue || teletypeVisit()) && digitalVisit() }
-        if let topics = diary { var heard = false; guard diaryRound(topics, &heard) else { return false }; if heard || interrupted { return true } }
         if Date() > projectDue { projectDue = Date().addingTimeInterval(2_400); guard projectVisit() else { return false } }
         if Date() > longWaveDue { longWaveDue = Date().addingTimeInterval(3_600); guard longWaveVisit() else { return false } }
         if Date() > mediumWaveDue { mediumWaveDue = Date().addingTimeInterval(5_400); guard mediumWaveVisit() else { return false } }
@@ -164,37 +189,30 @@ final class Scanner {
 
     // MARK: Diary
 
-    /// A little of everything, in turns short enough that something happens all the time. `heard` says whether this
-    /// receiver could do any of it.
-    private func diaryRound(_ topics: Set<Diary.Topic>, _ heard: inout Bool) -> Bool {
-        func isOn(_ t: Diary.Topic) -> Bool { !interrupted && topics.contains(t) && diary == topics }
-        /// Nil once the receiver is gone, false if this one can't go there.
-        func turn(_ t: Diary.Topic, _ seconds: Double) -> Bool? {
+    /// Even a short or empty turn stays within the chosen topics.
+    private func diaryRound(_ topics: Set<Diary.Topic>) -> Bool {
+        func isOn(_ t: Diary.Topic) -> Bool { !interrupted && topics.contains(t) }
+        func turn(_ t: Diary.Topic, _ seconds: Double) -> Bool {
             let end = Date(timeIntervalSinceNow: seconds)
-            func over() -> Bool { Date() > end || interrupted || diary != topics }
-            switch t {
-            case .sensors:
-                guard source.tuneToSensors(converted: lock.withLock { converted }) else { return false }
+            func over() -> Bool { Date() > end || interrupted }
+            if t == .sensors {
+                guard source.tuneToSensors(converted: lock.withLock { converted }) else { return true }
                 callbacks.activity(.turn(t), nil)
-                return PulseCatcher.listen(source, for: nil, until: over, burst: callbacks.burst, tyre: callbacks.tyre) ? true : nil
-            default:
-                callbacks.activity(.turn(t), nil)
-                guard CraftWatch.run(source, t == .planes ? .planes : .ships, until: over, tell: callbacks.crafts) else { return nil }
-                return over()
+                return PulseCatcher.listen(source, for: nil, until: over, burst: callbacks.burst, tyre: callbacks.tyre)
             }
+            callbacks.activity(.turn(t), nil)
+            return CraftWatch.run(source, t == .planes ? .planes : .ships, until: over, tell: callbacks.crafts)
         }
-        let voices = currentPlan.isOn, began = Date()
-        // Where nothing is due, a turn is over at once. Then the ordinary round goes on.
-        defer { if Date().timeIntervalSince(began) < 3 { heard = false } }
+        let voices = currentPlan.isOn
         for half in 0..<2 {
-            if isOn(.planes) { guard let ok = turn(.planes, Diary.skyTurn) else { return false }; heard = heard || ok }
-            if isOn(.messages) { heard = true; guard satelliteLook(), half == 0 || !teletypeDue || teletypeVisit(), digitalVisit() else { return false } }
-            if isOn(.voices), voices { heard = true; guard satelliteLook(), patrol(seconds: 30) else { return false } }
+            if isOn(.planes), !turn(.planes, Diary.skyTurn) { return false }
+            if isOn(.messages) { guard satelliteLook(), half == 0 || !teletypeDue || teletypeVisit(), digitalVisit() else { return false } }
+            if isOn(.voices), voices { guard satelliteLook(), patrol(seconds: 30) else { return false } }
             // Thermometers send once a minute, so one long turn finds more than two short ones.
-            if half == 0, isOn(.sensors) { guard let ok = turn(.sensors, Diary.sensorTurn) else { return false }; heard = heard || ok }
-            if half == 1, isOn(.ships) { guard let ok = turn(.ships, Diary.seaTurn) else { return false }; heard = heard || ok }
-            if isOn(.stations) { heard = true; for _ in 0..<8 where isOn(.stations) { guard sweepNext() else { return false } } }
-            if half == 1, isOn(.beacons) { heard = true; guard satelliteLook(), beaconTurn() else { return false } }
+            if half == 0, isOn(.sensors), !turn(.sensors, Diary.sensorTurn) { return false }
+            if half == 1, isOn(.ships), !turn(.ships, Diary.seaTurn) { return false }
+            if isOn(.stations) { for _ in 0..<8 where isOn(.stations) { guard sweepNext() else { return false } } }
+            if half == 1, isOn(.beacons) { guard satelliteLook(), beaconTurn() else { return false } }
             if half == 1, isOn(.stations) { guard recordNext() else { return false } }
         }
         if isOn(.pictures) { guard satelliteLook() else { return false } }
@@ -212,6 +230,7 @@ final class Scanner {
     // MARK: Sweep
 
     private func sweepNext() -> Bool {
+        guard canSweep, !interrupted else { return true }
         // Places the patrol looks at all the time need no sweeping.
         let seen = swept < windows.count || !currentPlan.isOn ? [] : Set(currentPlan.windows(among: windows))
         while seen.contains(windows[next]), seen.count < windows.count { next = (next + 1) % windows.count }
@@ -358,7 +377,11 @@ final class Scanner {
         }
         else if let station { s.station = station; s.category = .beacon }
         else if let ear = tap.ear { identify(ear, &s, waiting: waiting) }
-        if let text { s.text = text; if tap.teletype != nil { prove(&s) } }
+        // Polling a decoder returns its previous text even during silence.
+        if let text {
+            s.learnText(text)
+            if tap.teletype != nil { prove(&s) }
+        }
         if s.isByHand { byHand = s } else { signals[s.id] = s }
     }
 
@@ -374,7 +397,7 @@ final class Scanner {
         guard c.call != nil || c.tone != nil else { return }
         channels[k] = c
         if let call = c.call { s.station = call }
-        if s.category == .ham { s.text = (c.call != nil ? "Repeater" : "Ham radio") + (c.tone.map { String(format: ", sends a low tone of %.1f Hz", $0) } ?? "") }
+        if s.category == .ham { s.learnText((c.call != nil ? "Repeater" : "Ham radio") + (c.tone.map { String(format: ", sends a low tone of %.1f Hz", $0) } ?? "")) }
     }
     private var calls: [Int: [String: Int]] = [:]
 
@@ -462,12 +485,12 @@ final class Scanner {
     private var satelliteDue = Date.distantPast, satelliteRests: [Double: Date] = [:], wantsSatellites = true
     private let wide = Spectrum(16_384)
     private let busyCore = BusyCore()
-    func watchSatellites(_ on: Bool) { lock.withLock { wantsSatellites = on } }
+    func watchSatellites(_ on: Bool) { lock.withLock { if wantsSatellites != on { wantsSatellites = on; scheduleChanged = true } } }
 
     /// Half a second every 40 s: is one of them above the horizon? They pass a few times a day, for ten minutes or so.
     private func satelliteLook() -> Bool {
         let now = Date()
-        guard now > satelliteDue, !interrupted, lock.withLock({ wantsSatellites }) else { return true }
+        guard now > satelliteDue, !interrupted, canWatchSatellites else { return true }
         satelliteDue = now.addingTimeInterval(40)
         busyCore.on = source is AirspySource
         defer { busyCore.on = false }
@@ -742,7 +765,13 @@ final class Scanner {
         if place.slot {
             // Messages start every 15 seconds. Use the wait to sweep a little more.
             let begin = (now.timeIntervalSince1970 / 15).rounded(.up) * 15
-            while begin - Date().timeIntervalSince1970 > 0.45, !interrupted { guard sweepNext() else { return false } }
+            while begin - Date().timeIntervalSince1970 > 0.45, !interrupted {
+                if canSweep {
+                    guard sweepNext() else { return false }
+                } else {
+                    Thread.sleep(forTimeInterval: 0.05)
+                }
+            }
             // The two sides of a contact take turns, so where something was read lately it takes two slots to hear both.
             let both = digitalLuck[place.centre, default: 0] > 0 || heard(place.centre)
             end = Date(timeIntervalSince1970: begin + (both ? 30.15 : 15.15))
@@ -833,7 +862,7 @@ final class Scanner {
     /// Between other things, so that a conversation there isn't noticed only minutes later.
     private func lookAtRepeaters() -> Bool {
         let plan = currentPlan
-        guard plan.isOn else { return true }
+        guard canPatrol, plan.isOn else { return true }
         for w in plan.repeaters(among: windows) where !interrupted && !digitalOnly { guard look(at: w, plan) else { return false } }
         return true
     }
@@ -1001,16 +1030,15 @@ final class Scanner {
     // MARK: Sensors
 
     private func watchSensors() -> Bool {
-        let (hz, one) = lock.withLock { targetChanged = false; return (converted, one) }
+        let (hz, one) = lock.withLock { (converted, one) }
         guard source.tuneToSensors(converted: hz) else { lock.withLock { wantsSensors = false }; return true }
         callbacks.activity(.sensors, nil)
-        return PulseCatcher.listen(source, for: one, until: { lock.withLock { targetChanged || isStopped } }, burst: callbacks.burst, tyre: callbacks.tyre)
+        return PulseCatcher.listen(source, for: one, until: { lock.withLock { targetChanged || isPaused || isStopped } }, burst: callbacks.burst, tyre: callbacks.tyre)
     }
 
     // MARK: Live listening
 
     private func live(_ hz: Double, _ mode: Mode) -> Bool {
-        lock.withLock { targetChanged = false }
         // Keep the signal away from the centre, where receivers of this kind have a small blemish.
         var centre = hz + 100_000
         if mode == .lrpt { centre = hz + 150_000 }
@@ -1064,7 +1092,7 @@ final class Scanner {
         }
 
         while true {
-            if lock.withLock({ targetChanged || isStopped }) { return true }
+            if lock.withLock({ targetChanged || isPaused || isStopped }) { return true }
             guard let x = source.read() else { return false }
             var heard: [Float] = []
             let time = Date()

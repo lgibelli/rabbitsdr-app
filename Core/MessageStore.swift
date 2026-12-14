@@ -5,9 +5,14 @@ final class MessageStore {
     private let folder: URL
     private let queue = DispatchQueue(label: "messages", qos: .utility)
     /// Files are deleted when their last message is this many days old.
-    var days = 1
+    private var retention: Int
+    var days: Int {
+        get { queue.sync { retention } }
+        set { queue.sync { retention = newValue } }
+    }
 
-    init(folder: URL) {
+    init(folder: URL, days: Int = 1) {
+        retention = days
         self.folder = folder.appending(path: "Messages")
         try? FileManager.default.createDirectory(at: self.folder, withIntermediateDirectories: true)
     }
@@ -52,7 +57,7 @@ final class MessageStore {
 
     func tidy(now: Date = Date()) {
         queue.async { [self] in
-            let oldest = file(now.addingTimeInterval(-Double(days) * 86_400)).lastPathComponent
+            let oldest = file(now.addingTimeInterval(-Double(retention) * 86_400)).lastPathComponent
             for f in files where f.lastPathComponent < oldest { try? FileManager.default.removeItem(at: f) }
         }
     }

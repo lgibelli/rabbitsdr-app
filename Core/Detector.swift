@@ -23,6 +23,10 @@ struct Signal: Identifiable, Codable, Equatable {
     /// The latest text it sent, and when that was. Something may be on the air again later without anything readable in it.
     var text: String? { didSet { said = text == nil ? nil : Date() } }
     private(set) var said: Date?
+    /// A snapshot is different from a new message event, which may repeat the same text.
+    mutating func learnText(_ snapshot: String) {
+        if snapshot != text { text = snapshot }
+    }
     /// FM only: names received so far. Some stations scroll messages through the name field,
     /// so the name is the one that keeps coming back.
     var names: [String: Int]?
