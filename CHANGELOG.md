@@ -10,6 +10,7 @@
 - How it works, in the sidebar, has all the explanations in one place, with two new ones: how far waves travel, and how the receiver shares its time.
 - A diary of everything on the air, as it happens and in plain words: a thermometer that got warmer, a plane and how far away it is, a station on FT8 and its country, a conversation, a beacon, a clock. A click on a line leads to the place that shows more. The lines are kept as long as recordings, except those about cars.
 - Reads WSPR, where stations find out how far a few milliwatts go. Every 20 minutes or so, and more often while the page with the messages is open, the receiver stays for the two minutes that a message takes. Only tried with generated signals so far.
+- Reads what radio amateurs type to each other in PSK31 and RTTY, everybody within 3 kHz at once. It listens where they usually are, and anywhere in a ham band while you are tuned in. The receiver stays a little longer while somebody is typing. Tried with generated signals and two recordings from the web so far.
 - Stays until a conversation is over and records all of it. Before, a recording ended after two minutes without a pause, and the receiver moved on after three. You can switch this off under Where to Listen.
 - Looks at the repeaters of the 2 m and 70 cm ham bands much more often.
 - Shows planes and ships around you on a map, with name, height, speed, direction and how far away they are. Planes (ADS-B) need an RTL-SDR, ships (AIS) work with both receivers. Ships were only tried with published messages and generated signals so far.

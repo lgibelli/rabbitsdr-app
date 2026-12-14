@@ -164,7 +164,7 @@ private struct DataPage: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PageHeader(Subject.data.title, "Radio amateurs on FT8, WSPR and packet radio, the German weather service, and navies that write to their submarines.", about: .ft8) {
+            PageHeader(Subject.data.title, "Radio amateurs on FT8, WSPR, PSK31, RTTY and packet radio, the German weather service, and navies that write to their submarines.", about: .ft8) {
                 PartPicker(part: $part) { $0 == .messages ? model.messages.count : model.listed(Choice(subject: .data)).count }
             }
             Divider()

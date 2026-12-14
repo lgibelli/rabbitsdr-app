@@ -81,6 +81,7 @@ final class LoopTap {
     private var listened: [Float] = []
     private let morse: (text: MorseText, reduce: FIR)?
     let teletype: TeletypeReader?
+    let typing: TypingReader?
     /// On the ham bands only.
     let ear: RepeaterEar?
     /// What a beacon calls itself, and how much had been heard when it was last looked for.
@@ -94,6 +95,7 @@ final class LoopTap {
         rds = signal.mode == .wfm ? RDS() : nil
         ear = signal.mode == .nfm && BandPlan.band(at: signal.hz)?.category == .ham ? RepeaterEar() : nil
         teletype = decoders.lazy.compactMap { $0 as? TeletypeReader }.first
+        typing = decoders.lazy.compactMap { $0 as? TypingReader }.first
         morse = signal.mode == .cw && teletype == nil ? (MorseText(), FIR(lowpass(cutoff: 10_500, rate: Rate.audio, taps: 65), by: 2)) : nil
     }
 
@@ -134,6 +136,7 @@ final class LoopTap {
     func decoded(waiting: Bool = true) -> (station: String?, text: String?) {
         if let rds { return (rds.name, rds.text) }
         if let teletype { return (nil, teletype.text) }
+        if let typing { return (nil, typing.text) }
         if let morse { morse.text.read(waiting: waiting); return (nil, morse.text.text) }
         guard !listened.isEmpty else { return (nil, nil) }
         // Beacons repeat two or three letters, keyed at 1020 Hz, or 400 Hz on some older ones.

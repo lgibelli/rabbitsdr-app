@@ -210,7 +210,7 @@ extension Job {
         switch self {
         case .sweep: "A look at everything, a fifth of a second at each place"
         case .voices: "Records when somebody talks"
-        case .messages: "FT8, WSPR, packet radio, teletype. Stations on FT8 take turns of 15 seconds."
+        case .messages: "FT8, WSPR, PSK31, RTTY, packet radio, teletype. Stations on FT8 take turns of 15 seconds."
         case .beacons: "Their names, the clocks, and the 18 world beacons every 40 minutes"
         case .stations: "Their names, the text they send, and a minute of each to play"
         case .pictures: "Weather satellites, when they pass"

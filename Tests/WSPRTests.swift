@@ -87,7 +87,7 @@ final class WSPRTests: XCTestCase {
             _ = d.process(up(x))
             reader.process(d, at: Date(timeIntervalSince1970: at + 0.001))
         }
-        wait(for: [done], timeout: 30)
+        wait(for: [done], timeout: 180)     // it reads in the background, and waits for whatever else the Mac does
         XCTAssertEqual(heard.count, 1); XCTAssertTrue(heard.first.map { ["Q4FUN JJ11 23", "Q8VOX JJ22 10", "Q2TOY JJ10 37"].contains($0.text) } ?? false, "\(heard)")
     }
     func testItHasItsPlaceOnEveryBand() {

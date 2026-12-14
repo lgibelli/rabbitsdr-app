@@ -576,7 +576,7 @@ final class AppModel {
     /// What was measured just now, or else the last time.
     func guidance(_ s: Signal) -> Guidance? { guidance[s.id] ?? s.direction }
     func messages(around s: Signal) -> [Message] {
-        messages.filter { $0.hz >= s.hz - 100 && $0.hz <= s.hz + (s.mode == .usb ? 3_100 : 100) }
+        messages.filter { $0.hz >= s.hz - (s.mode == .lsb ? 3_100 : 100) && $0.hz <= s.hz + (s.mode == .usb ? 3_100 : 100) }
     }
 
     func stopPlaying() {

@@ -1,11 +1,14 @@
 import Accelerate
 import Foundation
 
-/// Reads two kinds of teletype, both of which jump between two tones: NAVTEX, the safety messages for ships, and the
-/// older kind the German weather service still uses on short wave.
+/// Reads three kinds of teletype, all of which jump between two tones: NAVTEX, the safety messages for ships, the
+/// older kind the German weather service still uses on short wave, and the one of radio amateurs. That is the same as
+/// the weather service's, only a tenth slower, so for it a second in here lasts 1.1 seconds.
 enum Teletype {
-    enum Kind { case navtex, weather
+    enum Kind { case navtex, weather, amateur
         var baud: Double { self == .navtex ? 100 : 50 }
+        /// How many seconds on the clock one of these is.
+        var second: Double { self == .amateur ? 1.1 : 1 }
         /// How long one letter takes.
         var pace: Double { self == .navtex ? 0.14 : 0.15 }
     }
@@ -237,11 +240,18 @@ enum Teletype {
         let b: [Float] = [4, 0.3, 1, 0.05, 7, 0.05, 0.05, 0.05, 7, 0.05, 0.7, 0.7, 5, 2, 7, 7, 7, 7, 0.3, 7, 7, 0.3, 7, 3, 7, 0.7]
         return [a + [2, 2, 0.5, 2, 15, 0.5], b + [2, 2, 6, 1, 12, 0.5]].map { x in x.map { log($0 / x.reduce(0, +)) } }
     }()
+    /// Radio amateurs send their call signs again and again, and call everybody with CQ, so no letter is rare.
+    private static let usualAmongAmateurs: [[Float]] = {
+        let a: [Float] = [7, 2, 4, 5, 11, 2, 3, 3.5, 6, 1, 4, 3.5, 3, 6.5, 6.5, 2.5, 3, 6, 5.5, 8, 3.5, 1.5, 2.5, 1.5, 2.5, 1.5]
+        let b: [Float] = [3, 2, 1, 0.05, 5, 0.1, 0.1, 0.1, 5, 0.3, 0.5, 0.5, 4, 2, 9, 7, 7, 5, 0.3, 8, 6, 0.5, 7, 3, 5, 0.5]
+        return [a + [2, 2, 3, 2, 17, 0.5], b + [2, 2, 6, 3, 12, 0.5]].map { x in x.map { log($0 / x.reduce(0, +)) } }
+    }()
 
     /// Letters and figures share the same 32 signs, and a special sign changes from one to the other. If that one is
     /// lost, the rest is nonsense, so both possibilities are followed. What isn't certain becomes a low line.
-    static func text(_ codes: [Code]) -> [Letter] {
+    static func text(_ codes: [Code], _ kind: Kind = .weather) -> [Letter] {
         guard !codes.isEmpty else { return [] }
+        let usual = kind == .amateur ? usualAmongAmateurs : usual
         var score: [Float] = [0, -1], from: [[(state: Int, code: Int)]] = []
         for c in codes {
             var next: [Float] = [-.infinity, -.infinity], back = [(state: 0, code: 31), (state: 0, code: 31)]
@@ -254,6 +264,8 @@ enum Teletype {
                 }
                 offer(s, score[s] + keep.fit, keep.code)
                 offer(1 - s, score[s] + keep.fit - 9, keep.code)        // the sign for it was lost
+                // Some amateurs' programs go back to letters after a space, without a word about it.
+                if kind == .amateur, s == 1 { offer(0, score[1] + c.fits[space] + usual[1][space] - 4, space) }
             }
             score = next; from.append(back)
         }
@@ -262,7 +274,7 @@ enum Teletype {
         chosen.reverse()
         // How sure it is which of both a code stands for. Spaces and new lines are the same in both, and as figures
         // the words around a message would be +:+: and ,,,, which nobody sends.
-        var known = zip(chosen, shifts(codes)).map { $0.code >= 26 || $1[$0.shift] > 0.95 }
+        var known = zip(chosen, shifts(codes, usual, backAfterSpace: kind == .amateur)).map { $0.code >= 26 || $1[$0.shift] > 0.95 }
         for i in chosen.indices.dropLast(3) where chosen[i].shift == 0 {
             let four = chosen[i..<(i + 4)]
             if [[25, 2, 25, 2], [13, 13, 13, 13]].contains(four.map(\.code)), four.allSatisfy({ $0.shift == 0 }) { for k in i..<(i + 4) { known[k] = true } }
@@ -282,7 +294,7 @@ enum Teletype {
     }
 
     /// For each code, how likely it stands for a letter and how likely for a figure, from everything before and after it.
-    private static func shifts(_ codes: [Code]) -> [[Float]] {
+    private static func shifts(_ codes: [Code], _ usual: [[Float]], backAfterSpace: Bool) -> [[Float]] {
         func sum(_ a: Float, _ b: Float) -> Float { let top = max(a, b); return top + log(1 + exp(min(a, b) - top)) }
         // How well a code fits if the state before it is the first one, and the state after it the second.
         let ways = codes.map { c in
@@ -292,7 +304,8 @@ enum Teletype {
                 var other: Float = 0
                 for k in 0..<32 where k != letters && k != figures && x[k] > top - 12 { other += exp(x[k] - top) }
                 let stays = top + log(max(other, 1e-6))
-                return [sum(x[letters], stays - (s == 0 ? 0 : 9)), sum(x[figures], stays - (s == 1 ? 0 : 9))]
+                let back = backAfterSpace && s == 1 ? sum(stays - 9, x[space] - 4) : stays - (s == 0 ? 0 : 9)
+                return [sum(x[letters], back), sum(x[figures], stays - (s == 1 ? 0 : 9))]
             }
         }
         var after = [[Float]](repeating: [0, 0], count: codes.count + 1)
@@ -368,6 +381,29 @@ enum Teletype {
         return (out, start?.at ?? rest)
     }
 
+    /// Amateurs send no mark at the beginning or the end, and in contests only a few words. What one of them says ends when
+    /// the letters do. Noise before and after also makes letters, but they don't come at an even pace.
+    static func turns(_ all: [Letter]) -> [(letters: ClosedRange<Int>, isText: Bool)] {
+        // Whether four letters in a row came when they were due, and all but one of them are certain.
+        let even = all.indices.map { i in i + 3 < all.count && all[(i + 1)...(i + 3)].allSatisfy(\.isSteady) && all[i...(i + 3)].count(where: \.sure) >= 3 }
+        let good = readable(all)
+        var out: [ClosedRange<Int>] = []
+        for i in all.indices where (max(0, i - 3)...i).contains(where: { even[$0] }) {
+            if let last = out.last, all[i].time - all[last.upperBound].time < 1.8 { out[out.count - 1] = last.lowerBound...i } else { out.append(i...i) }
+        }
+        return out.map { r in
+            let turn = all[r], isEven = turn.count >= 10 && turn.count(where: { $0.isSteady && $0.sure }) * 10 >= turn.count * 8 && Set(turn.map(\.character).filter { $0.isLetter || $0.isNumber }).count > 4
+            return (r, (isEven || good[r].contains(true)) && Typing.isLanguage(String(turn.map(\.character))))
+        }
+    }
+    static func overs(_ all: [Letter], until now: Double) -> (found: [Found], rest: Int) {
+        let turns = turns(all), isLastOver = turns.last.map { now - all[$0.letters.upperBound].time > 8 } ?? false
+        let over = isLastOver ? turns[...] : turns.dropLast()
+        return (over.filter(\.isText).map { t in
+            Found(from: nil, text: String(all[t.letters].map(\.character)).trimmingCharacters(in: .whitespacesAndNewlines), time: all[t.letters.lowerBound].time, isWhole: true)
+        }, isLastOver ? all.count : turns.last?.letters.lowerBound ?? 0)
+    }
+
     private static func message(_ all: [Letter], _ kind: Kind, hasHead: Bool, whole: Bool) -> Found? {
         var text = String(all.map(\.character)), from: String?
         if hasHead {
@@ -411,7 +447,7 @@ enum Teletype {
     /// Which tone is sent in each step, true for the upper one. A step of the older kind is cut in two, because it ends with one and a half.
     static func sending(_ text: String, as kind: Kind) -> [Bool] {
         let codes = codes(text)
-        if kind == .weather { return codes.flatMap { c in [false, false] + five[c].flatMap { [$0, $0] } + [true, true, true] } }
+        if kind != .navtex { return codes.flatMap { c in [false, false] + five[c].flatMap { [$0, $0] } + [true, true, true] } }
         // The second copy comes five letters after the first, so a few empty ones go before and after.
         let first = Array(repeating: again, count: 12) + codes + Array(repeating: alpha, count: 4)
         return first.indices.flatMap { k -> [Bool] in
@@ -424,14 +460,19 @@ enum Teletype {
 /// Listens to one teletype station, as long as it takes.
 final class TeletypeReader: Decoder {
     private let kind: Teletype.Kind, shift: Double, hz: Double, emit: (Decoded) -> Void
-    private let mixer = Mixer(shift: 700, rate: Rate.audio)
-    private let filters: (FIR, FIR) = { let t = lowpass(cutoff: 450, rate: Rate.audio, taps: 513); return (FIR(t, by: 40), FIR(t, by: 40)) }()
+    private let mixer: Mixer, filters: (FIR, FIR)
     private let lock = NSLock(), queue = DispatchQueue(label: "teletype", qos: .utility)
     private var fresh = IQ(), last = Date(), busy = false, shown = "", read: Double?, taken = 0, gaps: [ClosedRange<Double>] = []
     // Only used on the queue.
     private var sound = IQ(), dropped = 0, settled = -1.0, codes: [Teletype.Code] = []
 
-    init(_ kind: Teletype.Kind, shift: Double, hz: Double, emit: @escaping (Decoded) -> Void) { self.kind = kind; self.shift = shift; self.hz = hz; self.emit = emit }
+    /// `tone` is where the middle between both tones is in the sound, which has `rate` values a second.
+    init(_ kind: Teletype.Kind, shift: Double, hz: Double, tone: Double = 700, rate: Double = Rate.audio, emit: @escaping (Decoded) -> Void) {
+        self.kind = kind; self.shift = shift * kind.second; self.hz = hz; self.emit = emit
+        mixer = Mixer(shift: tone, rate: rate)
+        let by = Int((rate * kind.second / Teletype.rate).rounded()), taps = lowpass(cutoff: kind == .amateur ? 220 : 450, rate: rate, taps: Int(rate * 0.0107) | 1)
+        filters = (FIR(taps, by: by), FIR(taps, by: by))
+    }
 
     /// What can be read so far, for somebody who is listening. The last few seconds aren't in it yet.
     var text: String? { lock.withLock { shown.isEmpty ? nil : shown } }
@@ -440,8 +481,10 @@ final class TeletypeReader: Decoder {
     /// How many seconds it has listened.
     private(set) var listened = 0.0
 
-    func process(_ d: Demodulator, at time: Date) {
-        let x = mixer(IQ(re: d.plain, im: [Float](repeating: 0, count: d.plain.count))), re = filters.0(x.re), im = filters.1(x.im)
+    func process(_ d: Demodulator, at time: Date) { hear(d.plain, at: time) }
+    /// As many values at once as can be divided by 40, or 11 for amateurs.
+    func hear(_ sound: [Float], at time: Date) {
+        let x = mixer(IQ(re: sound, im: [Float](repeating: 0, count: sound.count))), re = filters.0(x.re), im = filters.1(x.im)
         let due = lock.withLock {
             fresh.re += re; fresh.im += im; taken += re.count; last = time
             if busy || fresh.count < Int(Teletype.rate * 3) { return false }
@@ -451,6 +494,7 @@ final class TeletypeReader: Decoder {
         if due { queue.async { [weak self] in self?.read(isOver: false) } }
     }
     func finish() { queue.sync { read(isOver: true) } }
+    func wait() { queue.sync {} }
     /// The receiver was elsewhere for so many seconds.
     func missed(_ seconds: Double) {
         let silence = [Float](repeating: 0, count: max(0, Int(seconds * Teletype.rate)))
@@ -481,12 +525,20 @@ final class TeletypeReader: Decoder {
         let old = Int((settled - 10) * Teletype.rate) - dropped
         if old > 0 { sound.re.removeFirst(old); sound.im.removeFirst(old); dropped += old }
 
-        let letters = Teletype.text(codes), (found, rest) = Teletype.messages(letters, kind, isOver: isOver)
-        for m in found { emit(.message(Message(time: now.addingTimeInterval(m.time - end), hz: hz, kind: kind == .navtex ? .navtex : .teletype, from: m.from, text: m.text))) }
+        let letters = Teletype.text(codes, kind), (found, rest) = kind == .amateur ? Teletype.overs(letters, until: isOver ? .infinity : end) : Teletype.messages(letters, kind, isOver: isOver)
+        for m in found {
+            let time = now.addingTimeInterval((m.time - end) * kind.second)
+            if kind == .amateur { if let m = Typing.message(m.text, .rtty, at: time, hz: hz) { emit(.message(m)) } }
+            else { emit(.message(Message(time: time, hz: hz, kind: kind == .navtex ? .navtex : .teletype, from: m.from, text: m.text))) }
+        }
         // What belongs to a finished message needn't be read again, and nobody needs noise for long.
-        var cut = found.isEmpty ? -1 : letters.indices.contains(rest) ? letters[rest].time : end
+        var cut = found.isEmpty && (kind != .amateur || rest == 0) ? -1 : letters.indices.contains(rest) ? letters[rest].time : end
         if cut < 0, codes.count > 6_000 { cut = codes[1_000].time }
-        let good = Teletype.readable(letters)
+        var good = Teletype.readable(letters)
+        if kind == .amateur {
+            good = letters.map { _ in false }
+            for t in Teletype.turns(letters) where t.isText { for i in t.letters { good[i] = true } }
+        }
         func readable(_ wanted: (Double) -> Bool) -> String {
             var out = "", gap = false
             for (l, ok) in zip(letters, good) where wanted(l.time) { if ok { if gap { out += "\n…\n" }; out.append(l.character); gap = false } else { gap = !out.isEmpty } }

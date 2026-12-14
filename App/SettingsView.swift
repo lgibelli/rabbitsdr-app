@@ -17,7 +17,7 @@ struct SettingsView: View {
             Section("Recordings") {
                 Stepper(value: $model.keepDays, in: 1...90) { Text("Delete after \(model.keepDays) \(model.keepDays == 1 ? "day" : "days")") }
                 Text("Recordings saved to the library are never deleted automatically. The library uses \(size(sizes.saved)), everything else \(size(sizes.other)).").font(.callout).foregroundStyle(.secondary)
-                Text("FT8, FT4, WSPR, packet radio, ACARS and teletype are kept as text only, and deleted after the same time. So are the lines in the diary, also those about planes and ships. Cars are never saved.").font(.callout).foregroundStyle(.secondary)
+                Text("FT8, FT4, WSPR, PSK31, RTTY, packet radio, ACARS and teletype are kept as text only, and deleted after the same time. So are the lines in the diary, also those about planes and ships. Cars are never saved.").font(.callout).foregroundStyle(.secondary)
                 Button("Show Library in Finder") { model.showLibrary() }
             }
             Section("Transcripts") { SpeechSettings() }

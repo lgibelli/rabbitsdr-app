@@ -183,6 +183,7 @@ final class DemoSource: RadioSource {
         .init(hz: 6_070_000, mode: .am, level: -50, tone: 523), .init(hz: 7_074_000, mode: .usb, level: -70, tone: 0, data: .ft8),
         .init(hz: 7_125_000, mode: .lsb, level: -65, tone: 900, every: 20, lasts: 12), .init(hz: 9_420_000, mode: .am, level: -55, tone: 392),
         .init(hz: 14_250_000, mode: .usb, level: -68, tone: 800, every: 15, lasts: 10), .init(hz: 14_074_000, mode: .usb, level: -72, tone: 0, data: .ft8), .init(hz: 14_095_600, mode: .usb, level: -84, tone: 0, data: .wspr),
+        .init(hz: 14_070_000, mode: .usb, level: -74, tone: 0, data: .psk), .init(hz: 14_083_000, mode: .usb, level: -72, tone: 0, data: .rtty),
         .init(hz: 14_230_000, mode: .usb, level: -70, tone: 0, data: .picture), .init(hz: 144_800_000, mode: .nfm, level: -68, tone: 0, data: .packet), .init(hz: 77_500, mode: .cw, level: -60, tone: 0, data: .clock), .init(hz: 9_996_000, mode: .cw, level: -66, tone: 0, data: .pulses),
         .init(hz: 88_500_000, mode: .wfm, level: -48, tone: 440, name: "DEMO ONE", text: "This station is made up", about: .init(type: 1, elsewhere: [91.8e6, 95.3e6, 101.7e6])), .init(hz: 91_200_000, mode: .wfm, level: -55, tone: 587, name: "Atlas FM", text: "Still not a real station", about: .init(type: 24)),
         .init(hz: 99_800_000, mode: .wfm, level: -40, tone: 659, name: "Fake Hit", text: "Now playing: a sine wave", about: .init(type: 10, elsewhere: [89.4e6])), .init(hz: 104_400_000, mode: .wfm, level: -52, tone: 494, name: "NoRadio", about: .init(type: 9, traffic: .distantPast)),
@@ -331,7 +332,7 @@ final class DemoSource: RadioSource {
 
 /// Digital transmissions for the demo. Callsigns starting with Q belong to no country, and the positions are in the empty ocean at 0° north, 0° east.
 enum DemoData: Equatable {
-    case ft8, wspr, picture, packet, clock, pulses
+    case ft8, wspr, psk, rtty, picture, packet, clock, pulses
     case beacon(bearing: Double)
     case teletype(Teletype.Kind)
 
@@ -353,6 +354,16 @@ enum DemoData: Equatable {
         case .ft8:
             let slots = Self.slots, t = utc.truncatingRemainder(dividingBy: 15) - 0.5
             return Self.pick(slots[Int(utc / 15) % slots.count], t * Self.rate)
+        case .psk:
+            var t = utc.truncatingRemainder(dividingBy: Self.chat.reduce(20) { $0 + $1.seconds + 2 })
+            for c in Self.chat {
+                if t < c.seconds { return (Float(c.level(t)), 2 * .pi * 1_000) }
+                t -= c.seconds + 2
+            }
+            return (0, 0)
+        case .rtty:
+            let k = Int(utc * 2_000 / 22) % Self.contest.count
+            return Self.contest[k].map { (1, 2 * .pi * (1_200 + ($0 ? 85 : -85))) } ?? (0, 0)
         case .picture:
             let p = Self.card
             return Self.pick(p, utc.truncatingRemainder(dividingBy: 50) * Self.rate)
@@ -405,6 +416,17 @@ enum DemoData: Equatable {
             return (2 * (re[i] * re[i] + im[i] * im[i]).squareRoot(), step * rate + 2 * .pi * 1_600)
         }
     }
+
+    private static let chat: [(seconds: Double, level: (Double) -> Double)] = [
+        "CQ CQ CQ de Q1DEM Q1DEM Q1DEM loc JJ00 pse k\n",
+        "Q1DEM de Q8VOX Q8VOX  Hello and thanks for the call! Your signal is 599. My name is Vera and I live on a raft, locator JJ22. The neighbours are very quiet. How copy? Q1DEM de Q8VOX k\n",
+        "Q8VOX de Q1DEM  All copied, Vera, 599 as well. I type with two fingers, and the cat helps. Weather here: wet below, dry above. 73 and good luck with the raft! Q8VOX de Q1DEM sk\n",
+    ].map { (PSK31.seconds($0), PSK31.levels($0)) }
+    /// Nothing is sent in between.
+    private static let contest: [Bool?] = ["\nCQ TEST DE Q4FUN Q4FUN CQ\n", "\nQ4FUN DE Q3NOT Q3NOT\n", "\nQ3NOT DE Q4FUN 599 042 042\n", "\nQ4FUN DE Q3NOT TU 599 001 001\n"].flatMap { text -> [Bool?] in
+        let idle = [Bool?](repeating: true, count: 60)
+        return idle + Teletype.sending(text, as: .amateur).map(Optional.some) + idle + [Bool?](repeating: nil, count: 180)
+    } + [Bool?](repeating: nil, count: 2_400)
 
     private static let whispers: [(tones: [Int], hz: Double)] = [("Q4FUN", "JJ11", 23, -40.0), ("Q8VOX", "JJ22", 10, 25), ("Q2TOY", "JJ10", 37, 61)].map { (WSPR.tones(WSPR.pack(.plain(call: $0.0, square: $0.1, power: $0.2))!), $0.3) }
     private static let slots: [[(level: Float, turn: Double)]] = [
