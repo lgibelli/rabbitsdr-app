@@ -399,9 +399,11 @@ enum Teletype {
     static func overs(_ all: [Letter], until now: Double) -> (found: [Found], rest: Int) {
         let turns = turns(all), isLastOver = turns.last.map { now - all[$0.letters.upperBound].time > 8 } ?? false
         let over = isLastOver ? turns[...] : turns.dropLast()
+        // The first letters of a turn only become certain with those after them. So what comes before it stays for now, back to the turn before.
+        let done = over.last.map { $0.letters.upperBound + 1 } ?? 0, rest = isLastOver ? done : max(done, (turns.last?.letters.lowerBound ?? 0) - 12)
         return (over.filter(\.isText).map { t in
             Found(from: nil, text: String(all[t.letters].map(\.character)).trimmingCharacters(in: .whitespacesAndNewlines), time: all[t.letters.lowerBound].time, isWhole: true)
-        }, isLastOver ? all.count : turns.last?.letters.lowerBound ?? 0)
+        }, rest)
     }
 
     private static func message(_ all: [Letter], _ kind: Kind, hasHead: Bool, whole: Bool) -> Found? {
