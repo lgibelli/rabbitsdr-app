@@ -153,6 +153,26 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(b.first.flatMap(Sensors.read))
         XCTAssertEqual(b.first.flatMap(Sensors.describe)?.bits, "20 bits: " + bits.map(String.init).joined())
     }
+    func testTyresAreReadThroughNoise() {
+        let catcher = TyreCatcher(), sent = TyreCatcher.send(id: 0xDE30_1357, pressure: 2.3, temperature: -4)
+        var x = IQ(re: (0..<51_200).map { _ in .random(in: -1.2...1.2) }, im: (0..<51_200).map { _ in .random(in: -1.2...1.2) })
+        for i in 0..<sent.count { x.re[30_000 + i] += sent.re[i] * 1.2; x.im[30_000 + i] += sent.im[i] * 1.2 }
+        var heard: [TyreCatcher.Heard] = []
+        for at in stride(from: 0, to: x.count, by: 2_560) { heard += catcher.process(IQ(re: Array(x.re[at..<at + 2_560]), im: Array(x.im[at..<at + 2_560]))) }
+        XCTAssertEqual(heard.map(\.tyre.id), ["de301357"])
+        XCTAssertEqual(heard.first?.tyre.pressure ?? 0, 2.3, accuracy: 0.02)
+        XCTAssertEqual(heard.first?.tyre.temperature, -4)
+    }
+    func testWheelsOfACarStayTogetherForAnHour() {
+        var cars: [Car] = []
+        func hear(_ id: String, _ bar: Double, _ minutes: Double) { Car.add(.init(tyre: Tyre(make: "Toyota type", id: id, pressure: bar, temperature: 10), time: Date(timeIntervalSince1970: minutes * 60), snr: 10), to: &cars) }
+        hear("de300001", 2.3, 0); hear("de301357", 2.3, 1); hear("de309999", 1.8, 2); hear("ab120000", 2.5, 3); hear("de300001", 2.2, 4)
+        XCTAssertEqual(cars.map(\.wheels.count), [3, 1])
+        XCTAssertEqual(cars[0].gap ?? 0, 0.5, accuracy: 0.001)
+        XCTAssertNil(cars[1].gap)
+        hear("ab120000", 2.5, 63)
+        XCTAssertEqual(cars.map(\.wheels.count), [1, 1])
+    }
     func testInterferenceIsNoUnknownSensor() {
         let spikes = (0..<40).map { _ in Pulse(on: 45, off: 800) }
         XCTAssertNil(Sensors.describe(Burst(pulses: spikes, time: Date(), snr: 7, offset: 0)))

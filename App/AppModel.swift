@@ -63,6 +63,8 @@ final class AppModel {
     var repeats = true { didSet { speaker.repeats = repeats } }
 
     private(set) var sensors: [Sensor] = []
+    /// Cars whose tyres were heard within the last hour. Never saved.
+    private(set) var cars: [Car] = []
     private(set) var strangers: [Stranger] = []
     /// Where a converter between antenna and receiver puts 433.92 MHz, in MHz.
     var converted = UserDefaults.standard.double(forKey: "converted") { didSet { UserDefaults.standard.set(converted, forKey: "converted") } }
@@ -136,7 +138,7 @@ final class AppModel {
         hf.clear()
         vhf = Strip(range: (chosen == .rtlsdr ? 48e6 : 60e6)...260e6)
         uhf = chosen == .rtlsdr ? Strip(range: 430e6...450e6) : nil
-        sensors = []; strangers = []
+        sensors = []; strangers = []; cars = []
         session += 1
         let id = session, speaker = speaker
         // Everything from the scanner's thread is handed to the main thread, and ignored once a newer session began.
@@ -154,6 +156,7 @@ final class AppModel {
             audio: { speaker.live($0) },
             level: { v, o in main { self.level = (v, o) } },
             burst: { b in main { self.received(b) } },
+            tyre: { t in main { Car.add(t, to: &self.cars) } },
             decoded: { s, d in main { self.received(d, from: s) } },
             channels: { c in main { self.channels = c } }))
         running = true
@@ -161,7 +164,7 @@ final class AppModel {
         scanner?.prefer(digital: showsDigital)
         scanner?.start()
         // The Airspy can't reach the thermometers. An RTL-SDR beside it listens to nothing else.
-        if chosen == .airspy, RTLSource.isConnected, let second = try? RTLSource() { sensorWatch = SensorWatch(second) { b in main { self.received(b) } } }
+        if chosen == .airspy, RTLSource.isConnected, let second = try? RTLSource() { sensorWatch = SensorWatch(second, burst: { b in main { self.received(b) } }, tyre: { t in main { Car.add(t, to: &self.cars) } }) }
     }
     private(set) var receiver = Receiver.airspy
     /// Nil for whichever is plugged in.

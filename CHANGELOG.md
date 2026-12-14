@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Reads the pressure sensors in car tyres, so far of the type Toyota uses, and groups the wheels of a car.
 - Works with RTL-SDR receivers that have an R820T tuner, such as the RTL-SDR Blog V3. That adds 6 m, 70 cm, walkie-talkies and the wireless thermometers around 433.92 MHz.
 - With both receivers plugged in, the Airspy explores and the RTL-SDR listens for thermometers all the time.
 - Shows what an FM station says about itself: the kind of programme, whether traffic news or an alarm is on the air, its other frequencies, and how its clock compares with the Mac's.

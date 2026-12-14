@@ -16,6 +16,7 @@ final class Scanner {
         var audio: ([Float]) -> Void = { _ in }
         var level: (_ snr: Float, _ open: Bool) -> Void = { _, _ in }
         var burst: (Burst) -> Void = { _ in }
+        var tyre: (TyreCatcher.Heard) -> Void = { _ in }
         var decoded: (Signal, Decoded) -> Void = { _, _ in }
         var channels: ([Channel]) -> Void = { _ in }
     }
@@ -699,7 +700,7 @@ final class Scanner {
         let hz = lock.withLock { targetChanged = false; return converted }
         guard source.tuneToSensors(converted: hz) else { lock.withLock { wantsSensors = false }; return true }
         callbacks.activity(.sensors, nil)
-        let catcher = PulseCatcher()
+        let catcher = PulseCatcher(tyre: callbacks.tyre)
         while !lock.withLock({ targetChanged || isStopped }) {
             guard let x = source.read() else { return false }
             for b in catcher.process(x) { callbacks.burst(b) }

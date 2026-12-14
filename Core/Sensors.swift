@@ -28,9 +28,13 @@ final class PulseCatcher {
     private var pulses: [Pulse] = []
     private var top: Float = 0, sum: Float = 0, count = 0
     private var turn: (re: Float, im: Float) = (0, 0)
+    private let tyres = TyreCatcher(), tyre: (TyreCatcher.Heard) -> Void
+    /// Tyre pressure sensors use the same frequency, so they are looked for on the way.
+    init(tyre: @escaping (TyreCatcher.Heard) -> Void = { _ in }) { self.tyre = tyre }
 
     func process(_ x: IQ) -> [Burst] {
         let m = down(x), z = IQ(re: filter.0(m.re), im: filter.1(m.im))
+        tyres.process(z).forEach(tyre)
         let n = z.count / Self.group
         var power = [Float](repeating: 0, count: n), turnRe = power, turnIm = power
         for g in 0..<n {
@@ -79,16 +83,16 @@ final class PulseCatcher {
     private func clear() { pulses = []; top = 0; sum = 0; count = 0; turn = (0, 0) }
 }
 
-/// Listens for thermometers all the time, on a second receiver, while the first one explores.
+/// Listens for thermometers and tyres all the time, on a second receiver, while the first one explores.
 final class SensorWatch {
     private let source: RadioSource, lock = NSLock()
     private var isStopped = false
-    init(_ source: RadioSource, burst: @escaping (Burst) -> Void) {
+    init(_ source: RadioSource, burst: @escaping (Burst) -> Void, tyre: @escaping (TyreCatcher.Heard) -> Void) {
         self.source = source
         let t = Thread { [self] in
             defer { source.close() }
             guard source.tuneToSensors(converted: nil) else { return }
-            let catcher = PulseCatcher()
+            let catcher = PulseCatcher(tyre: tyre)
             while !lock.withLock({ isStopped }), let x = source.read() { catcher.process(x).forEach(burst) }
         }
         t.qualityOfService = .utility

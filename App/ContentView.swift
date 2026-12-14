@@ -18,7 +18,7 @@ struct ContentView: View {
                 Section("Discover") {
                     Label("Famous signals", systemImage: "star").tag(AppModel.Page.famous)
                     Label("Messages", systemImage: "text.bubble").badge(model.messages.count).tag(AppModel.Page.messages)
-                    Label("Thermometers", systemImage: "thermometer.medium").badge(model.sensors.count).tag(AppModel.Page.sensors)
+                    Label("Thermometers and tyres", systemImage: "thermometer.medium").badge(model.sensors.count + model.cars.count).tag(AppModel.Page.sensors)
                 }
             }
             .navigationSplitViewColumnWidth(min: 190, ideal: 210)
@@ -96,7 +96,7 @@ struct ContentView: View {
         case .following(let hz, let n): return "Recording \(n == 1 ? "a conversation" : "\(n) conversations") near \(String(format: "%.1f", hz / 1e6)) MHz"
         case .decoding(let hz, let what): return "Reading \(what) at \(String(format: "%.1f", hz / 1e6)) MHz"
         case .listening: return "Exploring waits while you listen live"
-        case .sensors: return "Listening for thermometers at 433.92 MHz"
+        case .sensors: return "Listening for thermometers and tyres at 433.92 MHz"
         case .paused: return "Paused"
         case .stopped: return "Receiver is off"
         }

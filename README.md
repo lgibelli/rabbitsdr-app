@@ -44,6 +44,7 @@ Names come from the band plan for Europe (ITU Region 1), so they say what a freq
 | DCF77 clock | Time and date, added up over several minutes when it is weak | Generated signals |
 | Navy transmitters on very long waves | Whether it really is one. The messages are encrypted. | On the air |
 | Wireless thermometers at 433.92 MHz | Temperature, humidity | On the air, with an RTL-SDR. The Airspy HF+ stops at 260 MHz and would need a frequency converter. |
+| Tyre pressure sensors of cars at 433.92 MHz | Pressure and temperature of each wheel, for the type Toyota uses | On the air, with an RTL-SDR, and compared with [rtl_433](https://github.com/merbanan/rtl_433). Cars are never saved. |
 
 ## What it doesn't do
 
@@ -74,7 +75,7 @@ What an RTL-SDR changes:
 - It hears 0.5 to 14.5 MHz and everything from 24 MHz up. Of the part above 260 MHz, the app looks at the 70 cm ham band, PMR446 walkie-talkies and the gadgets around 433 and 868 MHz.
 - It misses long wave, the DCF77 clock, the navy transmitters, and 14.5 to 24 MHz with the 17 m and 15 m ham bands.
 - It takes about three minutes for the first look at everything, and is less sensitive on short wave.
-- If both receivers are plugged in, the Airspy explores and the RTL-SDR listens for wireless thermometers. You can choose another one in the Receiver menu. This has not been tried with both at once yet.
+- If both receivers are plugged in, the Airspy explores and the RTL-SDR listens for wireless thermometers and tyre sensors. You can choose another one in the Receiver menu. This has not been tried with both at once yet.
 
 For other receivers on a Mac there are [SDR++](https://github.com/AlexandreRouma/SDRPlusPlus), [Gqrx](https://github.com/gqrx-sdr/gqrx) and [SDRangel](https://github.com/f4exb/sdrangel). You tune them yourself. SDRSpy goes through the whole range on its own and lists what is on the air.
 

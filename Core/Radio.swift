@@ -206,6 +206,10 @@ final class DemoSource: RadioSource {
         .init(every: 13, level: -66, offset: -31_000) { Sensors.prologue(id: 57, channel: 2, temperature: 0.4 + 0.3 * sin($0 / 80), humidity: 88) },
         .init(every: 17, level: -60, offset: 5_000) { Sensors.lacrosse(id: 201, channel: 1, temperature: 6.8 + 0.2 * sin($0 / 50), humidity: 71) },
     ]
+    /// A car that doesn't exist.
+    private static let wheels: [(every: Double, level: Float, signal: IQ)] = [(11, -58, 2.31), (16, -61, 2.28), (19, -60, 1.84), (23, -63, 2.33)].enumerated().map { k, w in
+        (w.0, w.1, TyreCatcher.send(id: 0xDE30_0000 + UInt32(k) * 0x1357, pressure: w.2, temperature: 14, shift: -PulseCatcher.offset, at: Rate.radio))
+    }
     private static let lengths = sensors.map { $0.pulses(0).reduce(0) { $0 + $1.on + $1.off } * 1.2 / 1e6 }
 
     private func addSatellite(_ x: inout IQ, _ level: Float, _ step: Double, _ phase: inout Double) {
@@ -234,6 +238,11 @@ final class DemoSource: RadioSource {
                 edge += (p.on + p.off) / 1e6
                 if edge > clock + 0.01 { break }
             }
+        }
+        guard centre == 433.92e6 + PulseCatcher.offset else { return }
+        for (k, w) in Self.wheels.enumerated() {
+            let into = Int(((clock - 3 - 0.7 * Double(k)).truncatingRemainder(dividingBy: w.every)) * Rate.radio), a = pow(10, w.level / 20)
+            for i in 0..<x.count where w.signal.re.indices.contains(into + i) { x.re[i] += a * w.signal.re[into + i]; x.im[i] += a * w.signal.im[into + i] }
         }
     }
 
