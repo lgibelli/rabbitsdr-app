@@ -21,13 +21,17 @@ final class CraftTests: XCTestCase {
         XCTAssertEqual(ModeS.news(bytes("20001838CA3804")), .height(38_000 * 0.3048))
     }
     func testPlacesComeBackAsTheyWereSent() {
+        var undecided = 0
         for _ in 0..<5_000 {
             let y = Double.random(in: -86...86), x = Double.random(in: -180...179.99), feet = Int.random(in: 0...1_800) * 25
             guard case .place(_, let y0, let x0, let h, _, _, _) = ModeS.news(ModeS.position(1, y, x, feet: feet, isOdd: false)), case .place(_, let y1, let x1, _, _, _, _) = ModeS.news(ModeS.position(1, y, x, feet: feet, isOdd: true)) else { return XCTFail() }
             XCTAssertEqual(h!, Double(feet) * 0.3048, accuracy: 0.01)
-            let both = ModeS.place(even: (y0, x0), odd: (y1, x1), latestIsOdd: Bool.random())!, one = ModeS.place((y1, x1), isOdd: true, near: (y + 0.5, x))!
+            // Where the number of zones changes, the two may fall on different sides. Then there is no answer, and the next pair is needed.
+            guard let both = ModeS.place(even: (y0, x0), odd: (y1, x1), latestIsOdd: Bool.random()) else { undecided += 1; continue }
+            let one = ModeS.place((y1, x1), isOdd: true, near: (y + 0.5, x))!
             XCTAssertLessThan(Craft.distance(both, (y, x)), 0.02); XCTAssertLessThan(Craft.distance(one, (y, x)), 0.02)
         }
+        XCTAssertLessThan(undecided, 5)
     }
     /// How many of these bursts are read, and whether any is wrong. `snr` is for the whole width of the receiver.
     private func read(_ snr: Double) -> (Double, wrong: Int) {
@@ -95,15 +99,16 @@ final class CraftTests: XCTestCase {
     private func shipsRead(_ snr: Double, off: Double) -> (Int, wrong: Int) {
         let ear = ShipReceiver(offset: -75_000), a = (pow(10, snr / 10) * 12_500 / Rate.radio).squareRoot()
         var right = 0, wrong = 0, clock = Date()
+        let kinds = [AIS.details(200_000_001, name: "DEMO FERRY", type: 60, destination: "NOWHERE"), AIS.position(200_000_001, 54.3, 12.1, knots: 11, course: 200)], want = kinds.map { AIS.news($0)!.news }
         for k in 0..<30 {
             clock += 1      // the same message again at once would be taken for an echo
-            let m = k % 3 == 0 ? AIS.details(200_000_001, name: "DEMO FERRY", type: 60, destination: "NOWHERE") : AIS.position(200_000_001, 54.3, 12.1, knots: 11, course: 200), want = AIS.news(m)!.news
+            let m = kinds[k % 3 == 0 ? 0 : 1]
             let wave = AIS.sound(m, rate: Rate.radio), n = Rate.block * 8, begin = Int.random(in: 0..<n - wave.count)
             var re = (0..<n).map { _ in 0.7071 * gaussian() }, im = (0..<n).map { _ in 0.7071 * gaussian() }, turn = 0.0
             for (i, v) in wave.enumerated() { turn += (v - 75_000 + off) / Rate.radio; re[begin + i] += a * cos(2 * .pi * turn); im[begin + i] += a * sin(2 * .pi * turn) }
             for b in stride(from: 0, to: n, by: Rate.block) {
                 clock += 0.01
-                for h in ear.process(IQ(re: re[b..<b + Rate.block].map(Float.init), im: im[b..<b + Rate.block].map(Float.init)), at: clock) { if h.news == want { right += 1 } else { wrong += 1 } }
+                for h in ear.process(IQ(re: re[b..<b + Rate.block].map(Float.init), im: im[b..<b + Rate.block].map(Float.init)), at: clock) { if want.contains(h.news) { right += 1 } else { wrong += 1 } }
             }
         }
         return (right, wrong)
@@ -115,6 +120,27 @@ final class CraftTests: XCTestCase {
             XCTAssertGreaterThan(weak.0, 20); XCTAssertEqual(weak.wrong, 0)
         }
         XCTAssertEqual(shipsRead(-60, off: 0).0, 0)
+    }
+
+    /// About once in half an hour the checksum fits in noise. Nobody should see a ship then.
+    func testAShipAsWeakAsNoiseWaitsForItsSecondMessage() {
+        var ships = Ships()
+        let start = Date(), details = AIS.news(AIS.details(200_000_001, name: "DEMO FERRY", type: 60, destination: "NOWHERE"))!, position = AIS.news(AIS.position(200_000_001, 54.3, 12.1, knots: 11, course: 200))!
+        ships.add(.init(id: details.id, news: details.news, snr: 0.6, time: start))
+        XCTAssertTrue(ships.all.isEmpty)
+        ships.forget(before: start.addingTimeInterval(-600))
+        ships.add(.init(id: position.id, news: position.news, snr: 0.4, time: start.addingTimeInterval(8)))
+        XCTAssertEqual(ships.all[200_000_001]?.name, "DEMO FERRY"); XCTAssertEqual(ships.all[200_000_001]?.messages, 2)
+        ships.add(.init(id: 200_000_002, news: position.news, snr: 0.6, time: start))
+        ships.forget(before: start.addingTimeInterval(1))
+        ships.add(.init(id: 200_000_002, news: position.news, snr: 0.6, time: start.addingTimeInterval(700)))
+        XCTAssertNil(ships.all[200_000_002])
+        ships.add(.init(id: 200_000_003, news: position.news, snr: 6, time: start))
+        XCTAssertNotNil(ships.all[200_000_003])
+    }
+    func testOnlyKindsOfMessagesThatExist() {
+        XCTAssertNil(AIS.news([UInt8](repeating: 0x01, count: 21)))
+        XCTAssertNil(AIS.news([0xFC] + [UInt8](repeating: 0x11, count: 20)))
     }
 
     // MARK: The made-up traffic, from the antenna to the list
@@ -139,7 +165,7 @@ final class CraftTests: XCTestCase {
         for _ in 0..<3_000 { _ = radio.read() }
         radio.tune(CraftWatch.sea)
         var ships = Ships()
-        for i in 0..<1_200 { let x = radio.read()!; for h in ears.flatMap({ $0.process(x, at: start.addingTimeInterval(Double(i) * 0.01)) }) { ships.add(h) } }
+        for i in 0..<4_000 { let x = radio.read()!; for h in ears.flatMap({ $0.process(x, at: start.addingTimeInterval(Double(i) * 0.01)) }) { ships.add(h) } }
         XCTAssertEqual(Set(ships.all.values.compactMap(\.name)), ["DEMO FERRY", "SINE WAVE", "NOT A SHIP", "MADE UP", "DEMO BUOY"])
         let one = ships.all[200_000_001]!
         XCTAssertEqual(one.latitude!, 26.05, accuracy: 0.01); XCTAssertEqual(one.type, "Passenger ship"); XCTAssertEqual(one.destination, "NOWHERE"); XCTAssertEqual(one.speed!, 18.5 * 1.852, accuracy: 0.1)

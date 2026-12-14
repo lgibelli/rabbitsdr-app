@@ -61,7 +61,8 @@ enum AIS {
             guard bits >= 160 else { return nil }
             if n(38, 2) == 0 { return (id, [.details(name: text(40, 20), call: nil, type: nil, destination: nil, draught: nil)]) }
             return (id, [.details(name: nil, call: text(90, 7), type: kind(n(40, 8)), destination: nil, draught: nil)])
-        default: return (id, [])
+        case 1...27: return (id, [])
+        default: return nil         // there are no others
         }
     }
     private static let doings: [Int: String] = [0: "Under way", 1: "At anchor", 2: "Not under command", 3: "Hard to manoeuvre", 4: "Deep in the water", 5: "Moored", 6: "Aground", 7: "Fishing", 8: "Sailing", 14: "Distress signal"]
@@ -200,8 +201,20 @@ final class ShipReceiver {
 struct Ships {
     private(set) var all: [Int: Craft] = [:]
     private var misses: [Int: Int] = [:]
+    /// As weak as noise, and nobody who has been heard before.
+    private var doubtful: [Int: ShipReceiver.Heard] = [:]
 
+    /// Twice an hour or so the checksum fits in plain noise, but hardly ever twice for the same ship. Real messages can
+    /// look as weak as that where so many ships send that it's never quiet. They wait until there is a second one.
     mutating func add(_ h: ShipReceiver.Heard) {
+        if h.snr < 3, all[h.id] == nil {
+            guard let first = doubtful[h.id] else { doubtful[h.id] = h; return }
+            take(first)
+        }
+        doubtful[h.id] = nil
+        take(h)
+    }
+    private mutating func take(_ h: ShipReceiver.Heard) {
         // Numbers of stations on land begin with two zeros, those of buoys and lighthouses with 99.
         var c = all[h.id] ?? Craft(id: String(format: "%09d", h.id), kind: h.id < 10_000_000 || h.id / 10_000_000 == 99 ? .mark : .ship)
         defer { all[h.id] = c }
@@ -231,5 +244,5 @@ struct Ships {
             }
         }
     }
-    mutating func forget(before: Date) { all = all.filter { $0.value.lastSeen > before }; misses = misses.filter { all[$0.key] != nil } }
+    mutating func forget(before: Date) { all = all.filter { $0.value.lastSeen > before }; misses = misses.filter { all[$0.key] != nil }; doubtful = doubtful.filter { $0.value.time > before } }
 }
