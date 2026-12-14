@@ -105,7 +105,7 @@ struct BeaconPage: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack { Text(b.id).font(.headline).textSelection(.enabled); InfoButton(about: .of(b)); Spacer(minLength: 12); Button("Close", systemImage: "xmark") { chosen = nil }.labelStyle(.iconOnly).buttonStyle(.borderless) }
             Text("\(b.kind.rawValue), \(b.place)")
-            if let d = b.heard { Text("Received \(ago(d))" + (b.hz.map { " on \(megahertz($0))" } ?? "") + (b.snr.map { ", \(Int($0)) dB" } ?? "")) } else { Text("Not received yet") }
+            if let d = b.heard { Since(date: d) { Text("Received \(ago(d))" + (b.hz.map { " on \(megahertz($0))" } ?? "") + (b.snr.map { ", \(Int($0)) dB" } ?? "")) } } else { Text("Not received yet") }
             Text(b.message)
             if let n = b.dashes { dashes(n) }
             buttons(b)

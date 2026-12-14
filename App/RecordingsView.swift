@@ -224,7 +224,7 @@ private struct UsageRow: View {
                     }
                     .monospacedDigit().lineLimit(1).fixedSize(horizontal: isNarrow, vertical: false).frame(width: isNarrow ? nil : 130, alignment: .trailing)
                     .help("About \(length(u.seconds / Double(u.times))) each. Counted since \(clock(u.since)), whenever the receiver was there.")
-                    if !isNarrow { Text(ago(u.last)).foregroundStyle(.secondary).frame(width: 86, alignment: .trailing).help("Last heard \(u.last.formatted(date: .abbreviated, time: .standard))") }
+                    if !isNarrow { Since(date: u.last) { Text(ago(u.last)) }.foregroundStyle(.secondary).frame(width: 86, alignment: .trailing).help("Last heard \(u.last.formatted(date: .abbreviated, time: .standard))") }
                 }
                 .contentShape(.rect)
             }
@@ -344,7 +344,7 @@ struct RecordingRow: View {
                         Text(r.kind == .picture ? "" : length(r.seconds)).fontWeight(r.heard ? .regular : .semibold).monospacedDigit().frame(width: 72, alignment: .trailing)
                         VStack(alignment: .trailing, spacing: 2) {
                             Text(r.start, format: .dateTime.hour().minute().second()).fontWeight(r.heard ? .regular : .semibold).monospacedDigit()
-                            Text(inLibrary || !Calendar.current.isDateInToday(r.start) ? r.start.formatted(.dateTime.day().month().year()) : ago(r.start)).font(.callout).foregroundStyle(.secondary)
+                            Since(date: r.start) { Text(inLibrary || !Calendar.current.isDateInToday(r.start) ? r.start.formatted(.dateTime.day().month().year()) : ago(r.start)) }.font(.callout).foregroundStyle(.secondary)
                         }
                         .frame(width: 100, alignment: .trailing)
                     }

@@ -466,7 +466,7 @@ struct SignalRow: View {
             Text(words).font(.callout).foregroundStyle(.secondary).lineLimit(isNarrow ? 1 : 2).multilineTextAlignment(.leading).help("\(words)\n\nWritten down by the Mac, so expect mistakes.")
         }
     }
-    private func lastSeen(_ s: Signal) -> some View { Text(ago(s.lastSeen)).foregroundStyle(.secondary).help("Last on the air \(s.lastSeen.formatted(date: .abbreviated, time: .standard))") }
+    private func lastSeen(_ s: Signal) -> some View { Since(date: s.lastSeen) { Text(ago(s.lastSeen)) }.foregroundStyle(.secondary).help("Last on the air \(s.lastSeen.formatted(date: .abbreviated, time: .standard))") }
 
     /// What there is to play, and from when.
     private func recording(_ s: Signal) -> some View {
@@ -514,6 +514,25 @@ struct EarlierRecordings: View {
     }
 }
 
+/// Whatever says how long ago something was. Without this it would stay as it was until something else changes there.
+struct Since<Content: View>: View {
+    let date: Date
+    @ViewBuilder let content: () -> Content
+    var body: some View { TimelineView(Steps(date: date)) { _ in content() } }
+
+    /// As often as the words change.
+    private struct Steps: TimelineSchedule {
+        let date: Date
+        func entries(from start: Date, mode: TimelineScheduleMode) -> AnyIterator<Date> {
+            var t = start
+            return AnyIterator {
+                defer { let age = t.timeIntervalSince(date); t += age < 60 ? 5 : age < 3_600 ? 20 : 300 }
+                return t
+            }
+        }
+    }
+}
+/// For example "3 min ago". It belongs inside `Since`, so that it stays true.
 func ago(_ d: Date) -> String {
     let s = Int(Date().timeIntervalSince(d))
     return s < 5 ? "now" : s < 60 ? "\(s) s ago" : s < 3_600 ? "\(s / 60) min ago" : s < 86_400 ? "\(s / 3_600) h ago" : "\(s / 86_400) d ago"

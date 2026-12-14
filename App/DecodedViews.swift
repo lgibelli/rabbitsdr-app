@@ -370,7 +370,7 @@ private struct ClockView: View {
                 HStack(alignment: .firstTextBaseline) {
                     Picker("Show", selection: compares) { Text("Compare Clocks").tag(true); Text("Last Minute").tag(false) }.pickerStyle(.segmented).labelsHidden().fixedSize()
                     Spacer()
-                    if Date().timeIntervalSince(t.at) > 5 { Text("Received \(ago(t.at))").foregroundStyle(.secondary) }
+                    Since(date: t.at) { if Date().timeIntervalSince(t.at) > 5 { Text("Received \(ago(t.at))").foregroundStyle(.secondary) } }
                 }
                 if compares.wrappedValue, let r = t.state.check {
                     Text(ClockCompareView(signal: signal, state: t.state).headline(r)).fontWeight(.semibold).monospacedDigit().fixedSize(horizontal: false, vertical: true)

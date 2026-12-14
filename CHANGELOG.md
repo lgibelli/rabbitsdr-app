@@ -27,6 +27,7 @@
 - Bookmarks have a page of their own, and the library shows them too.
 - Knows the steady tones that an RTL-SDR makes itself, at 144, 432, 864 MHz and other multiples of its crystal’s 28.8 MHz. They are no longer recorded or listed as Morse code.
 - Says when a message was received, if the signal was there again later without anything to read.
+- Keeps times such as “3 min ago” up to date. They used to stand still until something else in the line changed.
 - Shows Morse code as dots and dashes that light up while you hear them in a recording.
 - Shows the compass of an aircraft beacon and how it works while its recording plays, and remembers the direction. 0.1.0 showed them only with Tune In, and forgot the direction when you quit the app.
 - Shows the number that each tyre sensor sends.

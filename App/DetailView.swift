@@ -166,7 +166,7 @@ private struct SoundView: View {
         VStack(alignment: .leading, spacing: 10) {
             if live { WaterfallView(signal: s).frame(height: 96) }
             else if plays { LoopView(signal: s).frame(height: 92); if !model.keyed.marks.isEmpty, model.guidance(s) == nil { KeysView(color: s.category.color) } }
-            Text(state(s)).font(.callout).fixedSize(horizontal: false, vertical: true)
+            Since(date: s.loop?.recorded ?? s.lastSeen) { Text(state(s)) }.font(.callout).fixedSize(horizontal: false, vertical: true)
             Flow(spacing: 8) {
                 if live || plays { Button("Stop", systemImage: "stop.fill") { model.stopPlaying() } }
                 if !plays { play(s) }

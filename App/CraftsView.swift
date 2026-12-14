@@ -71,7 +71,7 @@ struct CraftsView: View {
             }
             if c.isLost { Text(c.placed.map { "Since \(clock($0)) it says it doesn’t know where it is." } ?? "It says it doesn’t know where it is.").fixedSize(horizontal: false, vertical: true) }
             if let v = c.climb, abs(v) >= 1 { Text(String(format: "%@ %.0f m a second", v > 0 ? "Climbing" : "Descending", abs(v))) }
-            Text("\(c.messages) \(c.messages == 1 ? "message" : "messages"), the last one \(ago(c.lastSeen))")
+            Since(date: c.lastSeen) { Text("\(c.messages) \(c.messages == 1 ? "message" : "messages"), the last one \(ago(c.lastSeen))") }
             if !model.isDemo { LinkRow(links: c.links) }
         }
         .font(.callout).padding(12).frame(maxWidth: 260, alignment: .leading).background(.regularMaterial, in: .rect(cornerRadius: 8))

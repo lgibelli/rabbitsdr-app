@@ -12,7 +12,7 @@ struct TelegramView: View {
             HStack(spacing: 12) {
                 button("Slow Motion", slowly: true).help("\(Int(t.slowness)) times slower, so that you can follow every bit")
                 button("Real Speed", slowly: false).help("The way a radio would sound")
-                Text(replay.telegram == nil ? "The last message, received \(ago(time))" : replay.isSlow ? "\(Int(t.slowness)) times slower" : "As fast as it was").foregroundStyle(.secondary)
+                Since(date: time) { Text(replay.telegram == nil ? "The last message, received \(ago(time))" : replay.isSlow ? "\(Int(t.slowness)) times slower" : "As fast as it was") }.foregroundStyle(.secondary)
             }
             Text(t.explanation).fixedSize(horizontal: false, vertical: true)
             TimelineView(.animation(minimumInterval: 1 / 30, paused: replay.telegram == nil)) { _ in

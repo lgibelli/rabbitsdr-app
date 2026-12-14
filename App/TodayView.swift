@@ -7,7 +7,7 @@ struct TodayPage: View {
     @State private var traffic: (messages: Int, farthest: Double?) = (0, nil)
 
     var body: some View {
-        TimelineView(.everyMinute) { time in
+        TimelineView(.periodic(from: .now, by: 10)) { time in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {

@@ -115,7 +115,7 @@ struct MessagesPage: View {
         return VStack(alignment: .leading, spacing: 4) {
             HStack { Text(s.call).font(.headline).textSelection(.enabled); Spacer(minLength: 12); Button("Close", systemImage: "xmark") { chosen = nil }.labelStyle(.iconOnly).buttonStyle(.borderless) }
             if let q = s.square { Text("Somewhere in locator square \(q)") } else { Text(String(format: "%.3f°, %.3f°", s.latitude, s.longitude)) }
-            if let d = s.heard { Text("Heard \(ago(d))" + (s.hz.map { " on \(String(format: "%.3f", $0 / 1e6)) MHz" } ?? "") + (s.snr.map { ", \(Int($0)) dB" } ?? "")) } else { Text("Not heard here, only called by others") }
+            if let d = s.heard { Since(date: d) { Text("Heard \(ago(d))" + (s.hz.map { " on \(String(format: "%.3f", $0 / 1e6)) MHz" } ?? "") + (s.snr.map { ", \(Int($0)) dB" } ?? "")) } } else { Text("Not heard here, only called by others") }
             if !partners.isEmpty { Text("In contact with \(partners.prefix(6).joined(separator: ", "))" + (partners.count > 6 ? " and \(partners.count - 6) more" : "") + (unknown > 0 ? ". \(unknown) of them didn’t say where they are." : "")) }
         }
         .font(.callout).padding(12).frame(maxWidth: 280, alignment: .leading).background(.regularMaterial, in: .rect(cornerRadius: 8))

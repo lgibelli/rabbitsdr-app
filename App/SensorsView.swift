@@ -110,7 +110,7 @@ private struct CarRow: View {
             }
             Spacer()
             Text("\(Int(car.snr)) dB").monospacedDigit().frame(width: 52, alignment: .trailing).help("Strength above the noise")
-            Text(ago(car.lastSeen)).foregroundStyle(.secondary).frame(width: 92, alignment: .trailing)
+            Since(date: car.lastSeen) { Text(ago(car.lastSeen)) }.foregroundStyle(.secondary).frame(width: 92, alignment: .trailing)
         }
         .padding(.vertical, 6)
         .accessibilityElement(children: .contain)
@@ -135,7 +135,7 @@ private struct StrangerRow: View {
                 Spacer()
                 Text("\(Int(stranger.snr)) dB").monospacedDigit()
                 Text(stranger.times == 1 ? "once" : "\(stranger.times) times").foregroundStyle(.secondary).frame(width: 70, alignment: .trailing)
-                Text(ago(stranger.lastSeen)).foregroundStyle(.secondary).frame(width: 92, alignment: .trailing)
+                Since(date: stranger.lastSeen) { Text(ago(stranger.lastSeen)) }.foregroundStyle(.secondary).frame(width: 92, alignment: .trailing)
             }
             if !stranger.bits.isEmpty { Text(stranger.bits).font(.callout.monospaced()).foregroundStyle(.secondary).textSelection(.enabled) }
         }
@@ -169,7 +169,7 @@ private struct SensorRow: View {
             }
             .frame(height: 34, alignment: .bottom).accessibilityHidden(true)
             Text("\(Int(sensor.strengths.last ?? 0)) dB").monospacedDigit().frame(width: 52, alignment: .trailing).help("Strength above the noise")
-            Text(ago(sensor.lastSeen)).foregroundStyle(.secondary).frame(width: 92, alignment: .trailing)
+            Since(date: sensor.lastSeen) { Text(ago(sensor.lastSeen)) }.foregroundStyle(.secondary).frame(width: 92, alignment: .trailing)
             Button("Find It") { model.find(sensor) }.disabled(!model.running || !model.canReachSensors && !model.hasSensorReceiver)
                 .help("Walk around with the receiver and see where this thermometer is strongest")
         }
