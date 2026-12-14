@@ -15,6 +15,8 @@ struct MessagesPage: View {
     enum Span: String, CaseIterable, Identifiable {
         case quarter = "Last 15 minutes", hour = "Last hour", day = "Last day", all = "Everything"
         var id: String { rawValue }
+        /// What comes after “Nothing”.
+        var words: String { switch self { case .quarter: "in the last 15 minutes"; case .hour: "in the last hour"; case .day: "in the last day"; case .all: "yet" } }
         var start: Date { switch self { case .quarter: Date(timeIntervalSinceNow: -900); case .hour: Date(timeIntervalSinceNow: -3_600); case .day: Date(timeIntervalSinceNow: -86_400); case .all: .distantPast } }
     }
 
@@ -40,9 +42,9 @@ struct MessagesPage: View {
             if showsMap {
                 VSplitView {
                     map(traffic).frame(maxWidth: .infinity, minHeight: 110, idealHeight: 420, maxHeight: .infinity)
-                    MessagesView(messages: list, pick: pick).frame(maxWidth: .infinity, minHeight: 90, idealHeight: 240, maxHeight: .infinity)
+                    table(list).frame(maxWidth: .infinity, minHeight: 90, idealHeight: 240, maxHeight: .infinity)
                 }
-            } else { MessagesView(messages: list, pick: pick).frame(maxWidth: .infinity, maxHeight: .infinity) }
+            } else { table(list).frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
         .onAppear {
             guard let e = model.arrive(.message) else { return }
@@ -63,9 +65,18 @@ struct MessagesPage: View {
         .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(15)); now = Date() } }
     }
 
+    /// The page counts all messages, so when the time chosen leaves none, it says where they are.
+    @ViewBuilder private func table(_ list: [Message]) -> some View {
+        if span != .all, let newest = model.messages.first {
+            let n = model.messages.count
+            MessagesView(messages: list, waiting: "Nothing \(span.words)", detail: (n == 1 ? "There is one older message, from " : "There are \(n) older ones. The newest is from ") + "\(clock(newest.time)). New ones appear here as soon as they are complete.",
+                         more: ("Show Everything", { span = .all }), pick: pick)
+        } else { MessagesView(messages: list, pick: pick) }
+    }
+
     private func summary(_ t: Traffic) -> String {
         let n = t.stations.count, l = t.links.count
-        if n == 0 { return t.unplaced == 0 ? "No stations yet" : "\(t.unplaced) \(t.unplaced == 1 ? "station" : "stations"), none of them said where it is" }
+        if n == 0 { return t.unplaced == 0 ? "No stations \(span.words)" : "\(t.unplaced) \(t.unplaced == 1 ? "station" : "stations"), none of them said where it is" }
         return "\(n) \(n == 1 ? "station" : "stations") on the map, \(l) \(l == 1 ? "exchange" : "exchanges")" + (t.unplaced > 0 ? ". \(t.unplaced) more didn’t say where they are." : "")
     }
 

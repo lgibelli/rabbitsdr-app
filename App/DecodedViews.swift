@@ -6,12 +6,16 @@ struct MessagesView: View {
     var messages: [Message]
     var waiting = "Nothing read yet"
     var detail = "FT8 stations take turns of 15 seconds, WSPR stations of two minutes. What they send appears here once it is complete."
+    /// How to see more, where a filter hides it.
+    var more: (title: String, show: () -> Void)?
     /// What a click on a message does, if anything.
     var pick: ((Message) -> Void)?
     @State private var selected: UUID?
 
     var body: some View {
-        if messages.isEmpty { ContentUnavailableView(waiting, systemImage: "text.bubble", description: Text(detail)) } else {
+        if messages.isEmpty {
+            ContentUnavailableView { Label(waiting, systemImage: "text.bubble") } description: { Text(detail) } actions: { if let more { Button(more.title, action: more.show) } }
+        } else {
             VStack(spacing: 0) {
                 Table(messages, selection: $selected) {
                     TableColumn("Time") { m in
