@@ -23,7 +23,7 @@ struct SettingsView: View {
             Section("Transcripts") { SpeechSettings() }
             Section("Weather satellites") {
                 Toggle("Receive their pictures when they pass", isOn: $model.watchesSatellites)
-                Text("It looks for them every 40 seconds. During a pass, up to a quarter of an hour, nothing else is received, and one processor core is kept busy: an idle Mac can make noise on the satellites' frequency.").font(.callout).foregroundStyle(.secondary)
+                Text("It looks for them about once a minute, but not while you listen to a frequency or to the sensors. During a pass, up to a quarter of an hour, nothing else is received, and one processor core is kept busy: an idle Mac can make noise on the satellites' frequency.").font(.callout).foregroundStyle(.secondary)
             }
             Section("Sound") {
                 Picker("Noise filter", selection: $model.filtering) { ForEach(VoiceFilter.Use.allCases) { Text($0.rawValue).tag($0) } }
