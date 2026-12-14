@@ -144,7 +144,7 @@ struct TodayPage: View {
     }
     private var images: some View {
         let all = model.images, last = all.first
-        return Tile(.images, big: plural(all.count, "picture", "pictures"), text: last.map { "The latest came \(ago($0.start)), \($0.category == .satellite ? "from a weather satellite" : "from a radio amateur")." } ?? "Amateurs send some by short wave, and weather satellites from above.") {
+        return Tile(.images, big: plural(all.count, "picture", "pictures"), text: last.map { "The latest came \(ago($0.start)), \($0.category == .satellite ? "from a weather satellite" : $0.isMap ? "a weather map for ships" : "from a radio amateur")." } ?? "Amateurs and weather services send some by short wave, and weather satellites from above.") {
             if let last { Button("Show the Picture") { NSWorkspace.shared.open(model.file(last)); model.mark([last], heard: true) } }
         } open: { go(.images) }
     }

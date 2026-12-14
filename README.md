@@ -53,6 +53,7 @@ Names come from the band plan for Europe (ITU Region 1), so they say what a freq
 | Teletype of the German weather service | The forecasts and measurements as they are sent | Generated signals |
 | Aircraft text messages (ACARS) | The text, with aircraft and flight | Generated signals |
 | Pictures (SSTV) | The picture, line by line: Martin, Scottie, Robot and PD formats | Generated signals and files made by [PySSTV](https://github.com/dnet/pySSTV) |
+| Weather maps of the German weather service (short-wave fax) | The map as it is drawn, two lines a second, with what it shows. Also from its middle on, if you tune in late. On other frequencies the app waits for the tone that begins a map. | Generated signals with noise, fading and echoes, and three samples from the same wiki |
 | Weather satellites (Meteor-M, LRPT) | Pictures of the Earth, daylight and infrared, as the satellite passes | Generated signals |
 | Times of their passes | When, how high and in which direction | 35 passes over Berlin compared with [Heavens-Above](https://www.heavens-above.com): times within 5 seconds, heights within 1° |
 | VOR navigation beacons | Your direction from the beacon, with the two waves it is measured from | On the air. The direction was right for the one beacon compared with a map. |
@@ -73,6 +74,7 @@ Names come from the band plan for Europe (ITU Region 1), so they say what a freq
 - DAB blocks are shown on the map but can't be played, because they are wider than this receiver can hear at once. Amateur television is too wide for the same reason.
 - VDL2 and digital voice (DMR, D-STAR and others) are not decoded.
 - While a weather satellite passes, up to a quarter of an hour, nothing else is received. You can switch this off in the receiver's plan, under Now. The app doesn't look for satellites while you listen to a frequency, to the sensors, or to planes and ships.
+- The newest weather map for the North Atlantic and Europe is received four times a day, for twenty minutes each. Nothing else comes in meanwhile, and a satellite that rises in the middle is missed. This has its own switch in Settings.
 - Keep the antenna away from the Mac's power adapter. With an antenna touching the adapter of a MacBook Air M5, there were 10 dB of noise on the satellites' frequency whenever the Mac had little to do. It was gone when the antenna was moved. Work for one processor core silenced it too, so with the Airspy the app keeps one core busy during a pass.
 
 ## Requirements

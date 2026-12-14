@@ -39,10 +39,12 @@ final class HowItWorksTests: XCTestCase {
     }
     func testWhatWasReceivedCountsMoreThanWhatUsuallyIsThere() {
         let s = Signal(id: "t", hz: 145.5e6, mode: .nfm, name: "", band: "", category: .ham, snr: 10, firstSeen: Date(), lastSeen: Date())
-        XCTAssertEqual(HowItWorks.of(s, read: nil, guidance: nil, picture: false), .narrow)
-        XCTAssertEqual(HowItWorks.of(s, read: nil, guidance: nil, picture: true), .sstv)
-        XCTAssertEqual(HowItWorks.of(s, read: .aprs, guidance: nil, picture: false), .packet)
-        XCTAssertEqual(HowItWorks.of(s, read: nil, guidance: .landing(0, tones: .zero), picture: false), .landing)
+        XCTAssertEqual(HowItWorks.of(s, read: nil, guidance: nil, picture: nil), .narrow)
+        func picture(_ mode: String) -> Picture { Picture(id: UUID(), mode: mode, width: 1, height: 1, rgb: [0, 0, 0], progress: 1) }
+        XCTAssertEqual(HowItWorks.of(s, read: nil, guidance: nil, picture: picture("Robot 36")), .sstv)
+        XCTAssertEqual(HowItWorks.of(s, read: nil, guidance: nil, picture: picture(Fax.mode)), .weatherMap)
+        XCTAssertEqual(HowItWorks.of(s, read: .aprs, guidance: nil, picture: nil), .packet)
+        XCTAssertEqual(HowItWorks.of(s, read: nil, guidance: .landing(0, tones: .zero), picture: nil), .landing)
     }
     func testDirectionsHaveNames() {
         XCTAssertEqual([0.0, 22, 23, 170, 337, 338, 359.9].map(Compass.name), ["north", "north", "north-east", "south", "north-west", "north", "north"])

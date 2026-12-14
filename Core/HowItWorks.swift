@@ -10,8 +10,8 @@ struct HowItWorks: Equatable {
     var reading: String
 
     /// What has been received counts more than what usually is on a frequency.
-    static func of(_ s: Signal, read: Message.Kind?, guidance: Guidance?, picture: Bool) -> HowItWorks {
-        if picture, s.mode != .lrpt { return sstv }
+    static func of(_ s: Signal, read: Message.Kind?, guidance: Guidance?, picture: Picture?) -> HowItWorks {
+        if let picture, s.mode != .lrpt { return picture.mode == Fax.mode ? weatherMap : sstv }
         switch guidance {
         case .bearing: return vor
         case .landing: return landing
@@ -48,6 +48,7 @@ struct HowItWorks: Equatable {
         if name == "PSK31" { return psk31 }
         if name == "RTTY" { return rtty }
         if name.contains("SSTV") { return sstv }
+        if mark?.isMap == true { return weatherMap }
         if name.contains("ACARS") { return acars }
         if name.contains("AIS") { return ships }
         if name.contains("VDL2") { return unread }
@@ -234,6 +235,15 @@ struct HowItWorks: Equatable {
     static let sstv = HowItWorks(name: "Pictures by radio (SSTV)", kind: "One tone whose pitch is the brightness",
         idea: "The picture is sent point by point and line by line, like a very slow fax. A pitch of 1,500 Hz is black, 2,300 Hz is white, and everything between is a shade. Short beeps at 1,200 Hz show where a line begins. The parts of each colour come one after the other.\n\nOne picture takes a minute or two, but it fits through any radio made for voices.",
         reading: "The first beeps name the format, so the app knows how many lines will come and how long each one takes. Then it measures the pitch all the time and paints it.")
+    static let weatherMap = HowItWorks(name: "Weather map by fax", kind: "One tone, high for white and low for black",
+        idea: """
+        The weather service reads a finished map line by line, two lines a second, and turns each point into a pitch: 2,300 Hz for white, 1,500 Hz for black. Ships print it far out at sea, without any internet.
+
+        First a rough tone of five seconds switches the fax machines on. Then come black lines, each with a short white pulse, for half a minute. They show the machine where a line begins. After the map, another rough tone switches it off again. A map takes ten to twenty minutes.
+
+        The thin lines join places with the same air pressure. Where they crowd together, the wind is strong. H and T mark high and low pressure, because T stands for Tief, the German word for low. Thick lines with half circles are warm fronts, those with triangles cold fronts.
+        """,
+        reading: "The app follows the white pulses to learn where a line begins and how long it takes. This has to be very exact, or the whole map leans to one side. Then it measures the pitch 3,600 times a second and paints it. If you tune in halfway, it looks for the strip that stays white from line to line: that’s the edge of the paper.")
     static let orbits = HowItWorks(name: "Satellites on their way", kind: "Where they are, worked out from their orbits",
         idea: """
         A satellite falls around the Earth all the time. The ones shown here fly 400 to 1,500 km up and need about an hour and a half for one round. Meanwhile the Earth turns below them, so every round leads over other places, and a few times a day one of them comes over you.

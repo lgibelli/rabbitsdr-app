@@ -51,7 +51,7 @@ private struct FamousRow: View {
                 ForEach(onAir, id: \.what) { s in
                     HStack(spacing: 10) {
                         Text("On the air now: \(s.what)").fontWeight(.medium)
-                        ForEach(s.khz, id: \.self) { button($0 * 1e3, .am, "") }
+                        ForEach(s.khz, id: \.self) { button($0 * 1e3, s.mode, "") }
                     }
                 }
                 if !famous.slots.isEmpty, let next = famous.next(after: now) {

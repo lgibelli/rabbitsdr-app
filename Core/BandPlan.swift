@@ -148,6 +148,8 @@ enum BandPlan {
         var isNavy: Bool { name.hasPrefix("Submarine") }
         var isProject: Bool { name == "International beacon project" }
         var isClock: Bool { name.contains("time signal") }
+        /// Drawn line by line.
+        var isMap: Bool { name.hasPrefix("Weather maps") }
         /// Texts that the app can read, so it needs to keep no sound.
         var isText: Bool { teletype != nil || ["FT8", "FT4", "WSPR", "PSK31", "RTTY", "APRS", "ACARS", "packet"].contains { name.contains($0) } }
         /// Where people type to each other.
@@ -189,6 +191,8 @@ enum BandPlan {
         + digital("RTTY", .usb, 3.583, 3.5857, 7.043, 10.1445, 14.083, 14.0857, 14.0884, 18.107, 21.083, 21.0857, 21.0884, 28.083, 28.0857)
         + [490_000, 518_000].map { Landmark(hz: $0, name: "NAVTEX, safety messages for ships", category: .digital, mode: .cw, width: 300) }
         + [147_300, 4_583_000, 7_646_000, 10_100_800, 11_039_000, 14_467_300].map { Landmark(hz: $0, name: "Teletype, German weather service", category: .digital, mode: .cw, width: 300) }
+        // White is 425 Hz above the published frequency and black 425 Hz below, which a radio for voices turns into a tone if it's tuned 1.9 kHz lower.
+        + digital("Weather maps, German weather service", .usb, as: .image, 3.8531, 7.8781, 13.8806)
         + digital("Pictures (SSTV)", .lsb, as: .image, 3.735, 7.165) + digital("Pictures (SSTV)", .usb, as: .image, 14.230, 21.340, 28.680) + [
             .init(hz: 60_000, name: "MSF time signal, England", category: .beacon, mode: .cw, width: 150),
             .init(hz: 77_500, name: "DCF77 time signal, Frankfurt", category: .beacon, mode: .cw, width: 200),

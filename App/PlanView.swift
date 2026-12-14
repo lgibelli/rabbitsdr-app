@@ -122,7 +122,12 @@ private struct JobRow: View {
     private func text(_ can: Bool, _ on: Bool) -> String {
         if !can { return "The Airspy HF+ stops at 260 MHz. This needs an RTL-SDR." }
         if !on { return job == .voices ? "Conversations aren’t recorded." : "Left out, so the others have their turn more often." }
-        if job == .pictures, let p = model.nextPass { return p.rises <= Date() ? "One is passing until \(moment(p.sets)). Meanwhile nothing else is received." : "The next one passes at \(p.begins). Meanwhile nothing else is received." }
+        if job == .pictures {
+            let pass = model.nextPass.map { $0.rises <= Date() ? "A satellite is passing until \(moment($0.sets))." : "The next satellite passes at \($0.begins)." }
+            let map = model.watchesMaps ? WeatherMaps.next(after: Date()).map { "The next weather map comes at \(moment($0))." } : nil
+            let all = [pass, map].compactMap(\.self)
+            if !all.isEmpty { return all.joined(separator: " ") + " Meanwhile nothing else is received." }
+        }
         return job.about
     }
 }
@@ -213,7 +218,7 @@ extension Job {
         case .messages: "FT8, WSPR, PSK31, RTTY, packet radio, teletype. Stations on FT8 take turns of 15 seconds."
         case .beacons: "Their names, the clocks, and the 18 world beacons every 40 minutes"
         case .stations: "Their names, the text they send, and a minute of each to play"
-        case .pictures: "Weather satellites, when they pass"
+        case .pictures: "Weather satellites, when they pass" + (WeatherMaps.timetable == nil ? "" : ", and a weather map four times a day")
         case .sensors: "Thermometers and tyres at 433.92 MHz, a minute at a time"
         case .planes: "At 1090 MHz, twelve seconds at a time"
         case .ships: "At 162 MHz, twenty seconds at a time"

@@ -27,6 +27,8 @@ struct Recording: Identifiable, Codable, Equatable {
     /// Played at least once, like an opened letter.
     var heard = false
     var note: String?
+    /// A weather map that came by short-wave fax.
+    var isMap: Bool { kind == .picture && name.hasPrefix("Weather maps") }
     /// The low tone a repeater sent, in hertz.
     var tone: Double?
     /// Pressed on somebody's radio, to control a repeater.

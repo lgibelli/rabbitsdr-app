@@ -154,7 +154,7 @@ final class RecordingTests: XCTestCase {
         XCTAssertEqual(vatican.next(after: utc(14, 3, 0))?.starts, utc(14, 5, 0))
         XCTAssertTrue(vatican.onAir(DateComponents(calendar: .init(identifier: .gregorian), timeZone: .gmt, year: 2027, month: 4, day: 5, hour: 17, minute: 20).date!).isEmpty)
         for f in all { for p in f.places { XCTAssertTrue(AirspySource.covers(p.hz), "\(f.name) \(p.hz)") } }
-        XCTAssertEqual(all.count, 15); XCTAssertEqual(vatican.slots.count, 33)
+        XCTAssertEqual(all.count, 16); XCTAssertEqual(vatican.slots.count, 33)
         XCTAssertEqual(all.first { $0.name == "Weather satellites" }?.places.map(\.hz).sorted(), BandPlan.weatherSatellites.sorted())
         for f in all { XCTAssertNotNil(NSImage(systemSymbolName: f.symbol, accessibilityDescription: nil), f.symbol) }
     }

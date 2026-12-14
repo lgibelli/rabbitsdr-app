@@ -76,6 +76,8 @@ final class AppModel {
     /// Days until recordings outside the library are deleted.
     /// Nil means never asked, and that means yes.
     var watchesSatellites = UserDefaults.standard.object(forKey: "satellites") as? Bool ?? true { didSet { UserDefaults.standard.set(watchesSatellites, forKey: "satellites"); scanner?.watchSatellites(watchesSatellites); settle(); planPasses() } }
+    /// Weather maps by short-wave fax. They come only while satellites and pictures have their turn as well.
+    var watchesMaps = UserDefaults.standard.object(forKey: "maps") as? Bool ?? true { didSet { UserDefaults.standard.set(watchesMaps, forKey: "maps"); settle() } }
     private(set) var satellite: (signal: String, state: WeatherSatellite.State, at: Date)?
     var keepDays = max(1, UserDefaults.standard.integer(forKey: "keepDays")) { didSet { UserDefaults.standard.set(keepDays, forKey: "keepDays"); store.days = keepDays; store.tidy(); mail.days = keepDays; mail.tidy() } }
     /// The general settings for the sound. A frequency can have its own, see `habits`.
@@ -614,7 +616,7 @@ final class AppModel {
         case .picture(let p):
             picture = (s.id, s.hz, p, Date())
             if p.progress >= 1 {
-                store.add(Recording(id: p.id, kind: .picture, hz: s.hz, mode: s.mode, name: s.name.isEmpty ? "Picture" : s.name, band: s.band, category: s.category, start: Date(), seconds: 0, snr: s.snr, text: p.note ?? "Picture in \(p.mode) format"), picture: p)
+                store.add(Recording(id: p.id, kind: .picture, hz: s.hz, mode: s.mode, name: p.mode == Fax.mode && !s.name.hasPrefix("Weather maps") ? "Weather maps" : s.name.isEmpty ? "Picture" : s.name, band: s.band, category: s.category, start: Date(), seconds: 0, snr: s.snr, text: p.note ?? "Picture in \(p.mode) format"), picture: p)
             }
         case .guidance(let g): guidance[s.id] = g
         case .clock(let t): clock = (t, Date().timeIntervalSince(t)); tell { [place] in $0.heardClock(t, s, from: place, at: Date()) }
@@ -634,7 +636,7 @@ final class AppModel {
     /// Messages from around the frequency being listened to.
     func explanation(_ s: Signal) -> HowItWorks {
         if isAirport(s) { return .airport }
-        return .of(s, read: s.id == picked?.id ? messages(around: s).first?.kind : nil, guidance: guidance(s), picture: picture?.signal == s.id)
+        return .of(s, read: s.id == picked?.id ? messages(around: s).first?.kind : nil, guidance: guidance(s), picture: picture.flatMap { $0.signal == s.id ? $0.picture : nil })
     }
     /// What was measured just now, or else the last time.
     func guidance(_ s: Signal) -> Guidance? { guidance[s.id] ?? s.direction }
@@ -877,6 +879,8 @@ final class AppModel {
         if let focus, sensorWatch != nil, !hasItsOwn(focus) { jobs = [focus] }
         // The messages page explicitly allows weather satellite passes between slots.
         if focus == .messages, watchesSatellites { jobs.insert(.pictures) }
+        // A map takes too long for a page that has the receiver for itself.
+        scanner?.watchMaps(watchesMaps && focus == nil)
         scanner?.prefer(digital: focus == .messages)
         scanner?.share(jobs, converted: converted * 1e6)
         // Whoever listens live isn't interrupted. It comes back to this afterwards.

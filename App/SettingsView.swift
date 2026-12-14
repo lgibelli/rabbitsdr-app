@@ -29,6 +29,10 @@ struct SettingsView: View {
                     else { Text("For the times when satellites pass, and for how far planes, ships and stations are from you. It stays on this Mac.") }
                 }.font(.callout).foregroundStyle(.secondary)
             }
+            Section("Weather maps") {
+                Toggle("Receive the newest map four times a day", isOn: $model.watchesMaps)
+                Text("The German weather service sends maps to ships by short-wave fax. The app takes the one with highs, lows and fronts over the North Atlantic and Europe, at \(WeatherMaps.mainTimes.map { $0.formatted(date: .omitted, time: .shortened) }.formatted()). Each takes twenty minutes, and nothing else is received meanwhile. While you use the receiver for something else, or a page keeps it, the map has to wait. It comes only if Satellites and pictures are switched on under Now.").font(.callout).foregroundStyle(.secondary)
+            }
             Section("Fresh lists") {
                 Toggle("Get them once a day", isOn: $model.getsLists)
                 Text("The orbits of satellites change from day to day, and other lists now and then: which satellites work, where the beacons for aircraft are, and when famous stations are on the air. The app gets them from sdrspy.com, or the orbits from celestrak.org if that doesn’t answer. It sends nothing about you or what you receive. New beacons count from the next start on.").font(.callout).foregroundStyle(.secondary)

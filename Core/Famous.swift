@@ -5,11 +5,11 @@ import Foundation
 struct Famous: Identifiable, Equatable, Decodable {
     struct Slot: Equatable, Decodable {
         let from: Int, to: Int          // minutes after midnight UTC
-        let khz: [Double], what: String
+        let khz: [Double], mode: Mode, what: String
         /// 1 is Monday. Empty means every day.
         let days: Set<Int>
 
-        private enum Key: String, CodingKey { case from, to, what, khz, days }
+        private enum Key: String, CodingKey { case from, to, what, khz, mode, days }
         init(from decoder: any Swift.Decoder) throws {
             let c = try decoder.container(keyedBy: Key.self)
             func minutes(_ k: Key) throws -> Int {
@@ -18,7 +18,7 @@ struct Famous: Identifiable, Equatable, Decodable {
                 return p[0] * 60 + p[1]
             }
             from = try minutes(.from); to = try minutes(.to)
-            khz = try c.decode([Double].self, forKey: .khz); what = try c.decode(String.self, forKey: .what)
+            khz = try c.decode([Double].self, forKey: .khz); mode = try c.decodeIfPresent(Mode.self, forKey: .mode) ?? .am; what = try c.decode(String.self, forKey: .what)
             days = try c.decodeIfPresent(Set<Int>.self, forKey: .days) ?? []
         }
     }
@@ -61,7 +61,7 @@ struct Famous: Identifiable, Equatable, Decodable {
         let isSound = all.allSatisfy { f in
             (1...80).contains(f.name.count) && (1...40).contains(f.group.count) && f.story.count < 1_200 && f.tip.count < 600 && (f.news?.text.count ?? 0) < 600
                 && f.places.count < 20 && f.places.allSatisfy { isPlace($0.hz / 1e3) && $0.mode != .none && $0.label.count < 40 } && f.slots.count < 200
-                && f.slots.allSatisfy { s in s.from < s.to && !s.khz.isEmpty && s.khz.count < 8 && s.khz.allSatisfy(isPlace) && s.days.allSatisfy((1...7).contains) && s.what.count < 80 }
+                && f.slots.allSatisfy { s in s.from < s.to && !s.khz.isEmpty && s.khz.count < 8 && s.khz.allSatisfy(isPlace) && s.mode != .none && s.days.allSatisfy((1...7).contains) && s.what.count < 80 }
         }
         return isSound ? all : nil
     }
@@ -78,9 +78,11 @@ struct Famous: Identifiable, Equatable, Decodable {
         return slots.filter { now >= $0.from && now < $0.to && ($0.days.isEmpty || $0.days.contains(day)) }
     }
     func next(after date: Date = Date()) -> (slot: Slot, starts: Date)? {
-        for step in 1...(7 * 24 * 12) {
-            let t = Date(timeIntervalSince1970: (date.timeIntervalSince1970 / 300).rounded(.down) * 300 + Double(step) * 300)
-            if let s = onAir(t).first(where: { s in !onAir(t.addingTimeInterval(-300)).contains { $0.from == s.from && $0.what == s.what } }) { return (s, t) }
+        let midnight = (date.timeIntervalSince1970 / 86_400).rounded(.down) * 86_400
+        for day in 0...7 {
+            let all = slots.map { ($0, Date(timeIntervalSince1970: midnight + Double(day * 86_400 + $0.from * 60))) }
+            // A programme may be split in two that follow each other, so being on the air is checked as well.
+            if let (slot, starts) = all.filter({ $0.1 > date && onAir($0.1).contains($0.0) }).min(by: { $0.1 < $1.1 }) { return (slot, starts) }
         }
         return nil
     }

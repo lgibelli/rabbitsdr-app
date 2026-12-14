@@ -104,6 +104,9 @@ struct DecodedView: View {
         let name = BandPlan.landmark(near: s.hz)?.name ?? s.name
         if name == "WSPR" { return "Stations begin with every even minute and need almost two minutes. The first result comes after one full turn." }
         if name.contains("FT8") || name.contains("FT4") { return "Stations take turns of 15 seconds. The first result comes after one full turn." }
+        if name.hasPrefix("Weather maps") {
+            return "A map appears here line by line, two lines a second." + (WeatherMaps.timetable?.next().map { " The next one begins at \($0.starts.formatted(date: .omitted, time: .shortened)): \($0.slot.what)." } ?? "")
+        }
         if name.contains("SSTV") { return "A picture appears here as soon as somebody sends one." }
         return "Messages are short bursts. They appear here as they arrive."
     }
@@ -149,7 +152,7 @@ struct ImagesPage: View {
     var body: some View {
         let past = model.images, now = model.incoming
         VStack(spacing: 0) {
-            PageHeader(Subject.images.title, part == .pictures ? "What radio amateurs send each other by short wave, and what weather satellites see." : "Where amateurs send pictures. Between two of them it’s often quiet for hours.", about: .sstv) {
+            PageHeader(Subject.images.title, part == .pictures ? "What radio amateurs send each other by short wave, weather maps for ships, and what weather satellites see." : "Where amateurs send pictures. Between two of them it’s often quiet for hours.", about: .sstv) {
                 PartPicker(part: $part) { $0 == .pictures ? past.count : model.listed(Choice(subject: .images)).count }
             }
             Divider()
@@ -164,7 +167,7 @@ struct ImagesPage: View {
         let next = model.passes(after: Date()).first { $0.rises > Date() }
         return "Amateurs send pictures to each other by short wave, mostly on 14.230 MHz and during the day. Each takes one or two minutes. "
             + (next.map { "A weather satellite sends a picture of what it flies over, and the next one passes from \($0.begins) to \(moment($0.sets)). " } ?? "Weather satellites send a picture of what they fly over, a few times a day. ")
-            + "The app watches for both."
+            + "The app watches for both, and four times a day it receives a weather map that the German weather service sends to ships."
     }
 }
 
@@ -181,7 +184,7 @@ private struct ImageGrid: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 210, maximum: 340), spacing: 16, alignment: .top)], alignment: .leading, spacing: 18) {
                     if let now { ArrivingTile(picture: now, height: 190) }
                     ForEach(past) { r in
-                        ImageTile(recording: r, height: 190, isChosen: chosen == r.id.uuidString, says: saysWho ? megahertz(r.hz) + (r.category == .satellite ? ", weather satellite" : ", sent by an amateur") : nil).id(r.id.uuidString)
+                        ImageTile(recording: r, height: 190, isChosen: chosen == r.id.uuidString, says: saysWho ? megahertz(r.hz) + (r.category == .satellite ? ", weather satellite" : r.isMap ? ", weather map" : ", sent by an amateur") : nil).id(r.id.uuidString)
                     }
                 }
                 .padding(16)
@@ -339,13 +342,15 @@ private struct TeletypeView: View {
 
 private struct PictureView: View {
     let picture: Picture
+    private var isMap: Bool { picture.mode == Fax.mode }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let image = picture.image { Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit).frame(maxHeight: 420) }
             VStack(alignment: .leading, spacing: 8) {
-                Text(picture.progress < 1 ? "Receiving a picture" : "Picture received").font(.title2.weight(.semibold))
-                Text("\(picture.mode), \(picture.width) by \(picture.height) points").foregroundStyle(.secondary)
-                if picture.progress < 1, let note = picture.note { HStack { ProgressView().controlSize(.small); Text(note) }; Text("The satellite sends it line by line as it flies. It is kept when the pass is over.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                Text(isMap ? picture.progress < 1 ? "Receiving a weather map" : "Weather map received" : picture.progress < 1 ? "Receiving a picture" : "Picture received").font(.title2.weight(.semibold))
+                // While it arrives, a map is shown at half its size.
+                if !isMap || picture.progress == 1 { Text("\(picture.mode), \(picture.width) by \(picture.height) points").foregroundStyle(.secondary) }
+                if picture.progress < 1, let note = picture.note { HStack { ProgressView().controlSize(.small); Text(note) }; Text(isMap ? "Two lines a second. The map is kept when it’s complete, or when you stop." : "The satellite sends it line by line as it flies. It is kept when the pass is over.").foregroundStyle(.secondary).frame(maxWidth: 300, alignment: .leading) }
                 else if picture.progress < 1 { ProgressView(value: picture.progress).frame(width: 220) } else { Text("It is under All recordings, where you can save or share it.").foregroundStyle(.secondary) }
             }
         }

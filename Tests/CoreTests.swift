@@ -393,7 +393,7 @@ final class CoreTests: XCTestCase {
     func testDetectorFindsEachStationOnceAtItsFrequency() {
         for s in DemoSource.stations where s.mode != .lrpt {
             let centre = Scanner.windows.min { abs($0 - s.hz) < abs($1 - s.hz) }!
-            let radio = DemoSource(realtime: false, epoch: Date(timeIntervalSince1970: 1_800_000_720))      // RWM is silent for one minute in thirty
+            let radio = DemoSource(realtime: false, epoch: Date(timeIntervalSince1970: 1_800_002_520))      // RWM is silent for one minute in thirty, and the weather map for half of eight
             radio.tune(centre)
             var near: [Detection] = []
             // Digital stations pause between messages.

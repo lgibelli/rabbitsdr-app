@@ -128,6 +128,7 @@ enum Decoders {
     static func suitable(for s: Signal, live: Bool = false, emit: @escaping (Decoded) -> Void) -> [Decoder] {
         let mark = BandPlan.landmark(near: s.hz), band = BandPlan.band(at: s.hz)
         switch s.mode {
+        case .usb where mark?.isMap == true: return [Fax(title: WeatherMaps.title, emit: emit)]
         case .usb, .lsb:
             var out: [Decoder] = []
             if s.mode == .usb {
@@ -137,6 +138,8 @@ enum Decoders {
             }
             if mark?.isTyping == true || live && band?.category == .ham && mark?.isText != true { out.append(TypingReader(dial: s.hz, isLower: s.mode == .lsb, emit: emit)) }
             if live || out.isEmpty && band?.category == .ham { out.append(SSTV(emit: emit)) }
+            // Other weather services send maps as well. Away from the known places it waits for the tone at the beginning.
+            if live, s.mode == .usb, s.hz < 30e6 { out.append(Fax(joins: false, emit: emit)) }
             return out
         case .nfm:
             guard live || band?.category == .ham || band?.category == .satellite || mark?.category == .digital else { return [] }

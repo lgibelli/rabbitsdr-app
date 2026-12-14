@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreText
 
 /// Delivers samples at `Rate.radio` around a chosen frequency.
 protocol RadioSource: AnyObject {
@@ -187,7 +188,7 @@ final class DemoSource: RadioSource {
         .init(hz: 7_125_000, mode: .lsb, level: -65, tone: 900, every: 20, lasts: 12), .init(hz: 9_420_000, mode: .am, level: -55, tone: 392),
         .init(hz: 14_250_000, mode: .usb, level: -68, tone: 800, every: 15, lasts: 10), .init(hz: 14_074_000, mode: .usb, level: -72, tone: 0, data: .ft8), .init(hz: 14_095_600, mode: .usb, level: -84, tone: 0, data: .wspr),
         .init(hz: 14_070_000, mode: .usb, level: -74, tone: 0, data: .psk), .init(hz: 14_083_000, mode: .usb, level: -72, tone: 0, data: .rtty),
-        .init(hz: 14_230_000, mode: .usb, level: -70, tone: 0, data: .picture), .init(hz: 144_800_000, mode: .nfm, level: -68, tone: 0, data: .packet), .init(hz: 77_500, mode: .cw, level: -60, tone: 0, data: .clock), .init(hz: 9_996_000, mode: .cw, level: -66, tone: 0, data: .pulses),
+        .init(hz: 14_230_000, mode: .usb, level: -70, tone: 0, data: .picture), .init(hz: 7_878_100, mode: .usb, level: -66, tone: 0, data: .map), .init(hz: 144_800_000, mode: .nfm, level: -68, tone: 0, data: .packet), .init(hz: 77_500, mode: .cw, level: -60, tone: 0, data: .clock), .init(hz: 9_996_000, mode: .cw, level: -66, tone: 0, data: .pulses),
         .init(hz: 88_500_000, mode: .wfm, level: -48, tone: 440, name: "DEMO ONE", text: "This station is made up", about: .init(type: 1, elsewhere: [91.8e6, 95.3e6, 101.7e6])), .init(hz: 91_200_000, mode: .wfm, level: -55, tone: 587, name: "Atlas FM", text: "Still not a real station", about: .init(type: 24)),
         .init(hz: 99_800_000, mode: .wfm, level: -40, tone: 659, name: "Fake Hit", text: "Now playing: a sine wave", about: .init(type: 10, elsewhere: [89.4e6])), .init(hz: 104_400_000, mode: .wfm, level: -52, tone: 494, name: "NoRadio", about: .init(type: 9, traffic: .distantPast)),
         .init(hz: 14_030_000, mode: .cw, level: -70, tone: 0, text: "CQ CQ DE DEMO DEMO K   "),
@@ -208,7 +209,7 @@ final class DemoSource: RadioSource {
     private static let rds = stations.map { $0.name.isEmpty ? [] : RDS.transmission(programme: 0xF000, name: $0.name, text: $0.text, info: $0.about) }
     private static let keying = stations.map { $0.text.isEmpty || $0.mode == .wfm ? [] : Morse.keying($0.text) }
     private static let noise: [Float] = (0..<400_000).map { _ in .random(in: -6e-5...6e-5) + .random(in: -6e-5...6e-5) }
-    private let realtime: Bool, epoch: Date?
+    let realtime: Bool, epoch: Date?
     private var started = Date()
     private var delivered = 0.0
 
@@ -335,7 +336,7 @@ final class DemoSource: RadioSource {
 
 /// Digital transmissions for the demo. Callsigns starting with Q belong to no country, and the positions are in the empty ocean at 0° north, 0° east.
 enum DemoData: Equatable {
-    case ft8, wspr, psk, rtty, picture, packet, clock, pulses
+    case ft8, wspr, psk, rtty, picture, map, packet, clock, pulses
     case beacon(bearing: Double)
     case teletype(Teletype.Kind)
 
@@ -370,6 +371,8 @@ enum DemoData: Equatable {
         case .picture:
             let p = Self.card
             return Self.pick(p, utc.truncatingRemainder(dividingBy: 50) * Self.rate)
+        case .map:
+            return Self.paper.level(at: utc.truncatingRemainder(dividingBy: Self.mapEvery)).map { (1, 2 * .pi * (1_900 + 425 * (2 * $0 - 1))) } ?? (0, 0)
         case .packet:
             let t = utc.truncatingRemainder(dividingBy: 7) * Rate.audio, x = Self.packets[Int(utc / 7) % Self.packets.count]
             return Int(t) < x.count ? (1, 2 * .pi * 3_000 * Double(x[Int(t)])) : (0, 0)
@@ -444,6 +447,13 @@ enum DemoData: Equatable {
         for (text, hz, level) in slot { for (i, v) in FT8.sound(text, hz: hz).enumerated() where i < mix.count { mix[i] += v * level * 0.5 } }
         return sideband(mix, rate: FT8.rate)
     }
+    private static let mapEvery = 480.0
+    private static let paper = DemoMap()
+    /// Real maps take up to twenty minutes. This one is sent twice as fast and has fewer lines.
+    static func mapSlot(at date: Date) -> WeatherMaps.Slot? {
+        let t = date.timeIntervalSince1970, begins = ((t + 60) / mapEvery).rounded(.down) * mapEvery
+        return t > begins + 20 ? nil : .init(title: DemoMap.title, begins: Date(timeIntervalSince1970: begins), ends: Date(timeIntervalSince1970: begins + paper.seconds))
+    }
     private static let packets: [[Float]] = [
         Packet.frame(from: "Q1DEM-9", to: "APRS", via: ["WIDE1-1"], info: "!0000.20N/00000.40E>090/036Made-up car, driving on water"),
         Packet.frame(from: "Q3NOT-13", to: "APRS", info: "!0001.00S/00002.00W_220/004g005t071r000p000P000h64b10132"),
@@ -459,6 +469,51 @@ enum DemoData: Equatable {
         let k = v / 156
         return (60 + 190 * k, 70 + 85 * k, 140 - 45 * k)
     }, rate: Rate.audio)
+}
+
+/// The demo's weather map: invented highs and lows over invented coasts.
+final class DemoMap {
+    static let title = "The weather of nowhere", width = 1_809, height = 780
+    private let ink: [UInt8]
+    var seconds: Double { 5 + 28 + Double(Self.height) * 0.25 + 9 }
+    func level(at t: Double) -> Double? { Fax.level(at: t, lines: Self.height, width: Self.width, each: 0.25) { x, y in Double(ink[y * Self.width + x]) / 255 } }
+
+    init() {
+        let w = Self.width, h = Self.height, centres: [(x: Double, y: Double, p: Double, size: Double)] = [(430, 250, 34, 260), (1_020, 430, -46, 210), (1_530, 210, 26, 240), (700, 700, 18, 200), (1_500, 640, -22, 170)]
+        func pressure(_ x: Double, _ y: Double) -> Double { centres.reduce(1_011 + 0.004 * (x - 900)) { $0 + $1.p * exp(-((x - $1.x) * (x - $1.x) * 0.7 + (y - $1.y) * (y - $1.y)) / (2 * $1.size * $1.size)) } }
+        func land(_ x: Double, _ y: Double) -> Double { sin(x / 170 + 1.3 * sin(y / 140)) + sin(y / 120 + 0.9 * sin(x / 210)) + 0.35 * sin(x / 31 + y / 47) + 0.25 * sin(y / 23 - x / 39) - 0.95 }
+        var dots = [UInt8](repeating: 255, count: w * h)
+        // Lines of equal pressure every 4 hPa, and coasts in a finer line.
+        var above = [(Int, Bool)](repeating: (0, false), count: w)
+        for y in 0..<h {
+            var left = (0, false)
+            for x in 0..<w {
+                let here = (Int((pressure(Double(x), Double(y)) / 4).rounded(.down)), land(Double(x), Double(y)) > 0)
+                if x > 0, y > 0 {
+                    if here.0 != left.0 || here.0 != above[x].0 { for k in 0..<3 where x >= k { dots[y * w + x - k] = 0; dots[(y - 1) * w + x - k] = 0 } }
+                    if here.1 != left.1 || here.1 != above[x].1, (x + y) % 5 < 3 { dots[y * w + x] = 0; dots[y * w + x - 1] = 0 }
+                }
+                left = here; above[x] = here
+            }
+        }
+        dots.withUnsafeMutableBytes { raw in
+            guard let c = CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return }
+            func write(_ text: String, _ size: Double, _ x: Double, _ y: Double) {
+                let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.init(kCTFontAttributeName as String): CTFontCreateWithName("Helvetica-Bold" as CFString, size, nil), .init(kCTForegroundColorAttributeName as String): CGColor(gray: 0, alpha: 1)]))
+                let box = CTLineGetBoundsWithOptions(line, [])
+                c.setFillColor(gray: 1, alpha: 1); c.fill(CGRect(x: x - 8, y: Double(h) - y - 8, width: box.width + 16, height: size + 8))
+                c.textPosition = CGPoint(x: x, y: Double(h) - y); CTLineDraw(line, c)
+            }
+            for p in centres { write(p.p > 0 ? "H" : "L", 70, p.x - 24, p.y + 10); write("\(Int(pressure(p.x, p.y).rounded()))", 30, p.x - 32, p.y + 52) }
+            write("DEMO WEATHER SERVICE", 34, 100, 84)
+            write("THE WEATHER OF NOWHERE, AND HOW IT WILL PROBABLY STAY", 26, 100, 124)
+            write("PLEASE DO NOT SAIL BY THIS MAP", 26, 1_240, 750)
+            // The margin is white, as on real maps, where the pulses at the beginning are.
+            c.setFillColor(gray: 1, alpha: 1); c.fill(CGRect(x: 0, y: 0, width: 68, height: h)); c.fill(CGRect(x: 0, y: h - 16, width: w, height: 16)); c.fill(CGRect(x: 0, y: 0, width: w, height: 8))
+            c.setStrokeColor(gray: 0, alpha: 1); c.setLineWidth(5); c.stroke(CGRect(x: 70, y: 10, width: w - 74, height: h - 26))
+        }
+        ink = dots
+    }
 }
 
 /// Weather for the demo's satellite: invented coasts under invented clouds.

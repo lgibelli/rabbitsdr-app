@@ -61,6 +61,9 @@ final class Scanner {
     init(source: RadioSource, loops: LoopStore, recordings: RecordingStore? = nil, known: [Signal] = [], channels: [Channel] = [], plan: ChatterPlan = .init(), skipFirstSweep: Bool = false, callbacks: Callbacks) {
         self.source = source
         windows = Self.windows(for: source)
+        WeatherMaps.isDemo = source is DemoSource
+        // In tests the demo runs faster than any timetable.
+        if let demo = source as? DemoSource { findMap = { demo.realtime ? DemoData.mapSlot(at: $0) : nil } }
         self.loops = loops
         self.recordings = recordings
         self.callbacks = callbacks
@@ -323,6 +326,9 @@ final class Scanner {
         case .picture(let p) where s.mode == .lrpt:
             guard p.progress >= 1 else { return }
             s.text = p.note
+        case .picture(let p) where p.mode == Fax.mode:
+            s.text = p.progress < 1 ? "Receiving a map, \(p.note ?? "")" : p.note
+            prove(&s)
         case .picture(let p): s.text = p.progress < 1 ? "Receiving a picture, \(p.mode), \(Int(p.progress * 100)) %" : "Sent a picture, \(p.mode)"
         case .guidance(.bearing(let degrees, _, _)): s.text = "You are \(Compass.name(degrees)) of this beacon (\(Int(degrees.rounded()) % 360)°)"; s.name = "VOR beacon"
         case .guidance(.landing(let side, _)): s.text = abs(side) < 0.1 ? "You are on the runway line" : "You are to the \(side < 0 ? "left" : "right") of the runway line"; s.name = "Landing beam (ILS)"
@@ -472,6 +478,7 @@ final class Scanner {
 
     /// Half a second every 40 s: is one of them above the horizon? They pass a few times a day, for ten minutes or so.
     private func satelliteLook() -> Bool {
+        guard mapLook() else { return false }
         let now = Date()
         guard now > satelliteDue, !interrupted, canWatchSatellites else { return true }
         satelliteDue = now.addingTimeInterval(40)
@@ -516,6 +523,77 @@ final class Scanner {
         // Something that looks like a satellite but never gives a picture doesn't get every second look.
         if satellite.lines == 0 { satelliteRests[hz] = Date().addingTimeInterval(120) }
         return true
+    }
+
+    // MARK: Weather maps
+
+    /// Which map is due at a moment.
+    var findMap: (Date) -> WeatherMaps.Slot? = WeatherMaps.due
+    private var wantsMaps = true, mapsDone: [String: Date] = [:], mapDue = Date.distantPast
+    func watchMaps(_ on: Bool) { lock.withLock { wantsMaps = on } }
+    /// A map takes up to twenty minutes. Looking at another page in the meantime doesn't end it, only somebody who needs the
+    /// receiver does, or who doesn't want pictures.
+    private var wantsMapNow: Bool { lock.withLock { wantsMaps && !isStopped && !isPaused && !wantsSensors && wantsCrafts == nil && target == nil && jobs.contains(.pictures) } }
+
+    /// Four times a day the German weather service sends a map of the weather as it is, at fixed times. If one is due, it's received.
+    private func mapLook() -> Bool {
+        let now = Date()
+        guard now > mapDue else { return true }
+        mapDue = now.addingTimeInterval(5)
+        guard wantsMapNow, !interrupted, let slot = findMap(now) else { return true }
+        if let done = mapsDone[slot.title], now.timeIntervalSince(done) < 8 * 3_600 { return true }
+        // The pictures of a satellite can't be had later. Most maps are repeated.
+        if lock.withLock({ wantsSatellites && passes?.contains { $0.contains(now) } == true }) { return true }
+        while slot.begins.timeIntervalSinceNow > 3 {
+            guard !interrupted else { return true }
+            if canSweep { guard sweepNext() else { return false } } else { Thread.sleep(forTimeInterval: 0.05) }
+        }
+        // Whoever was in the middle of something has to tune again afterwards.
+        defer { satelliteDue = Date() }
+        var places = WeatherMaps.places.filter { source.reaches($0 + 100_000) }
+        let limit = Date(timeIntervalSinceNow: 60)
+        while Date() < limit, !places.isEmpty, wantsMapNow {
+            // The same map is sent on all of them, so the strongest is enough.
+            callbacks.activity(.decoding(places[0], "a weather map"), nil)
+            var best: (hz: Double, snr: Float, noise: Float)?
+            for hz in places {
+                source.tune(hz + 100_000)
+                guard let x = collect(blocks: 20) else { return false }
+                let spectrum = fft.power(x), bin = Rate.radio / Double(spectrum.count), from = spectrum.count / 2 + Int((1_300 - 100_000) / bin), quiet = Detector.quietLevel(spectrum)
+                let snr = dB(spectrum[from...(from + Int(1_200 / bin))].max()! / quiet)
+                if snr > max(12, best?.snr ?? 0) { best = (hz, snr, noisePerHertz(quiet, hz + 100_000)) }
+            }
+            guard let best else { continue }
+            guard let lines = mapVisit(best.hz, best.noise, until: slot.ends) else { return false }
+            // Two lines a second.
+            if Double(lines) > slot.ends.timeIntervalSince(slot.begins) * 1.2 { mapsDone[slot.title] = Date(); return true }
+            if lines > 60 { return true }       // it got lost on the way, so it's worth another try
+            places.removeAll { $0 == best.hz }
+        }
+        // Nothing to be heard today.
+        if wantsMapNow { mapDue = slot.ends }
+        return true
+    }
+    /// How many lines it received. Nil if the receiver is gone.
+    private func mapVisit(_ hz: Double, _ noise: Float, until end: Date) -> Int? {
+        let began = Date(), mark = BandPlan.landmark(near: hz)!, id = "\(Int((hz / 100).rounded()))-\(mark.mode.rawValue)"
+        callbacks.activity(.decoding(hz, "a weather map"), nil)
+        source.tune(hz + 100_000)
+        let t = tap(signals[id] ?? Signal(id: id, hz: hz, mode: mark.mode, name: mark.name, band: BandPlan.band(at: hz)?.name ?? "", category: mark.category, snr: 10, firstSeen: began, lastSeen: began), hz + 100_000)
+        let fax = t.decoders.first as! Fax
+        var tick = 0, lines = 0
+        while wantsMapNow, Date() < end.addingTimeInterval(60) {
+            guard let x = source.read() else { return nil }
+            _ = t.process(x, noise: noise)
+            tick += 1
+            if tick % 100 == 0 { _ = t.take(); mergeFinishedLoops(); publish() }     // the sound isn't kept
+            let state = fax.state
+            lines = max(lines, state.lines)
+            if state.step == .waiting, lines > 0 || Date().timeIntervalSince(began) > 45 { break }
+        }
+        fax.finish()
+        mergeFinishedLoops()
+        return lines
     }
 
     // MARK: Very long waves
@@ -763,7 +841,7 @@ final class Scanner {
             if slow { wsprDue = now.addingTimeInterval(digitalOnly ? 480 : 1_200); end = Date(timeIntervalSince1970: begin + WSPRReader.enough + 0.2) }
         }
         guard !interrupted else { return true }
-        let marks = BandPlan.landmarks.filter { $0.isData && $0.teletype == nil && !$0.name.contains("AIS") && !$0.name.contains("VDL2") && !$0.name.contains("SSTV") && abs($0.hz - place.centre) < Detector.usable }
+        let marks = BandPlan.landmarks.filter { $0.isData && $0.teletype == nil && !$0.name.contains("AIS") && !$0.name.contains("VDL2") && $0.category != .image && abs($0.hz - place.centre) < Detector.usable }
         callbacks.activity(.decoding(place.centre, slow ? "WSPR" : place.slot ? "FT8" : place.centre > 140e6 ? "APRS" : "ACARS"), nil)
         source.tune(place.centre)
         guard let x = collect(blocks: 5) else { return false }
@@ -1039,7 +1117,7 @@ final class Scanner {
         let near = signals.values.filter { worthRecording($0) && abs($0.hz - centre) < 290_000 }
         let known = signals.values.nearest(to: hz, mode)
         let band = BandPlan.band(at: hz)
-        let mine = known ?? Signal(id: Signal.byHand, hz: hz, mode: mode, name: BandPlan.landmark(near: hz)?.name ?? "", band: band?.name ?? "", category: band?.category ?? .other, snr: 0, firstSeen: Date(), lastSeen: Date())
+        let mine = known ?? Signal(id: Signal.byHand, hz: hz, mode: mode, name: BandPlan.landmark(near: hz)?.name ?? "", band: band?.name ?? "", category: BandPlan.landmark(near: hz)?.category ?? band?.category ?? .other, snr: 0, firstSeen: Date(), lastSeen: Date())
         byHand = known == nil ? mine : nil
         defer { byHand = nil }
         let me = tap(mine, centre, live: true)

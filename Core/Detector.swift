@@ -76,7 +76,7 @@ struct Signal: Identifiable, Codable, Equatable {
     static let byHand = "manual"
     var isByHand: Bool { id == Self.byHand }
     /// Nothing but short texts that the app reads: FT8, FT4, WSPR, packet radio and ACARS. Their sound isn't worth keeping.
-    var isOnlyText: Bool { BandPlan.landmark(near: hz).map { $0.isText && $0.mode == mode } ?? false }
+    var isOnlyText: Bool { BandPlan.landmark(near: hz).map { ($0.isText || $0.isMap) && $0.mode == mode } ?? false }
 }
 
 struct Detection {
