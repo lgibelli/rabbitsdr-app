@@ -13,7 +13,7 @@ struct Visits {
     private func isNew(_ s: Signal, _ now: Date) -> Bool { s.loop == nil && now.timeIntervalSince(tried[s.id] ?? .distantPast) > 1_800 }
     /// How much would be missed if this one went unrecorded.
     private static func appeal(_ s: Signal) -> Double {
-        let kind: Double = s.category == .other || s.category == .beacon ? 1 : s.mode == .wfm ? 8 : 4
+        let kind: Double = [.other, .cb, .beacon].contains(s.category) ? 1 : s.mode == .wfm ? 8 : 4
         return s.snr > 20 ? kind : kind / 4
     }
 

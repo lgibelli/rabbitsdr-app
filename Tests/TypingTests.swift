@@ -27,12 +27,14 @@ final class TypingTests: XCTestCase {
         var phase = 0.0
         return (0..<Int(Double(steps.count) * 0.011 * rate)).map { i in phase += 2 * .pi * (hz + (steps[min(steps.count - 1, Int(Double(i) / rate / 0.011))] ? 85 : -85)) / rate; return Float(sin(phase)) }
     }
-    private func read(_ x: [Float], lower: Bool = false, live: ((String) -> Void)? = nil) -> [Message] {
+    /// A busy Mac reads in larger pieces, and a fast one in small ones.
+    private func read(_ x: [Float], lower: Bool = false, pieces seconds: Double = 1.1, live: ((String) -> Void)? = nil) -> [Message] {
         var got: [Message] = []; let lock = NSLock()
         let r = TypingReader(dial: 14_070_000, isLower: lower) { if case .message(let m) = $0 { lock.withLock { got.append(m) } } }
-        for i in stride(from: 0, to: x.count, by: 1_200) {
-            r.hear(Array(x[i..<min(x.count, i + 1_200)]), at: start.addingTimeInterval(Double(i + 1_200) / rate))
-            if i % 13_200 == 0 { r.wait(); if let live, let t = r.text { live(t) } }
+        let n = Int(seconds * rate)
+        for i in stride(from: 0, to: x.count, by: n) {
+            r.hear(Array(x[i..<min(x.count, i + n)]), at: start.addingTimeInterval(Double(i + n) / rate))
+            r.wait(); if let live, let t = r.text { live(t) }
         }
         r.finish()
         return got.sorted { $0.time < $1.time }
@@ -96,6 +98,9 @@ final class TypingTests: XCTestCase {
         for k in 0..<8 { x += rtty("\n" + turns[k % 4] + "\n", 1_200) + silence(2 + 0.2 * Double(k)) }
         let whole = noisy(x + silence(10), 12)
         XCTAssertEqual(read(whole).map(\.text), turns + turns)
+        for seconds in [1.1, 2.2, 3.3, 5, 8] {      // however much there is to read at a time
+            XCTAssertEqual(read(whole, pieces: seconds).map(\.text), turns + turns, "\(seconds) s at a time")
+        }
         for seconds in [31.0, 37, 43, 49] {      // wherever the visit ends
             let got = read(Array(whole.prefix(Int(seconds * rate)))).map(\.text)
             XCTAssertGreaterThanOrEqual(got.count, 3); XCTAssertEqual(Array(got.dropLast()), Array((turns + turns).prefix(got.count - 1)), "\(seconds) s")

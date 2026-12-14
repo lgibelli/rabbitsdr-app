@@ -73,6 +73,8 @@ struct SubjectPage: View {
         case .beacons: BeaconPage(isForAircraft: false)
         case .people: PeoplePage()
         case .data: DataPage()
+        case .images: ImagesPage()
+        case .cb: list("Radio for everybody, without an exam, on 40 channels around 27 MHz. Mostly the neighbourhood and passing trucks. Conversations are under People talking too.", .citizens)
         case .localRadio: list("The stations on the towers around you, on FM and DAB. FM stations say their name and often what they play.", .radio)
         case .worldRadio: list("Long, medium and short wave, from the next country to other continents. More of them come in after dark.", .broadcast)
         case .unknown: list("Signals at places with no single use, so the app can’t say what they are. Many come from chargers and lamps in the house.", nil)
@@ -239,6 +241,7 @@ extension Subject {
         switch self {
         case .sensors: "thermometer.medium"
         case .localRadio: Category.radio.symbol
+        case .cb: Category.cb.symbol
         case .aircraft: "airplane"
         case .ships: "ferry"
         case .satellites: Category.satellite.symbol
@@ -246,6 +249,7 @@ extension Subject {
         case .beacons: Category.beacon.symbol
         case .people: "bubble.left.and.bubble.right"
         case .data: "text.bubble"
+        case .images: Category.image.symbol
         case .unknown: Category.other.symbol
         }
     }
@@ -253,12 +257,14 @@ extension Subject {
         switch self {
         case .sensors: Job.sensors.color
         case .localRadio, .worldRadio: Category.radio.color
+        case .cb: Category.cb.color
         case .aircraft: Category.aircraft.color
         case .ships: Job.ships.color
         case .satellites: Category.satellite.color
         case .beacons: Category.beacon.color
         case .people: Category.ham.color
         case .data: Category.digital.color
+        case .images: Category.image.color
         case .unknown: Category.other.color
         }
     }

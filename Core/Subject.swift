@@ -18,13 +18,14 @@ enum Distance: CaseIterable {
 
 /// What there is to find, whatever technique carries it. Every signal belongs to exactly one.
 enum Subject: String, CaseIterable, Identifiable {
-    case sensors, localRadio, aircraft, ships, satellites, worldRadio, beacons, people, data, unknown
+    case sensors, localRadio, cb, aircraft, ships, satellites, worldRadio, beacons, people, data, images, unknown
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .sensors: "Sensors nearby"
         case .localRadio: "Local radio"
+        case .cb: "CB radio"
         case .aircraft: "Aircraft"
         case .ships: "Ships"
         case .satellites: "Satellites"
@@ -32,6 +33,7 @@ enum Subject: String, CaseIterable, Identifiable {
         case .beacons: "Beacons and clocks"
         case .people: "People talking"
         case .data: "Messages and data"
+        case .images: "Pictures"
         case .unknown: "Not identified"
         }
     }
@@ -39,9 +41,9 @@ enum Subject: String, CaseIterable, Identifiable {
     var distance: Distance? {
         switch self {
         case .sensors: .close
-        case .localRadio, .aircraft, .ships, .satellites: .sight
+        case .localRadio, .cb, .aircraft, .ships, .satellites: .sight
         case .worldRadio, .beacons: .horizon
-        case .people, .data, .unknown: nil
+        case .people, .data, .images, .unknown: nil
         }
     }
     static func all(_ r: Distance?) -> [Subject] { allCases.filter { $0.distance == r } }
@@ -52,7 +54,9 @@ enum Subject: String, CaseIterable, Identifiable {
         switch c {
         case .radio: return Distance.of(hz) == .horizon ? .worldRadio : .localRadio
         case .ham: return .people
+        case .cb: return .cb
         case .digital: return .data
+        case .image: return .images
         case .aircraft: return .aircraft
         case .satellite: return .satellites
         // Those for aircraft belong to them, however far their waves go.

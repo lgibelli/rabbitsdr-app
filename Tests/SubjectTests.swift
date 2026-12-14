@@ -7,7 +7,7 @@ final class SubjectTests: XCTestCase {
         for (mhz, s) in [(98.5, Subject.localRadio), (227.36, .localRadio), (0.198, .worldRadio), (1.215, .worldRadio), (9.6, .worldRadio),
                          (121.5, .aircraft), (131.725, .aircraft), (113.0, .aircraft), (0.35, .aircraft), (5.6, .aircraft), (243, .aircraft),
                          (156.8, .ships), (161.975, .ships), (137.1, .satellites), (145.8, .satellites), (14.1, .beacons), (0.0775, .beacons), (10, .beacons),
-                         (7.1, .people), (145.5, .people), (27.205, .people), (446.00625, .people), (160.5, .ships), (150.2, .people),
+                         (7.1, .people), (145.5, .people), (27.205, .cb), (14.23, .images), (446.00625, .people), (160.5, .ships), (150.2, .people),
                          (14.074, .data), (144.8, .data), (0.518, .data), (0.0183, .data), (433.5, .unknown), (12.6, .unknown)] as [(Double, Subject)] {
             XCTAssertEqual(subject(mhz), s, "\(mhz) MHz")
         }

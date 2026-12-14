@@ -15,11 +15,18 @@ struct Signal: Identifiable, Codable, Equatable {
     var times = 1
     /// A bare carrier: nothing to hear, often interference made by electronics nearby or the receiver.
     var bare = false
+    /// Made by the receiver itself.
+    var own: Bool?
     var loop: Loop?
     /// What the transmission itself says it is: a station's name, a beacon's identifier.
     var station: String?
-    /// The latest text it sent.
-    var text: String?
+    /// The latest text it sent, and when that was. Something may be on the air again later without anything readable in it.
+    var text: String? { didSet { said = text == nil ? nil : Date() } }
+    private(set) var said: Date?
+    /// A snapshot is different from a new message event, which may repeat the same text.
+    mutating func learnText(_ snapshot: String) {
+        if snapshot != text { text = snapshot }
+    }
     /// FM only: names received so far. Some stations scroll messages through the name field,
     /// so the name is the one that keeps coming back.
     var names: [String: Int]?
@@ -27,6 +34,10 @@ struct Signal: Identifiable, Codable, Equatable {
     var about: StationInfo?
     /// Aircraft navigation only: where the receiver is, as seen from there, when it was measured last.
     var guidance: Guidance?
+    /// When that was.
+    var guided: Date?
+    /// Whether a recording is from the visit in which the direction was measured. If not, the beacon may not be in it at all.
+    func isGuided(in loop: Loop) -> Bool { guided.map { $0 > loop.recorded.addingTimeInterval(-loop.seconds - 15) && $0 < loop.recorded.addingTimeInterval(15) } ?? false }
     /// The same for signals saved by an earlier version, which kept only the sentence in the list.
     var direction: Guidance? {
         guidance ?? text?.firstMatch(of: /^You are .* of this beacon \((\d{1,3})°\)$/).flatMap { Double($0.1) }.map { .bearing($0, spread: 0, turn: .init()) }
@@ -52,11 +63,12 @@ struct Signal: Identifiable, Codable, Equatable {
     }
     var playable: Bool { mode != .none }
     /// There is something to hear or to read, or at least it is known what it is. The rest is mostly interference.
-    var hasContent: Bool { loop != nil || text != nil || station != nil || !bare && !name.isEmpty && name != band }
+    var hasContent: Bool { own != true && (loop != nil || text != nil || station != nil || !bare && !name.isEmpty && name != band) }
     /// On the air now, and found more than once. It may still get its recording.
     func isHere(now: Date = Date()) -> Bool { !bare && times > 1 && now.timeIntervalSince(lastSeen) < 600 }
     /// Being in a satellite band doesn't make something a satellite.
     var title: String {
+        if category == .cb, name == band, let n = BandPlan.channelCB(hz) { return "\(name), channel \(n)" }
         guard category == .satellite, name == band, station == nil, text == nil else { return name }
         return "Unknown, in the \(band.prefix(1).lowercased())\(band.dropFirst(1)) band".replacingOccurrences(of: "satellites band", with: "satellite band")
     }
@@ -69,6 +81,8 @@ struct Signal: Identifiable, Codable, Equatable {
 
 struct Detection {
     var hz: Double, mode: Mode, name: String, band: String, category: Category, snr: Float, bare: Bool, tolerance: Double
+    /// It comes from the receiver itself.
+    var own = false
 }
 
 /// A switching power supply sends narrow lines at equal distances, its switching frequency, up to hundreds of megahertz.
@@ -146,7 +160,10 @@ struct Detector {
     let floor: Float
     private let bin: Double
 
-    init(spectrum: [Float], centre: Double, knownFloor: Float? = nil) {
+    private let crystal: Double?
+
+    init(spectrum: [Float], centre: Double, knownFloor: Float? = nil, crystal: Double? = nil) {
+        self.crystal = crystal
         let edges = centre - Detector.usable...centre + Detector.usable
         let isFull = BandPlan.bands.contains { $0.category == .radio && $0.range.overlaps(edges) }
         self.spectrum = isFull ? spectrum : Comb.without(spectrum) { offset in
@@ -191,7 +208,25 @@ struct Detector {
         return near.reduce(0.0) { $0 + Double(spectrum[$1]) * frequency($1) } / max(total, 1e-30)
     }
 
-    func find() -> [Detection] {
+    func find() -> [Detection] { heard().map(owned) }
+
+    /// The receiver counts every frequency in turns of its own crystal, so a multiple of it shows up at exactly the right place,
+    /// however wrong the crystal is. With a voice or data on it, it's somebody else. Among the beacons for aircraft, only their
+    /// name tells.
+    private func owned(_ d: Detection) -> Detection {
+        guard let crystal, d.hz > crystal / 2, abs(d.hz - (d.hz / crystal).rounded() * crystal) <= 300, d.bare || d.mode == .cw || isTone(d.hz), !(108e6...117.975e6).contains(d.hz) else { return d }
+        var d = d
+        d.own = true; d.bare = true; d.name = "Made by the receiver itself"; d.category = .other
+        return d
+    }
+
+    /// Nearly all of the power within 8 kHz sits in one spot, not counting the noise.
+    private func isTone(_ hz: Double) -> Bool {
+        let noise = min(mean(hz - 12_000, width: 6_000), mean(hz + 12_000, width: 6_000)), all = (mean(hz, width: 8_000) - noise) * Float(8_000 / bin)
+        return all > 0 && (peak(hz, within: 400).level - noise) * Spectrum.noiseBandwidth > 0.6 * all
+    }
+
+    private func heard() -> [Detection] {
         let lo = centre - Detector.usable, hi = centre + Detector.usable
         var out: [Detection] = []
         for band in BandPlan.bands where band.range.upperBound > lo && band.range.lowerBound < hi {

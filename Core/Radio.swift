@@ -19,11 +19,14 @@ protocol RadioSource: AnyObject {
     /// Stops the receiver from turning itself up and down, until it's tuned again. What `read` delivers stays as large as
     /// it was, so that strengths can be compared. False if this receiver can't do that.
     func turn(to reach: Reach) -> Bool
+    /// The frequency of the crystal it runs on. It hears multiples of it as steady tones, whatever the antenna does.
+    var crystal: Double? { get }
 }
 
 extension RadioSource {
     func tuneToPlanes() -> Double? { nil }
     func turn(to reach: Reach) -> Bool { false }
+    var crystal: Double? { nil }
     func covers(_ hz: Double) -> Bool { coverage.contains { $0.contains(hz) } }
     /// Whether everything around this centre arrives. The lowest window reaches below what any receiver hears.
     func reaches(_ centre: Double) -> Bool { covers(centre) && covers(centre + Detector.usable) && (centre < 2 * Detector.usable || covers(centre - Detector.usable)) }

@@ -4,7 +4,7 @@ import SwiftUI
 struct MessagesPage: View {
     @Environment(AppModel.self) private var model
     @AppStorage("map") private var showsMap = true
-    @AppStorage("mapSpan") private var span = Span.hour
+    @AppStorage("mapSpan") private var span = Span.day
     @State private var band = ""
     @State private var chosen: String?
     @State private var remote = WorldMap.Remote()
@@ -15,8 +15,6 @@ struct MessagesPage: View {
     enum Span: String, CaseIterable, Identifiable {
         case quarter = "Last 15 minutes", hour = "Last hour", day = "Last day", all = "Everything"
         var id: String { rawValue }
-        /// What comes after “Nothing”.
-        var words: String { switch self { case .quarter: "in the last 15 minutes"; case .hour: "in the last hour"; case .day: "in the last day"; case .all: "yet" } }
         var start: Date { switch self { case .quarter: Date(timeIntervalSinceNow: -900); case .hour: Date(timeIntervalSinceNow: -3_600); case .day: Date(timeIntervalSinceNow: -86_400); case .all: .distantPast } }
     }
 
@@ -65,18 +63,22 @@ struct MessagesPage: View {
         .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(15)); now = Date() } }
     }
 
-    /// The page counts all messages, so when the time chosen leaves none, it says where they are.
+    /// An empty page while older messages are waiting looks as if nothing had ever been read.
     @ViewBuilder private func table(_ list: [Message]) -> some View {
-        if span != .all, let newest = model.messages.first {
-            let n = model.messages.count
-            MessagesView(messages: list, waiting: "Nothing \(span.words)", detail: (n == 1 ? "There is one older message, from " : "There are \(n) older ones. The newest is from ") + "\(clock(newest.time)). New ones appear here as soon as they are complete.",
-                         more: ("Show Everything", { span = .all }), pick: pick)
+        if list.isEmpty, let last = model.messages.first {
+            ContentUnavailableView {
+                Label(band.isEmpty ? "Nothing in the \(span.rawValue.lowercased())" : "Nothing here in the \(span.rawValue.lowercased())", systemImage: "text.bubble")
+            } description: { Text(model.messages.count == 1 ? "There is one older message, from \(clock(last.time))." : "There are \(model.messages.count) older messages, the latest from \(clock(last.time)).") }
+            actions: {
+                let wider = Span.allCases.first { $0.start < last.time } ?? .all
+                Button("Show \(wider == .all ? "Everything" : "the \(wider.rawValue)")") { band = ""; span = wider }
+            }
         } else { MessagesView(messages: list, pick: pick) }
     }
 
     private func summary(_ t: Traffic) -> String {
         let n = t.stations.count, l = t.links.count
-        if n == 0 { return t.unplaced == 0 ? "No stations \(span.words)" : "\(t.unplaced) \(t.unplaced == 1 ? "station" : "stations"), none of them said where it is" }
+        if n == 0 { return t.unplaced == 0 ? (model.messages.isEmpty ? "No stations yet" : "No stations in this time") : "\(t.unplaced) \(t.unplaced == 1 ? "station" : "stations"), none of them said where it is" }
         return "\(n) \(n == 1 ? "station" : "stations") on the map, \(l) \(l == 1 ? "exchange" : "exchanges")" + (t.unplaced > 0 ? ". \(t.unplaced) more didn’t say where they are." : "")
     }
 

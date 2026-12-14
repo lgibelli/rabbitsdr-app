@@ -23,7 +23,7 @@ struct TodayPage: View {
                     group("Close by", .close, "Small transmitters in and around the house. After a hundred metres or so their signal is gone.") { thermometer; tyres }
                     group("In line of sight", .sight, "Above 30 MHz, waves travel straight. You receive what your antenna could see: towers, ships, planes, satellites.") { localRadio(counts); aircraft(counts); ships(counts); satellites }
                     group("Over the horizon", .horizon, "Below 30 MHz, waves follow the ground or bounce off layers high in the air. How far depends on the hour.") { worldRadio(counts); beacons; famous(time.date) }
-                    group("Near and far", nil, "People and computers use every kind of wave.") { people; data; unknown(counts) }
+                    group("Near and far", nil, "People and computers use every kind of wave.") { people; data; images; unknown(counts) }
                 }
                 .padding(20)
             }
@@ -141,6 +141,12 @@ struct TodayPage: View {
         Tile(.data, big: left(.messages) != nil ? "Left out" : "\(traffic.messages) in the last hour", text: left(.messages) ?? (traffic.farthest.map { "The farthest station is \(kilometres($0)) away. " } ?? "FT8, WSPR, PSK31, RTTY, packet radio and teletype. ") + (model.doing == .messages ? "The receiver is here right now." : "")) {
             if left(.messages) != nil { include(.messages) }
         } open: { go(.data) }
+    }
+    private var images: some View {
+        let all = model.images, last = all.first
+        return Tile(.images, big: plural(all.count, "picture", "pictures"), text: last.map { "The latest came \(ago($0.start)), \($0.category == .satellite ? "from a weather satellite" : "from a radio amateur")." } ?? "Amateurs send some by short wave, and weather satellites from above.") {
+            if let last { Button("Show the Picture") { NSWorkspace.shared.open(model.file(last)); model.mark([last], heard: true) } }
+        } open: { go(.images) }
     }
     private func unknown(_ n: [Subject: Int]) -> some View {
         Tile(.unknown, big: plural(n[.unknown] ?? 0, "signal", "signals"), text: "At places with no single use. Many come from chargers and lamps in the house.") {} open: { go(.unknown) }

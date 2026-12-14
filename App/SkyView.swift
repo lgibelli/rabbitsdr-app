@@ -43,7 +43,6 @@ struct SatellitePage: View {
             case .signals: SignalsView(Choice(subject: .satellites))
             }
         }
-        .onAppear { if model.arrive(.picture) != nil { part = .pictures } }
     }
     private var credit: some View {
         // OpenStreetMap asks for this credit, always visible, with a link to its licence.

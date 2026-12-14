@@ -159,6 +159,7 @@ private struct Sidebar: View {
         case .satellites: return off(.pictures) ?? model.nextPass.map { Text($0.rises <= Date() ? "now" : moment($0.rises)) }
         case .people: let new = model.newConversations; return new > 0 ? Text("\(new) new") : off(.voices)
         case .data: return off(.messages) ?? number(model.messages.count)
+        case .images: return number(model.images.count)
         default: return number(counts[s] ?? 0)
         }
     }
@@ -318,7 +319,7 @@ struct SignalList: View {
                         if marked.isEmpty { rows(others) } else if !others.isEmpty { Section("Other signals") { rows(others) } }
                     }
                 }
-                .listStyle(.plain).scrollContentBackground(.hidden)
+                .listStyle(.plain).scrollContentBackground(.hidden).id(model.asked)
             }
         }
     }
@@ -333,6 +334,7 @@ struct SignalList: View {
                 .help("Somebody transmitted, or something nearby caused interference, but it was gone before it could be recorded.")
             Button(model.showsAll ? "Hide" : "Show") { model.showsAll.toggle() }.buttonStyle(.link)
         }
+        if !onlyMarked, let n = model.waiting(choice) { Waiting(new: n).padding(.leading, 12) }
     }
 
     @ViewBuilder private var controls: some View {
@@ -348,7 +350,17 @@ struct SignalList: View {
     }
 }
 
-private struct SignalRow: View {
+/// Brings in what has arrived since a line was clicked.
+struct Waiting: View {
+    @Environment(AppModel.self) private var model
+    let new: Int
+    var body: some View {
+        Button(new > 0 ? "Show \(new) New" : "Sort Again") { model.showNew() }.buttonStyle(.link).fixedSize()
+            .help("Since you clicked a line, the list stays as it is, so that the line doesn’t move away. This brings it up to date.")
+    }
+}
+
+struct SignalRow: View {
     @Environment(AppModel.self) private var model
     let signal: Signal
     @State private var over = false
@@ -436,6 +448,7 @@ private struct SignalRow: View {
             else if s.name.components(separatedBy: ", ").contains(t) { name = s.name }
             else { name = "\(s.name), identifies as \(t)" + (isLost ? ", place unknown" : "") }
         }
+        else if s.own == true { name = s.title }
         else if s.bare { name = "\(s.title): carrier only, probably interference" }
         else if !s.playable { name = "\(s.title), too wide for this receiver to play" }
         else { name = s.mode == .wfm ? s.name : "\(s.title), \(s.mode.title)" }
@@ -444,7 +457,11 @@ private struct SignalRow: View {
     /// What it said last, as text.
     @ViewBuilder private func says(_ s: Signal) -> some View {
         if let text = s.text {
-            Text(text.onOneLine).font(s.mode == .cw ? .callout.monospaced() : .callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(s.mode == .cw ? .head : .tail).help(text)
+            // The time on the right says when something was on the air last, which may be long after the last text.
+            let old = s.said.flatMap { s.lastSeen.timeIntervalSince($0) > 120 ? "At \(clock($0)): " : nil }
+            (Text(old ?? "").font(.callout) + Text(text.onOneLine).font(s.mode == .cw ? .callout.monospaced() : .callout)).foregroundStyle(.secondary)
+                .lineLimit(1).truncationMode(s.mode == .cw && old == nil ? .head : .tail)
+                .help(old == nil ? text : "Received \(clock(s.said!)). Since then something was on the air here, but nothing could be read.\n\n\(text)")
         } else if let words = model.words(s) {
             Text(words).font(.callout).foregroundStyle(.secondary).lineLimit(isNarrow ? 1 : 2).multilineTextAlignment(.leading).help("\(words)\n\nWritten down by the Mac, so expect mistakes.")
         }
@@ -457,7 +474,7 @@ private struct SignalRow: View {
             if let loop = s.loop {
                 Label(length(loop.seconds), systemImage: "play.fill").labelStyle(.titleAndIcon).monospacedDigit()
                 Text(clock(loop.recorded)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
-            } else if s.playable, !s.bare, s.category != .digital, s.mode != .lrpt {
+            } else if s.playable, !s.bare, !s.category.isData, s.mode != .lrpt {
                 // Finding a signal takes a fifth of a second, recording it a visit of its own.
                 let gone = Date().timeIntervalSince(s.lastSeen) > 1_800
                 Text(gone ? "Not recorded" : "No recording yet").font(.caption).foregroundStyle(.tertiary)
@@ -475,7 +492,7 @@ struct BookmarkButton: View {
         let on = model.bookmarks.at(signal) != nil
         Button(on ? "Remove Bookmark" : "Bookmark", systemImage: on ? "bookmark.fill" : "bookmark") { model.bookmark(signal, !on) }
             .labelStyle(.iconOnly).buttonStyle(.borderless)
-            .help(on ? "Remove the bookmark" : "Bookmark this frequency. It’s then listed first, also while nothing is received there.")
+            .help(on ? "Remove the bookmark" : "Bookmark this frequency. It’s then listed first and in the library, also while nothing is received there.")
     }
 }
 

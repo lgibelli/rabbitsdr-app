@@ -16,8 +16,17 @@
 - Shows planes and ships around you on a map, with name, height, speed, direction and how far away they are. Planes (ADS-B) need an RTL-SDR, ships (AIS) work with both receivers. Ships were only tried with published messages and generated signals so far.
 - Shows satellites on a globe that you can turn: the weather satellites, the space station and the ham radio satellites that still work, with day and night. A list says how high each one stands above you, in which direction, how far away, on which frequency, and when it comes next. Click a pass to watch it in twelve seconds.
 - Gets the orbits, the list of working satellites, the list of aircraft beacons and the timetables of famous stations once a day from sdrspy.com, so they stay right without a new version. Before, the app got only the orbits of the weather satellites, from celestrak.org. You can switch it off in Settings.
+- Shows a direction beacon for aircraft (VOR) at work: its antenna turning, 180 times slower than in reality, with the beam, the north signal and both waves moving along, and its name in Morse code. If the direction was measured on an earlier visit and not in the recording you hear, it says so.
+- A page for pictures: those that amateurs send to each other (SSTV) and those of weather satellites, also while they arrive.
+- A page for CB radio, with the number of the channel and how it works. Before, it was under Everything else.
+- The page with the messages shows the last day, not just the last hour, and says so when there are only older ones. In the lists, a message that came earlier has its time.
 - Counts how many transmissions it receives on each frequency and how long they take together. People talking compares the frequencies, and the lists show the numbers below the time. Whatever never stops is left out: beacons, clocks, sensors, broadcasters. The count begins with the recordings you still have.
 - Shows the pulses of RWM, DCF77 and MSF next to the clock of your Mac, as both run, with the difference in thousandths of a second: how much of it is the way from the transmitter, and how much is left for the Mac’s clock. Only tried with generated signals so far.
+- Says when planes don’t know where they are. Where GPS is jammed, they send their name, height and speed but no position, and the map stayed empty without a reason.
+- Keeps a list as it is once you have clicked one of its lines. Before, each new recording pushed that line further down until it was out of sight. “Show 3 New” brings the list up to date.
+- Bookmarks have a page of their own, and the library shows them too.
+- Knows the steady tones that an RTL-SDR makes itself, at 144, 432, 864 MHz and other multiples of its crystal’s 28.8 MHz. They are no longer recorded or listed as Morse code.
+- Says when a message was received, if the signal was there again later without anything to read.
 - Shows Morse code as dots and dashes that light up while you hear them in a recording.
 - Shows the compass of an aircraft beacon and how it works while its recording plays, and remembers the direction. 0.1.0 showed them only with Tune In, and forgot the direction when you quit the app.
 - Shows the number that each tyre sensor sends.

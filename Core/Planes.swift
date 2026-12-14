@@ -35,6 +35,8 @@ enum ModeS {
         case place(isOdd: Bool, Int, Int, height: Double?, isOnGround: Bool, speed: Double?, course: Double?)
         case motion(speed: Double?, course: Double?, climb: Double?)
         case height(Double)
+        /// It sends what should be its position, but says that it doesn't know it.
+        case lost(height: Double?)
     }
 
     /// From a message that has passed its check.
@@ -44,6 +46,9 @@ enum ModeS {
         guard format == 17 || format == 18 && b[0] & 7 < 3, b.count == 14 else { return .seen }
         let type = number(b, 32, 5)
         switch type {
+        case 0:
+            let h = number(b, 40, 12)
+            return .lost(height: height(of: (h & 0xFC0) << 1 | h & 0x3F))
         case 1...4:
             let signs = Array("?ABCDEFGHIJKLMNOPQRSTUVWXYZ????? ???????????????0123456789??????")
             let name = String((0..<8).map { signs[number(b, 40 + 6 * $0, 6)] }).trimmingCharacters(in: .whitespaces)
@@ -147,6 +152,11 @@ enum ModeS {
         let high = 360 / (isOdd ? 59.0 : 60), a = Int((full * wrap(y, high) / high).rounded()), seen = high * (Double(a) / full + (y / high).rounded(.down))
         let wide = 360 / Double(max(1, zones(seen) - (isOdd ? 1 : 0))), b = Int((full * wrap(x, wide) / wide).rounded()), n = (feet + 1_000) / 25
         return sealed(packed([(17, 5), (5, 3), (id, 24), (11, 5), (0, 3), (n >> 4, 7), (1, 1), (n & 15, 4), (0, 1), (isOdd ? 1 : 0, 1), (a & 0x1FFFF, 17), (b & 0x1FFFF, 17)]))
+    }
+    /// Without a position, because it doesn't know it.
+    static func lost(_ id: Int, feet: Int) -> [UInt8] {
+        let n = (feet + 1_000) / 25
+        return sealed(packed([(17, 5), (5, 3), (id, 24), (0, 5), (0, 3), (n >> 4, 7), (1, 1), (n & 15, 4), (0, 36)]))
     }
     static func name(_ id: Int, _ name: String, kind: Int = 3) -> [UInt8] {
         let signs = Array("?ABCDEFGHIJKLMNOPQRSTUVWXYZ????? ???????????????0123456789")
@@ -297,6 +307,7 @@ struct Planes {
         switch h.news {
         case .seen: break
         case .height(let m): c.height = m
+        case .lost(let m): c.lost = h.time; c.height = m ?? c.height
         case .name(let n, let t): c.name = n; c.type = t ?? c.type
         case .motion(let v, let d, let u): c.speed = v ?? c.speed; c.course = d ?? c.course; c.climb = u
         case .place(let isOdd, let y, let x, let height, let isOnGround, let speed, let course):

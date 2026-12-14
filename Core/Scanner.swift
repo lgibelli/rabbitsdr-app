@@ -237,7 +237,7 @@ final class Scanner {
     }
 
     @discardableResult private func examine(_ spectrum: [Float], at centre: Double, quick: Bool = false) -> [Detection] {
-        let here = Detector(spectrum: spectrum, centre: centre, knownFloor: floors[centre])
+        let here = Detector(spectrum: spectrum, centre: centre, knownFloor: floors[centre], crystal: source.crystal)
         // Let the remembered noise floor rise slowly, so one lucky quiet moment doesn't stick.
         floors[centre] = min(here.floor * 1.1, Detector.quietLevel(spectrum))
         let found = here.find()
@@ -251,13 +251,15 @@ final class Scanner {
         if let old = signals.values.filter({ $0.band == d.band && abs($0.hz - d.hz) <= d.tolerance }).min(by: { abs($0.hz - d.hz) < abs($1.hz - d.hz) }) {
             var s = old
             s.snr = d.snr; s.lastSeen = now; s.times += 1
-            s.bare = old.bare && d.bare   // modulation heard once is enough
-            if s.station == nil, !s.bare || old.bare == d.bare { s.category = d.category; s.name = d.name; s.mode = d.mode }
+            // Once it has been read, it's somebody.
+            if d.own, s.station == nil, s.text == nil { s.own = true; s.bare = true } else { s.bare = old.bare && d.bare }   // modulation heard once is enough
+            if !s.bare { s.own = nil }
+            if s.station == nil, !s.bare || old.bare == d.bare || d.own { s.category = d.category; s.name = d.name; s.mode = d.mode }
             signals[s.id] = s
         } else {
             let id = "\(Int((d.hz / 100).rounded()))-\(d.mode.rawValue)"
             signals[id] = Signal(id: id, hz: d.hz, mode: d.mode, name: d.name, band: d.band, category: d.category,
-                                 snr: d.snr, firstSeen: now, lastSeen: now, bare: d.bare)
+                                 snr: d.snr, firstSeen: now, lastSeen: now, bare: d.bare, own: d.own ? true : nil)
         }
     }
 
@@ -305,7 +307,7 @@ final class Scanner {
     /// Writes what was decoded next to the signal it came from.
     private func take(_ d: Decoded, from source: Signal) {
         var s = signals[source.id] ?? (source.isByHand ? byHand : nil) ?? source
-        if case .guidance(let g) = d { s.guidance = g }
+        if case .guidance(let g) = d { s.guidance = g; s.guided = Date() }
         switch d {
         case .slot(let kind, let messages):
             guard !messages.isEmpty else { return }
@@ -358,7 +360,11 @@ final class Scanner {
         }
         else if let station { s.station = station; s.category = .beacon }
         else if let ear = tap.ear { identify(ear, &s, waiting: waiting) }
-        if let text { s.text = text; if tap.teletype != nil { prove(&s) } }
+        // Polling a decoder returns its previous text even during silence.
+        if let text {
+            s.learnText(text)
+            if tap.teletype != nil { prove(&s) }
+        }
         if s.isByHand { byHand = s } else { signals[s.id] = s }
     }
 
@@ -374,7 +380,7 @@ final class Scanner {
         guard c.call != nil || c.tone != nil else { return }
         channels[k] = c
         if let call = c.call { s.station = call }
-        if s.category == .ham { s.text = (c.call != nil ? "Repeater" : "Ham radio") + (c.tone.map { String(format: ", sends a low tone of %.1f Hz", $0) } ?? "") }
+        if s.category == .ham { s.learnText((c.call != nil ? "Repeater" : "Ham radio") + (c.tone.map { String(format: ", sends a low tone of %.1f Hz", $0) } ?? "")) }
     }
     private var calls: [Int: [String: Int]] = [:]
 
@@ -416,7 +422,7 @@ final class Scanner {
     private func audible() -> [Double: [Signal]] {
         let plan = currentPlan
         func elsewhere(_ s: Signal) -> Bool { plan.isOn && BandPlan.band(at: s.hz).flatMap(ChatterPlan.place).map(plan.places.contains) == true }
-        return Dictionary(grouping: signals.values.filter { worthRecording($0) && !elsewhere($0) && $0.category != .digital && !$0.isOnlyText }) { s in
+        return Dictionary(grouping: signals.values.filter { worthRecording($0) && !elsewhere($0) && !$0.category.isData && !$0.isOnlyText }) { s in
             windows.min { abs($0 - s.hz) < abs($1 - s.hz) }!
         }
     }
@@ -452,7 +458,7 @@ final class Scanner {
             t.decoders.forEach { $0.finish() }
             let sound = save(t, waiting: false), s = signals[t.signal.id] ?? t.signal
             // Unidentified hum is worth a look by the decoders, but not a recording of its own.
-            if s.category != .other || s.station != nil { archive(sound, .visit, of: s, from: start) }
+            if ![.other, .cb].contains(s.category) || s.station != nil { archive(sound, .visit, of: s, from: start) }
         }
         return true
     }
@@ -731,7 +737,7 @@ final class Scanner {
         guard !interrupted else { return true }
         // Places where something was read or at least heard lately come round more often.
         let now = Date()
-        func heard(_ p: Double) -> Bool { signals.values.contains { $0.category == .digital && abs($0.hz - p) < Detector.usable && now.timeIntervalSince($0.lastSeen) < 1_800 } }
+        func heard(_ p: Double) -> Bool { signals.values.contains { $0.category.isData && abs($0.hz - p) < Detector.usable && now.timeIntervalSince($0.lastSeen) < 1_800 } }
         let weights = Dictionary(uniqueKeysWithValues: Self.digitalPlaces.map { ($0.centre, digitalLuck[$0.centre, default: 0] > 0 ? 5.0 : heard($0.centre) ? 3 : 1) })
         let place = Self.digitalPlaces.filter { source.reaches($0.centre) }.max { a, b in
             func due(_ p: Double) -> Double { now.timeIntervalSince(digitalVisits[p] ?? began) * weights[p]! }
@@ -853,7 +859,7 @@ final class Scanner {
     private func worthFollowing(_ found: [Detection], _ plan: ChatterPlan) -> [Detection] {
         let now = Date()
         return found.filter { d in
-            guard plan.covers(d) else { return false }
+            guard plan.covers(d), !d.own else { return false }
             guard let c = channels[key(d.hz, d.mode)] else { return true }
             return c.restsUntil < now && (!c.isConstant(now: now) || plan.wants(d.hz))
         }
@@ -963,7 +969,7 @@ final class Scanner {
         private func search(_ n: Int, _ modes: Set<Mode>, looked: Bool = false) {
             var all = IQ()
             for x in recent.suffix(n) { all.re += x.re; all.im += x.im }
-            let spectrum = scanner.fft.power(all), found = Detector(spectrum: spectrum, centre: centre, knownFloor: scanner.floors[centre]).find()
+            let spectrum = scanner.fft.power(all), found = Detector(spectrum: spectrum, centre: centre, knownFloor: scanner.floors[centre], crystal: scanner.source.crystal).find()
             self.noise = self.noise * 0.9 + scanner.noisePerHertz(Detector.quietLevel(spectrum), centre) * 0.1
             add(scanner.worthFollowing(found.filter { modes.contains($0.mode) }, scanner.currentPlan))
             if looked {

@@ -29,6 +29,15 @@ struct KeyStrip: Equatable {
         rounds = isRefrain ? words.map { $0.letters.flatMap(\.marks) } : marks.isEmpty ? [] : [words.flatMap { $0.letters.flatMap(\.marks) }]
     }
 
+    /// The row for a name that is known, without the times it was sent.
+    init(name: String) {
+        let signs = Dictionary(Morse.alphabet.map { ($0.value, $0.key) }, uniquingKeysWith: { a, _ in a })
+        self.init([Morse.Word(text: name, from: 0, to: 0, letters: name.uppercased().compactMap { c in
+            signs[c].map { Morse.Letter(sign: c, marks: $0.map { Morse.Mark(from: 0, to: 0, isDash: $0 == "-") }) }
+        })])
+        rounds = []
+    }
+
     /// How many marks have begun at a moment of the recording, whether the last of them is still being sent, and how far
     /// along the row that is. Some seconds after a round the row is dark again, ready for the next one.
     func at(_ time: Double) -> (begun: Int, isOn: Bool, x: Double) {

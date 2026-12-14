@@ -169,6 +169,16 @@ final class DiaryTests: XCTestCase {
         d.tidy(days: 1, now: at(90_000)); XCTAssertTrue(d.entries.isEmpty)
     }
 
+    func testASignalKnowsWhenItsTextCame() throws {
+        var s = Signal(id: "t", hz: 7_074_000, mode: .usb, name: "FT8", band: "", category: .digital, snr: 10, firstSeen: Date(timeIntervalSince1970: 0), lastSeen: Date(timeIntervalSince1970: 0))
+        XCTAssertNil(s.said)
+        s.text = "1 message: CQ Q1DEM JJ00"; let said = try XCTUnwrap(s.said); XCTAssertEqual(said.timeIntervalSinceNow, 0, accuracy: 5)
+        s.learnText("1 message: CQ Q1DEM JJ00")
+        s.lastSeen = Date(); s.snr = 3; XCTAssertEqual(s.said, said)
+        XCTAssertEqual(try JSONDecoder().decode(Signal.self, from: JSONEncoder().encode(s)), s)
+        s.text = nil; XCTAssertNil(s.said)
+    }
+
     func testCallSignsTellTheCountry() {
         for (call, region) in [("IK2ABC", "IT"), ("DL1ABC", "DE"), ("W1AW", "US"), ("AB1CD", "US"), ("AP2ABC", "PK"), ("G4ABC", "GB"), ("2E0ABC", "GB"), ("HB9ABC", "CH"), ("HB0ABC", "LI"), ("3DA0RU", "SZ"), ("3D2AG", "FJ"), ("R3ABC", "RU"),
                                ("UT5ABC", "UA"), ("F/IK2ABC", "FR"), ("IK2ABC/P", "IT"), ("OE5XYZ-9", "AT"), ("BV2AB", "TW"), ("BA1AB", "CN"), ("9A1ABC", "HR"), ("OX3ABC", "GL"), ("S51ABC", "SI"), ("EA8ABC", "ES"), ("4U1UN", nil), ("Q1DEMO", nil), ("", nil)] {

@@ -7,6 +7,30 @@ final class CraftTests: XCTestCase {
     // MARK: Planes
 
     /// Examples from "The 1090 Megahertz Riddle" by Junzi Sun.
+    /// Where GPS is jammed, planes say so.
+    func testAPlaneThatDoesntKnowWhereItIs() {
+        let b = ModeS.lost(0xF0D001, feet: 31_000)
+        XCTAssertEqual(ModeS.rest(b), 0); XCTAssertEqual(b.count, 14)
+        guard case .lost(let h?) = ModeS.news(b) else { return XCTFail("\(ModeS.news(b))") }
+        XCTAssertEqual(h, 31_000 * 0.3048, accuracy: 8)
+        var planes = Planes(); let start = Date(timeIntervalSince1970: 1_800_000_000)
+        func say(_ b: [UInt8], _ t: Double) { planes.add(.init(id: 0xF0D001, news: ModeS.news(b), snr: 12, time: start.addingTimeInterval(t))) }
+        for k in 0..<4 { say(b, Double(k)) }
+        XCTAssertEqual(planes.all.count, 1); XCTAssertTrue(planes.all.values.first!.isLost); XCTAssertNil(planes.all.values.first!.latitude)
+        XCTAssertTrue(planes.all.values.whyNowhere.hasPrefix("This plane says it doesn’t know where it is."))
+        // Then it finds itself, and later loses its way again. The last place stays.
+        say(ModeS.position(0xF0D001, 25, -70, feet: 31_000, isOdd: false), 5); say(ModeS.position(0xF0D001, 25, -70, feet: 31_000, isOdd: true), 6)
+        XCTAssertFalse(planes.all.values.first!.isLost); XCTAssertEqual(planes.all.values.first!.latitude ?? 0, 25, accuracy: 0.01)
+        say(b, 7); XCTAssertTrue(planes.all.values.first!.isLost); XCTAssertNotNil(planes.all.values.first!.latitude)
+    }
+    func testWhyNobodyIsOnTheMap() {
+        func plane(_ id: String, name: String? = nil, lost: Bool = false) -> Craft { var c = Craft(id: id, kind: .plane); c.name = name; c.lost = lost ? Date() : nil; return c }
+        XCTAssertTrue([plane("A"), plane("B")].whyNowhere.contains("only answered a radar"))
+        XCTAssertEqual([plane("A", name: "TEST1"), plane("B")].whyNowhere, "Nobody has said where they are yet.")
+        XCTAssertTrue([plane("A", lost: true), plane("B"), plane("C")].whyNowhere.hasPrefix("1 of 3 planes says it doesn’t know where it is, the others"))
+        XCTAssertTrue([plane("A", lost: true), plane("B", lost: true)].whyNowhere.hasPrefix("All 2 planes say they don’t know where they are."))
+        XCTAssertEqual([Craft(id: "211000001", kind: .ship)].whyNowhere, "It hasn’t said where it is yet.")
+    }
     func testPublishedMessagesOfPlanes() {
         func news(_ hex: String) -> ModeS.News { let b = bytes(hex); XCTAssertEqual(ModeS.rest(b), 0, hex); return ModeS.news(b) }
         XCTAssertEqual(news("8D406B902015A678D4D220AA4BDA"), .name("EZY85MH", nil))
@@ -121,15 +145,22 @@ final class CraftTests: XCTestCase {
         hear(56, 10); hear(56, 15)
         XCTAssertEqual(ships.all[200_000_001]!.latitude!, 56, accuracy: 0.001)
     }
+    /// The same noise each time, because once in a while the checksum fits by accident.
+    private struct Dice: RandomNumberGenerator {
+        var seed: UInt64
+        mutating func next() -> UInt64 { seed &+= 0x9E37_79B9_7F4A_7C15; var z = seed; z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9; z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB; return z ^ (z >> 31) }
+        mutating func noise() -> Double { (-2 * log(Double.random(in: 1e-300..<1, using: &self))).squareRoot() * cos(2 * .pi * Double.random(in: 0..<1, using: &self)) }
+    }
     private func shipsRead(_ snr: Double, off: Double) -> (Int, wrong: Int) {
+        var dice = Dice(seed: 1)
         let ear = ShipReceiver(offset: -75_000), a = (pow(10, snr / 10) * 12_500 / Rate.radio).squareRoot()
         var right = 0, wrong = 0, clock = Date()
         let kinds = [AIS.details(200_000_001, name: "DEMO FERRY", type: 60, destination: "NOWHERE"), AIS.position(200_000_001, 54.3, 12.1, knots: 11, course: 200)], want = kinds.map { AIS.news($0)!.news }
         for k in 0..<30 {
             clock += 1      // the same message again at once would be taken for an echo
             let m = kinds[k % 3 == 0 ? 0 : 1]
-            let wave = AIS.sound(m, rate: Rate.radio), n = Rate.block * 8, begin = Int.random(in: 0..<n - wave.count)
-            var re = (0..<n).map { _ in 0.7071 * gaussian() }, im = (0..<n).map { _ in 0.7071 * gaussian() }, turn = 0.0
+            let wave = AIS.sound(m, rate: Rate.radio), n = Rate.block * 8, begin = Int.random(in: 0..<n - wave.count, using: &dice)
+            var re = (0..<n).map { _ in 0.7071 * dice.noise() }, im = (0..<n).map { _ in 0.7071 * dice.noise() }, turn = 0.0
             for (i, v) in wave.enumerated() { turn += (v - 75_000 + off) / Rate.radio; re[begin + i] += a * cos(2 * .pi * turn); im[begin + i] += a * sin(2 * .pi * turn) }
             for b in stride(from: 0, to: n, by: Rate.block) {
                 clock += 0.01

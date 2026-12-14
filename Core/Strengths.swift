@@ -6,7 +6,7 @@ struct Strengths: Equatable {
     static let any = 5, most = 40
     private(set) var saved: [String: Int]
     /// Versions before this had a page for each category.
-    private static let before: [String: [Subject]] = ["radio": [.localRadio, .worldRadio], "ham": [.people], "digital": [.data], "satellite": [.satellites], "beacon": [.beacons], "other": [.ships, .unknown]]
+    private static let before: [String: [Subject]] = ["radio": [.localRadio, .worldRadio], "ham": [.people], "digital": [.data], "image": [.images], "satellite": [.satellites], "beacon": [.beacons], "other": [.ships, .cb, .unknown]]
     init(_ old: [String: Int] = [:]) {
         saved = old.filter { Self.before[$0.key] == nil }
         for (name, subjects) in Self.before { if let v = old[name] { for s in subjects where saved[s.rawValue] == nil { saved[s.rawValue] = v } } }

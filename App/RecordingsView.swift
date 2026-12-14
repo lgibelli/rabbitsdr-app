@@ -51,12 +51,13 @@ struct PeoplePage: View {
     }
 
     private var conversations: some View {
-        let list = model.conversations, new = list.count { !$0.heard }, first = list.last { !$0.heard } ?? list.last
+        let (list, waiting) = model.listed(.subject(.people)), all = model.conversations, new = all.count { !$0.heard }, first = all.last { !$0.heard } ?? all.last
         return VStack(spacing: 0) {
             SpeechModelOffer()
             TwoLines {
                 distance
-                if !list.isEmpty, !isNarrow { Text("\(list.count) \(list.count == 1 ? "recording" : "recordings"), \(new == 0 ? "all heard" : "\(new) not heard yet")").foregroundStyle(.secondary).lineLimit(1) }
+                if !all.isEmpty, !isNarrow { Text("\(all.count) \(all.count == 1 ? "recording" : "recordings"), \(new == 0 ? "all heard" : "\(new) not heard yet")").foregroundStyle(.secondary).lineLimit(1) }
+                if waiting > 0 { Waiting(new: waiting) }
             } second: {
                 PlacesMenu()
                 // Like new mail: start with the oldest not heard yet and go on from there.
@@ -70,7 +71,7 @@ struct PeoplePage: View {
                         Section(dayTitle(d.day)) { ForEach(d.all) { RecordingRow(recording: $0, inLibrary: false).listRowInsets(rowInsets) } }
                     }
                 }
-                .listStyle(.plain).scrollContentBackground(.hidden)
+                .listStyle(.plain).scrollContentBackground(.hidden).id(model.asked)
             }
         }
     }
@@ -135,26 +136,35 @@ struct RecordingsView: View {
     @Environment(AppModel.self) private var model
     let page: AppModel.Page
 
+    private func rows(_ list: [Recording], _ inLibrary: Bool) -> some View { ForEach(list) { RecordingRow(recording: $0, inLibrary: inLibrary).listRowInsets(rowInsets) } }
+
     var body: some View {
-        let inLibrary = page == .library, list = inLibrary ? model.library : model.everything, sounds = list.filter { $0.kind != .picture }, new = sounds.last { !$0.heard }, unheard = list.count { !$0.heard }
+        let inLibrary = page == .library, (list, waiting) = model.listed(page), marked = inLibrary ? model.bookmarked(.all) : [], sounds = model.all(page).filter { $0.kind != .picture }, new = sounds.last { !$0.heard }, unheard = list.count { !$0.heard }
         VStack(spacing: 0) {
-            PageHeader(inLibrary ? "Library" : "All recordings", inLibrary ? "Saved recordings stay until you delete them." : "Everything recorded, conversations and all the rest. Deleted after \(model.keepDays == 1 ? "a day" : "\(model.keepDays) days") unless you save it.") {
+            PageHeader(inLibrary ? "Library" : "All recordings", inLibrary ? "What you want to keep: frequencies you bookmarked, and recordings you saved." : "Everything recorded, conversations and all the rest. Deleted after \(model.keepDays == 1 ? "a day" : "\(model.keepDays) days") unless you save it.") {
                 HStack(spacing: 12) {
                     if !list.isEmpty { Text("\(list.count) \(list.count == 1 ? "recording" : "recordings"), \(unheard == 0 ? "all heard" : "\(unheard) not heard yet")").foregroundStyle(.secondary) }
+                    if waiting > 0 { Waiting(new: waiting) }
                     if inLibrary { Button("Show in Finder") { model.showLibrary() } }
                     Button(new == nil ? "Play All" : "Play New", systemImage: "play.fill") { if let first = new ?? sounds.last { model.play(first) } }.disabled(sounds.isEmpty).help("Play one after another, oldest first")
                 }
             }
             Divider()
-            if list.isEmpty {
+            if list.isEmpty, marked.isEmpty {
                 Group {
                     if !model.query.isEmpty { ContentUnavailableView.search(text: model.query) }
-                    else if inLibrary { ContentUnavailableView("Nothing saved yet", systemImage: "books.vertical", description: Text("Press the books next to a recording to keep it for good.")) }
+                    else if inLibrary { ContentUnavailableView("Nothing saved yet", systemImage: "books.vertical", description: Text("Press the books next to a recording to keep it for good, or the bookmark next to a signal to find its frequency again.")) }
                     else { ContentUnavailableView("Nothing yet", systemImage: "waveform", description: Text(model.firstSweep == nil ? "Leave the app running and look again later." : "Recording starts after the first look around.")) }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                List { ForEach(list) { RecordingRow(recording: $0, inLibrary: inLibrary).listRowInsets(rowInsets) } }.listStyle(.plain).scrollContentBackground(.hidden)
+                List {
+                    if marked.isEmpty { rows(list, inLibrary) } else {
+                        Section("Bookmarked frequencies") { ForEach(marked) { SignalRow(signal: $0).listRowInsets(rowInsets) } }
+                        if !list.isEmpty { Section("Saved recordings") { rows(list, inLibrary) } }
+                    }
+                }
+                .listStyle(.plain).scrollContentBackground(.hidden).id(model.asked)
             }
         }
     }

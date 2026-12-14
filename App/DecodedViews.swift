@@ -6,16 +6,12 @@ struct MessagesView: View {
     var messages: [Message]
     var waiting = "Nothing read yet"
     var detail = "FT8 stations take turns of 15 seconds, WSPR stations of two minutes. What they send appears here once it is complete."
-    /// How to see more, where a filter hides it.
-    var more: (title: String, show: () -> Void)?
     /// What a click on a message does, if anything.
     var pick: ((Message) -> Void)?
     @State private var selected: UUID?
 
     var body: some View {
-        if messages.isEmpty {
-            ContentUnavailableView { Label(waiting, systemImage: "text.bubble") } description: { Text(detail) } actions: { if let more { Button(more.title, action: more.show) } }
-        } else {
+        if messages.isEmpty { ContentUnavailableView(waiting, systemImage: "text.bubble", description: Text(detail)) } else {
             VStack(spacing: 0) {
                 Table(messages, selection: $selected) {
                     TableColumn("Time") { m in
@@ -78,7 +74,7 @@ struct DecodedView: View {
             return s.mode == .cw && (mark?.isNavy == true || s.text != nil && mark?.isClock != true && mark?.teletype == nil) || mark?.isClock == true && model.ticking[s.id] != nil || !model.messages(around: s).isEmpty
         }
         if model.picture?.signal == s.id || !model.messages(around: s).isEmpty { return true }
-        return s.category == .digital || s.mode == .cw || s.mode == .lrpt || isTyped(s) || mark?.isData == true || mark?.name.contains("packet") == true
+        return s.category.isData || s.mode == .cw || s.mode == .lrpt || isTyped(s) || mark?.isData == true || mark?.name.contains("packet") == true
     }
     private static func isLive(_ s: Signal, _ model: AppModel) -> Bool { model.playing == .live && model.current?.id == s.id }
     /// Where people type to each other, or somebody does it right now.
@@ -89,7 +85,7 @@ struct DecodedView: View {
         let s = signal, live = Self.isLive(s, model), mark = BandPlan.landmark(near: s.hz)
         Group {
             if live, let p = model.picture, p.signal == s.id { PictureView(picture: p.picture) }
-            else if let g = model.guidance(s) { GuidanceView(guidance: g, station: s.station) }
+            else if let g = model.guidance(s) { GuidanceView(guidance: g, signal: s, isLive: live) }
             else if Self.isNavigation(s) {
                 note(live ? "Measuring your direction" : "Your direction isn’t known yet",
                      live ? "It takes a few seconds if this is a beacon and strong enough. Electronics nearby can look like one in the list, but send nothing to measure."
@@ -136,34 +132,102 @@ private struct SatelliteWaitView: View {
 struct SatellitePictures: View {
     @Environment(AppModel.self) private var model
     var body: some View {
-        let past = model.recordings.filter { $0.kind == .picture && $0.category == .satellite }
-        let now = model.picture.flatMap { p in model.satellite.flatMap { $0.signal == p.signal && p.picture.progress < 1 && Date().timeIntervalSince($0.at) < 30 ? p.picture : nil } }
-        if now != nil || !past.isEmpty {
+        let past = model.images.filter { $0.category == .satellite }, now = model.picture?.signal == model.satellite?.signal ? model.incoming : nil
+        if now != nil || !past.isEmpty { ImageGrid(past: past, now: now) } else {
+            ContentUnavailableView("No pictures yet", systemImage: "cloud.sun.rain", description: Text(model.watchesSatellites ? "The app takes one by itself when a weather satellite passes high enough. An antenna outdoors with a free view of the sky helps most." : "Receiving weather pictures is switched off in the receiver’s plan, under Now."))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+/// Everything that came as a picture, whoever sent it, and the frequencies where more may come.
+struct ImagesPage: View {
+    enum Part: String, CaseIterable { case pictures = "Pictures", signals = "Signals" }
+    @Environment(AppModel.self) private var model
+    @AppStorage("imagesPart") private var part = Part.pictures
+
+    var body: some View {
+        let past = model.images, now = model.incoming
+        VStack(spacing: 0) {
+            PageHeader(Subject.images.title, part == .pictures ? "What radio amateurs send each other by short wave, and what weather satellites see." : "Where amateurs send pictures. Between two of them it’s often quiet for hours.", about: .sstv) {
+                PartPicker(part: $part) { $0 == .pictures ? past.count : model.listed(Choice(subject: .images)).count }
+            }
+            Divider()
+            if part == .signals { SignalsView(Choice(subject: .images)) }
+            else if now != nil || !past.isEmpty { ImageGrid(past: past, now: now, saysWho: true) }
+            else { ContentUnavailableView("No pictures yet", systemImage: Subject.images.symbol, description: Text(expected)).frame(maxWidth: .infinity, maxHeight: .infinity) }
+        }
+        .onAppear { if model.arriving?.kind == .picture { part = .pictures } }
+    }
+
+    private var expected: String {
+        let next = model.passes(after: Date()).first { $0.rises > Date() }
+        return "Amateurs send pictures to each other by short wave, mostly on 14.230 MHz and during the day. Each takes one or two minutes. "
+            + (next.map { "A weather satellite sends a picture of what it flies over, and the next one passes from \($0.begins) to \(moment($0.sets)). " } ?? "Weather satellites send a picture of what they fly over, a few times a day. ")
+            + "The app watches for both."
+    }
+}
+
+private struct ImageGrid: View {
+    @Environment(AppModel.self) private var model
+    let past: [Recording], now: Picture?
+    var saysWho = false
+    /// The one that was clicked in the diary.
+    @State private var chosen: String?
+
+    var body: some View {
+        ScrollViewReader { place in
             ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: 18, alignment: .topLeading)], alignment: .leading, spacing: 18) {
-                    if let now, let image = now.image { tile("Receiving now", now.note ?? "", bold: true) { Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit) } }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 210, maximum: 340), spacing: 16, alignment: .top)], alignment: .leading, spacing: 18) {
+                    if let now { ArrivingTile(picture: now, height: 190) }
                     ForEach(past) { r in
-                        Button { NSWorkspace.shared.open(model.file(r)); model.mark([r], heard: true) } label: {
-                            tile(r.start.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute()), r.text ?? "", bold: !r.heard) { Thumbnail(url: model.file(r)) }
-                        }
-                        .buttonStyle(.plain).help("Open the picture")
+                        ImageTile(recording: r, height: 190, isChosen: chosen == r.id.uuidString, says: saysWho ? megahertz(r.hz) + (r.category == .satellite ? ", weather satellite" : ", sent by an amateur") : nil).id(r.id.uuidString)
                     }
                 }
                 .padding(16)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            ContentUnavailableView("No pictures yet", systemImage: "cloud.sun.rain", description: Text(model.watchesSatellites ? "The app takes one by itself when a weather satellite passes high enough. An antenna outdoors with a free view of the sky helps most." : "Weather pictures are left out in the receiver’s plan, under Now."))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onAppear { if let e = model.arrive(.picture) { chosen = e.about; place.scrollTo(e.about, anchor: .center) } }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
-    private func tile(_ title: String, _ text: String, bold: Bool, @ViewBuilder _ image: () -> some View) -> some View {
+}
+
+private struct ArrivingTile: View {
+    let picture: Picture, height: Double
+    var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            image().frame(maxHeight: 240, alignment: .top)
-            Text(title).fontWeight(bold ? .bold : .regular)
-            Text(text).font(.callout).foregroundStyle(.secondary).lineLimit(2)
+            if let image = picture.image { Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit).frame(maxHeight: height, alignment: .topLeading) }
+            Text("Receiving now").bold()
+            Text(picture.note ?? "\(Int(picture.progress * 100)) % of a picture in \(picture.mode) format").font(.callout).foregroundStyle(.secondary).lineLimit(1)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(minWidth: 120, maxWidth: 420, alignment: .leading)
+    }
+}
+
+private struct ImageTile: View {
+    @Environment(AppModel.self) private var model
+    let recording: Recording, height: Double
+    var isChosen = false
+    var says: String?
+
+    var body: some View {
+        let r = recording
+        Button { NSWorkspace.shared.open(model.file(r)); model.mark([r], heard: true) } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Thumbnail(url: model.file(r)).frame(maxHeight: height, alignment: .topLeading)
+                    .overlay { if isChosen { Rectangle().stroke(Color.accentColor, lineWidth: 3) } }
+                Text(r.start.formatted(Calendar.current.isDateInToday(r.start) ? .dateTime.hour().minute() : .dateTime.weekday().day().month(.abbreviated).hour().minute())).fontWeight(r.heard ? .regular : .bold)
+                if let says { Text(says).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
+                Text(r.note ?? r.text ?? "").font(.callout).foregroundStyle(.secondary).lineLimit(1).help(r.note ?? r.text ?? "")
+            }
+            .frame(minWidth: 120, maxWidth: 420, alignment: .leading).contentShape(.rect)
+        }
+        .buttonStyle(.plain).help("Open the picture")
+        .contextMenu {
+            ShareLink("Share…", item: model.file(r))
+            Button(r.saved ? "Remove from Library" : "Save to Library") { model.save(r, !r.saved) }
+            Button("Tune In") { model.listen(hz: r.hz, mode: r.mode) }.disabled(!model.running)
+        }
     }
 }
 
@@ -186,10 +250,12 @@ struct Thumbnail: View {
 struct KeysView: View {
     @Environment(AppModel.self) private var model
     let color: Color
+    /// A name that is known, to be shown without lighting up.
+    var name: String?
 
     var body: some View {
-        let strip = model.keyed, seconds = model.playingSeconds
-        TimelineView(.animation(minimumInterval: 1 / 30)) { _ in
+        let strip = name.map(KeyStrip.init(name:)) ?? model.keyed, seconds = model.playingSeconds
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: name != nil)) { _ in
             let now = strip.at(min(1, model.progress) * seconds)
             Canvas { g, size in
                 // A name is made to fit. A long text stays readable and moves instead.
@@ -210,7 +276,7 @@ struct KeysView: View {
         }
         .frame(height: 38)
         .accessibilityElement().accessibilityLabel("Morse code").accessibilityValue(String(strip.letters.map(\.sign)))
-        .help("The Morse code in this recording. Each dot and dash lights up while you hear it.")
+        .help(name == nil ? "The Morse code in this recording. Each dot and dash lights up while you hear it." : "The name it sends in Morse code. In the recording, each dot and dash lights up while you hear it.")
     }
 }
 
@@ -455,17 +521,27 @@ struct Programme: View {
 }
 
 private struct GuidanceView: View {
-    let guidance: Guidance, station: String?
+    @Environment(AppModel.self) private var model
+    let guidance: Guidance, signal: Signal, isLive: Bool
+    private var station: String? { signal.station }
+    /// A recording in which nobody found the beacon. Then the direction is older than what is heard.
+    private var isOlder: Bool { !isLive && signal.loop.map { !signal.isGuided(in: $0) } == true }
+
     var body: some View {
         switch guidance {
         case .bearing(let degrees, let spread, let turn):
             VStack(alignment: .leading, spacing: 10) {
-                CompassView(degrees: degrees).frame(width: 190, height: 190).frame(maxWidth: .infinity)
+                VStack(spacing: 4) {
+                    CompassView(degrees: degrees).frame(width: 224, height: 224)
+                    Text("\(Int((Beam.turn * 30).rounded())) times slower than in reality").font(.caption).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
                 VStack(alignment: .leading, spacing: 5) {
                     Text("You are \(Compass.name(degrees)) of \(station ?? "the beacon")").font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                    Text("\(Int(degrees.rounded()) % 360)° from magnetic north\(turn.north.isEmpty ? "" : spread < 2 ? ", give or take a degree or two" : ", but the readings scatter by \(Int(spread.rounded()))°. Buildings and hills bend the result").")
+                    Text("\(Int(degrees.rounded()) % 360)° from magnetic north\(turn.north.isEmpty ? "" : spread < 2 ? ", give or take a degree or two" : ", but the readings scatter by \(Int(spread.rounded()))°. Buildings and hills bend the result").\(isOlder ? " Measured \(signal.guided.map { "on \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "on an earlier visit"), not in this recording." : "")")
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     if !turn.north.isEmpty { TurnView(turn: turn, degrees: degrees) }
+                    name.padding(.top, 4)
                 }
                 .frame(maxWidth: 520, alignment: .leading)
             }
@@ -485,10 +561,24 @@ private struct GuidanceView: View {
                     tone("Left beam, 90 Hz", tones.x)
                     tone("Right beam, 150 Hz", tones.y)
                 }
+                name.frame(maxWidth: 320)
                 Text("This beam guides landing aircraft to \(station.map { "the runway that identifies as \($0)" } ?? "a runway"). Left and right are as the pilot sees them.")
                     .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity)
+        }
+    }
+
+    /// The column can be about this one while another one plays.
+    private var plays: Bool { model.playing != nil && model.current?.id == signal.id }
+    /// The name the transmitter sends in Morse code every few seconds.
+    @ViewBuilder private var name: some View {
+        if plays, !model.keyed.marks.isEmpty { KeysView(color: Category.beacon.color) }
+        else if let station, isLive || !plays { KeysView(color: Category.beacon.color, name: station) }
+        else {
+            Text(isLive || !plays ? "It also sends its name in Morse code, every ten seconds or so. It appears here once it has been understood."
+                 : model.lacksName ? "Its name in Morse code can’t be made out in this recording." : "Looking for its name in Morse code…")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -501,34 +591,63 @@ private struct GuidanceView: View {
     }
 }
 
-/// The beacon in the middle, and where the receiver is as seen from there.
+/// The beacon in the middle with its antenna turning, and where the receiver is as seen from there.
 private struct CompassView: View {
+    @Environment(\.accessibilityReduceMotion) private var isStill
     let degrees: Double
     var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: isStill)) { t in
+            drawing(beam: isStill ? degrees : Beam.points(at: t.date.timeIntervalSinceReferenceDate))
+        }
+        .accessibilityHidden(true)
+        .help("The green shape is how strong the beacon is in each direction. It turns with the antenna. The grey ring is the north signal, which leaves in all directions each time the beam passes north.")
+    }
+
+    private func drawing(beam: Double) -> some View {
         Canvas { g, size in
             let c = CGPoint(x: size.width / 2, y: size.height / 2), r = min(size.width, size.height) / 2 - 18
             func point(_ d: Double, _ k: Double) -> CGPoint { CGPoint(x: c.x + sin(d * .pi / 180) * r * k, y: c.y - cos(d * .pi / 180) * r * k) }
             g.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)), with: .color(.secondary), lineWidth: 1.5)
             for d in stride(from: 0.0, to: 360, by: 30) { var p = Path(); p.move(to: point(d, 0.92)); p.addLine(to: point(d, 1)); g.stroke(p, with: .color(.secondary), lineWidth: 1.5) }
             for (d, t) in [(0.0, "N"), (90, "E"), (180, "S"), (270, "W")] { g.draw(Text(t).font(.callout.weight(.semibold)), at: point(d, 1.14)) }
-            let you = point(degrees, 0.74), a = degrees * .pi / 180
+            func circle(_ at: CGPoint, _ r: Double) -> Path { Path(ellipseIn: CGRect(x: at.x - r, y: at.y - r, width: 2 * r, height: 2 * r)) }
+            let color = Category.beacon.color, you = point(degrees, 0.78), a = degrees * .pi / 180
+
+            if let flash = Beam.flash(beam: beam) { g.stroke(circle(c, max(1, flash * r)), with: .color(.secondary.opacity(0.9 * (1 - flash))), lineWidth: 3) }
+            var shape = Path()
+            for d in stride(from: 0.0, to: 360, by: 4) {
+                let p = point(d, 0.78 * Beam.strength(towards: d, beam: beam))
+                if d == 0 { shape.move(to: p) } else { shape.addLine(to: p) }
+            }
+            shape.closeSubpath()
+            g.fill(shape, with: .color(color.opacity(0.16))); g.stroke(shape, with: .color(color.opacity(0.6)), lineWidth: 1.5)
             var line = Path(); line.move(to: c); line.addLine(to: you)
-            g.stroke(line, with: .color(Category.beacon.color), style: .init(lineWidth: 4, lineCap: .round))
-            g.fill(Path(ellipseIn: CGRect(x: c.x - 5, y: c.y - 5, width: 10, height: 10)), with: .color(.primary))
-            g.fill(Path(ellipseIn: CGRect(x: you.x - 7, y: you.y - 7, width: 14, height: 14)), with: .color(Category.beacon.color))
-            g.draw(Text("Beacon").font(.callout), at: CGPoint(x: c.x - sin(a) * 30, y: c.y + cos(a) * 17))
-            g.draw(Text("You").font(.callout.weight(.semibold)), at: CGPoint(x: you.x + cos(a) * 22, y: you.y + sin(a) * 16))
+            g.stroke(line, with: .color(color), style: .init(lineWidth: 1.5, dash: [3, 3]))
+
+            // The antenna from above: a rod that turns, with the side that adds to the signal marked.
+            var rod = Path(); rod.move(to: point(beam + 180, 0.17)); rod.addLine(to: point(beam, 0.17))
+            g.stroke(rod, with: .color(.primary), style: .init(lineWidth: 5, lineCap: .round))
+            g.fill(circle(point(beam, 0.17), 5), with: .color(color)); g.stroke(circle(point(beam, 0.17), 5), with: .color(.primary), lineWidth: 1.5)
+            g.fill(circle(c, 4), with: .color(.primary))
+
+            // The receiver hears most while the beam points at it.
+            let heard = pow(max(0, cos((beam - degrees) * .pi / 180)), 6)
+            g.fill(circle(you, 7 + 9 * heard), with: .color(color.opacity(0.3 * heard)))
+            g.fill(circle(you, 7), with: .color(color))
+            g.draw(Text("You").font(.callout.weight(.semibold)), at: CGPoint(x: you.x + cos(a) * 24, y: you.y + sin(a) * 18))
         }
-        .accessibilityHidden(true)
     }
 }
 
 /// Both signals of the beacon as they arrive, while its beam turns once. How far apart their peaks are is the direction.
 private struct TurnView: View {
+    @Environment(\.accessibilityReduceMotion) private var isStill
     let turn: Guidance.Turn, degrees: Double
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Canvas { g, size in
+            TimelineView(.animation(minimumInterval: 1 / 30, paused: isStill)) { t in
+              let beam = isStill ? nil : Beam.points(at: t.date.timeIntervalSinceReferenceDate)
+              Canvas { g, size in
                 let left = 8.0, wide = size.width - 2 * left, high = size.height - 17, middle = high / 2
                 func x(_ d: Double) -> Double { left + d / 360 * wide }
                 for (d, t) in [(0.0, "N"), (90, "E"), (180, "S"), (270, "W"), (360, "N")] {
@@ -538,6 +657,10 @@ private struct TurnView: View {
                 }
                 var here = Path(); here.move(to: CGPoint(x: x(degrees), y: 0)); here.addLine(to: CGPoint(x: x(degrees), y: high))
                 g.stroke(here, with: .color(Category.beacon.color), style: .init(lineWidth: 1.5, dash: [3, 3]))
+                if let beam {
+                    var now = Path(); now.move(to: CGPoint(x: x(beam), y: 0)); now.addLine(to: CGPoint(x: x(beam), y: high))
+                    g.stroke(now, with: .color(.primary.opacity(0.6)), lineWidth: 1)
+                }
                 for (wave, color) in [(turn.north, Color.secondary), (turn.direction, Category.beacon.color)] {
                     var p = Path()
                     for (k, v) in wave.enumerated() {
@@ -545,7 +668,13 @@ private struct TurnView: View {
                         if k == 0 { p.move(to: at) } else { p.addLine(to: at) }
                     }
                     g.stroke(p, with: .color(color), style: .init(lineWidth: 2, lineJoin: .round))
+                    if let beam, !wave.isEmpty {
+                        let v = Double(wave[min(wave.count - 1, Int(beam / 360 * Double(wave.count)))])
+                        let at = CGPoint(x: x(beam), y: middle - max(-1.15, min(1.15, v)) * (middle - 5) / 1.15)
+                        g.fill(Path(ellipseIn: CGRect(x: at.x - 4, y: at.y - 4, width: 8, height: 8)), with: .color(color))
+                    }
                 }
+              }
             }
             .frame(height: 74)
             .accessibilityElement().accessibilityLabel("The two signals during one turn of the beam")

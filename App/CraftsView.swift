@@ -45,7 +45,7 @@ struct CraftsView: View {
                         lines: [], trails: placed.filter { c in c.id == chosen || !placed.contains { $0.id == chosen } }.map { $0.track.map { ($0.latitude, $0.longitude) } }, chosen: $chosen, remote: remote, closest: 110)
             .overlay(alignment: .topLeading) { if let c = crafts.first(where: { $0.id == chosen }) { card(c).padding(12) } else if placed.contains(where: { !isFresh($0) }) { legend.padding(12) } }
             .modifier(MapFurniture(remote: remote, all: "Show All", isEmpty: placed.isEmpty))
-            .overlay { if placed.isEmpty { Text("Nobody has said where they are yet.").padding(8).background(.regularMaterial, in: .rect(cornerRadius: 6)) } }
+            .overlay { if placed.isEmpty { Text(model.crafts.whyNowhere).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 340).padding(10).background(.regularMaterial, in: .rect(cornerRadius: 6)) } }
     }
 
     private var legend: some View {
@@ -69,6 +69,7 @@ struct CraftsView: View {
                 Text("\(kilometres(a.distance)) from \(model.harbour?.name ?? "you"), to the \(Compass.name(a.direction))")
                 if model.place?.name != nil, !model.isDemo { SettingsLink { Text("Set My Place") }.controlSize(.small) }
             }
+            if c.isLost { Text(c.placed.map { "Since \(clock($0)) it says it doesn’t know where it is." } ?? "It says it doesn’t know where it is.").fixedSize(horizontal: false, vertical: true) }
             if let v = c.climb, abs(v) >= 1 { Text(String(format: "%@ %.0f m a second", v > 0 ? "Climbing" : "Descending", abs(v))) }
             Text("\(c.messages) \(c.messages == 1 ? "message" : "messages"), the last one \(ago(c.lastSeen))")
             if !model.isDemo { LinkRow(links: c.links) }
@@ -85,7 +86,7 @@ struct CraftsView: View {
             } else {
                 TableColumn("Going to", value: \.sortDestination) { c in Text(c.destination ?? "") }.width(min: 80, ideal: 140)
             }
-            TableColumn("Distance", value: \.sortDistance) { c in Text(c.away.map { kilometres($0.distance) } ?? "").monospacedDigit().help(c.away.map { "To the \(Compass.name($0.direction)) of \(model.harbour?.name ?? "you")" } ?? "It hasn’t said where it is.") }.width(min: 65, ideal: 80)
+            TableColumn("Distance", value: \.sortDistance) { c in Text(c.away.map { kilometres($0.distance) } ?? "").monospacedDigit().help(c.away.map { "To the \(Compass.name($0.direction)) of \(model.harbour?.name ?? "you")" } ?? (c.isLost ? "It says it doesn’t know where it is." : "It hasn’t said where it is.")) }.width(min: 65, ideal: 80)
             TableColumn("Speed", value: \.sortSpeed) { c in Text(c.speed.map { kind == .planes ? "\(Int($0)) km/h" : String(format: "%.1f knots", $0 / 1.852) } ?? "").monospacedDigit() }.width(min: 70, ideal: 90)
             TableColumn("Direction") { c in Text(c.course.map(Compass.name) ?? "") }.width(min: 70, ideal: 90)
             TableColumn("Strength", value: \.snr) { c in Text("\(Int(c.snr)) dB").monospacedDigit() }.width(min: 60, ideal: 70)
