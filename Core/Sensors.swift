@@ -12,6 +12,8 @@ struct Burst {
     var snr: Float
     /// Distance from 433.92 MHz, Hz.
     var offset: Double
+    /// Strength while transmitting, dB below the largest number of a receiver that is turned all the way up.
+    var level: Float = 0
 }
 
 /// Finds on-off keyed transmissions within 100 kHz of 433.92 MHz and measures their timing.
@@ -23,10 +25,12 @@ final class PulseCatcher {
     private let down = Mixer(shift: -PulseCatcher.offset, rate: Rate.radio)
     private let filter = (FIR(lowpass(cutoff: 110_000, rate: Rate.radio, taps: 65), by: 3), FIR(lowpass(cutoff: 110_000, rate: Rate.radio, taps: 65), by: 3))
     private var last: (re: Float, im: Float) = (0, 0)
-    private var noise: Float = 0
+    private(set) var noise: Float = 0
+    /// Power in the strongest twentieth of the last block, which one short crack doesn't reach.
+    private(set) var loudest: Float = 0
     private var on = false, length = 0
     private var pulses: [Pulse] = []
-    private var top: Float = 0, sum: Float = 0, count = 0
+    private var top: Float = 0, sum: Float = 0, count = 0, before: Float?
     private var turn: (re: Float, im: Float) = (0, 0)
     private let tyres = TyreCatcher(), tyre: (TyreCatcher.Heard) -> Void
     /// Tyre pressure sensors use the same frequency, so they are looked for on the way.
@@ -49,7 +53,8 @@ final class PulseCatcher {
             power[g] = p / Float(Self.group); turnRe[g] = a; turnIm[g] = b
         }
         // The quieter part of each block shows the noise, even while something transmits.
-        let quiet = power.sorted()[n * 3 / 10] * 1.2
+        let sorted = power.sorted(), quiet = sorted[n * 3 / 10] * 1.2
+        loudest = sorted[n * 19 / 20]
         noise = noise == 0 || quiet < noise ? quiet : noise * 0.98 + min(quiet, noise * 2) * 0.02
 
         var out: [Burst] = []
@@ -70,8 +75,8 @@ final class PulseCatcher {
             if !on, !pulses.isEmpty, Double(length) * Self.tick > 12_000 {
                 pulses[pulses.count - 1].off = 12_000
                 if pulses.count >= 16 {
-                    out.append(Burst(pulses: pulses, time: Date(), snr: dB(sum / Float(count) / noise),
-                                     offset: Double(atan2(turn.im, turn.re)) / (2 * .pi) * Self.rate))
+                    let mean = count > 0 ? sum / Float(count) : before ?? 0
+                    out.append(Burst(pulses: pulses, time: Date(), snr: dB(mean / noise), offset: Double(atan2(turn.im, turn.re)) / (2 * .pi) * Self.rate, level: dB(mean)))
                 }
                 clear()
             }
@@ -80,28 +85,33 @@ final class PulseCatcher {
         return out
     }
 
-    private func clear() { pulses = []; top = 0; sum = 0; count = 0; turn = (0, 0) }
+    private func clear() { pulses = []; top = 0; sum = 0; count = 0; before = nil; turn = (0, 0) }
+    var isIdle: Bool { !on && pulses.isEmpty }
+    /// The receiver was turned up or down. What was measured before doesn't count any more, but the message goes on.
+    func restart() {
+        if count > 0 { before = sum / Float(count) }
+        noise = 0; top = 0; sum = 0; count = 0
+    }
 }
 
 /// Listens for thermometers and tyres all the time, on a second receiver, while the first one explores. It can look
 /// for planes and ships instead.
 final class SensorWatch {
     private let source: RadioSource, lock = NSLock()
-    private var isStopped = false, wanted: Craft.Traffic?
+    private var isStopped = false, wanted: Craft.Traffic?, one: Homing?
     init(_ source: RadioSource, burst: @escaping (Burst) -> Void, tyre: @escaping (TyreCatcher.Heard) -> Void, crafts: @escaping ([Craft]) -> Void) {
         self.source = source
         let t = Thread { [self] in
             defer { source.close() }
             while !lock.withLock({ isStopped }) {
-                let now = lock.withLock { wanted }
-                func over() -> Bool { lock.withLock { isStopped || wanted != now } }
+                let (now, one) = lock.withLock { (wanted, self.one) }
+                func over() -> Bool { lock.withLock { isStopped || wanted != now || self.one !== one } }
                 if let now {
                     guard CraftWatch.run(source, now, until: over, tell: crafts) else { return }
                     lock.withLock { if wanted == now { wanted = nil } }
                 } else {
                     guard source.tuneToSensors(converted: nil) else { return }
-                    let catcher = PulseCatcher(tyre: tyre)
-                    while !over() { guard let x = source.read() else { return }; catcher.process(x).forEach(burst) }
+                    guard PulseCatcher.listen(source, for: one, until: over, burst: burst, tyre: tyre) else { return }
                 }
             }
         }
@@ -109,6 +119,8 @@ final class SensorWatch {
         t.start()
     }
     func watch(_ crafts: Craft.Traffic?) { lock.withLock { wanted = crafts } }
+    /// Looks for one thermometer in particular, or for all of them again.
+    func find(_ h: Homing?) { lock.withLock { one = h } }
     func stop() { lock.withLock { isStopped = true } }
 }
 
@@ -120,6 +132,8 @@ struct Reading: Equatable {
     var temperature: Double
     var humidity: Int?
     var batteryLow: Bool?
+    /// Tells one sensor from another.
+    var key: String { "\(model) \(id) \(channel ?? 0)" }
 }
 
 /// Cheap wireless thermometers each have a format of their own. None is encrypted. They send a message several

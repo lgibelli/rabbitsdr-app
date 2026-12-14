@@ -5,6 +5,10 @@ struct SensorsView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        if let hunt = model.hunt { FinderView(hunt: hunt) } else { all }
+    }
+
+    private var all: some View {
         VStack(spacing: 0) {
             controls.padding(16)
             Divider()
@@ -52,7 +56,7 @@ struct SensorsView: View {
                     Divider()
                 }
                 if !model.sensors.isEmpty {
-                    Text("The bars show the last transmissions. Move the antenna and watch them grow or shrink. Walls and reflections change the strength too, so it can’t be turned into a distance.")
+                    Text("The bars show the last transmissions. Find It helps you walk towards a thermometer and measures how strong it is at each place.")
                         .font(.callout).foregroundStyle(.secondary).padding(.vertical, 12)
                 }
                 if !model.cars.isEmpty {
@@ -134,6 +138,7 @@ private struct StrangerRow: View {
 }
 
 private struct SensorRow: View {
+    @Environment(AppModel.self) private var model
     let sensor: Sensor
 
     var body: some View {
@@ -146,7 +151,7 @@ private struct SensorRow: View {
             .frame(width: 112, alignment: .trailing)
             VStack(alignment: .leading, spacing: 2) {
                 Text(r.model).font(.headline)
-                Text(details(r)).font(.callout).foregroundStyle(.secondary)
+                Text(r.details).font(.callout).foregroundStyle(.secondary)
             }
             Spacer()
             HStack(alignment: .bottom, spacing: 2) {
@@ -158,17 +163,22 @@ private struct SensorRow: View {
             .frame(height: 34, alignment: .bottom).accessibilityHidden(true)
             Text("\(Int(sensor.strengths.last ?? 0)) dB").monospacedDigit().frame(width: 52, alignment: .trailing).help("Strength above the noise")
             Text(ago(sensor.lastSeen)).foregroundStyle(.secondary).frame(width: 92, alignment: .trailing)
+            Button("Find It") { model.find(sensor) }.disabled(!model.running || !model.canReachSensors && !model.hasSensorReceiver)
+                .help("Walk around with the receiver and see where this thermometer is strongest")
         }
         .padding(.vertical, 6)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
+}
 
-    private func details(_ r: Reading) -> String {
+extension Reading {
+    /// What there is besides the temperature, in one line.
+    var details: String {
         var parts: [String] = []
-        if let h = r.humidity { parts.append("\(h) % humidity") }
-        if let c = r.channel { parts.append("channel \(c)") }
-        parts.append("ID \(r.id)")
-        if r.batteryLow == true { parts.append("battery low") }
+        if let humidity { parts.append("\(humidity) % humidity") }
+        if let channel { parts.append("channel \(channel)") }
+        parts.append("ID \(id)")
+        if batteryLow == true { parts.append("battery low") }
         return parts.joined(separator: ", ")
     }
 }

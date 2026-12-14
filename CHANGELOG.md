@@ -8,6 +8,7 @@
 - Shows Morse code as dots and dashes that light up while you hear them in a recording.
 - Shows the compass of an aircraft beacon and how it works while its recording plays, and remembers the direction. 0.1.0 showed them only with Tune In, and forgot the direction when you quit the app.
 - Shows the number that each tyre sensor sends.
+- Helps you find a lost thermometer. Find It shows how strong it is, beeps at each transmission, counts down to the next one and compares the places you name. The app turns an RTL-SDR up and down in steps of a known size, so the strength keeps growing right up to the antenna. This was only tried with generated signals so far.
 - Keeps the names of aircraft beacons it has listened for. Before, it listened for a minute and then forgot what it had read, so most beacons stayed without a name.
 - Finds the simple aircraft beacons (NDB) on medium wave, with the Airspy HF+.
 - Counts how many of the four dashes of an international beacon get through.

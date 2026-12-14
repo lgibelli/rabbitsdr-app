@@ -124,3 +124,23 @@ final class Speaker {
         queue.sync { filter = VoiceFilter(); filter.strength = strength; doubler = Self.newDoubler() }
     }
 }
+
+/// Short tones, apart from everything else that plays.
+final class Beeper {
+    private var player: AVAudioPlayer?
+    /// Three and a half octaves from nothing to the end of the scale.
+    static func pitch(_ strength: Float) -> Double { 220 * pow(2, 3.5 * Double(max(0, min(1, strength / FinderView.most)))) }
+    func beep(_ strength: Float) {
+        let rate = 24_000, n = rate * 35 / 100, hz = Self.pitch(strength)
+        let sound = (0..<n).map { i -> Int16 in
+            let t = Double(i) / Double(rate), edge = min(1, t / 0.01, (0.35 - t) / 0.06)
+            return Int16(12_000 * edge * sin(2 * .pi * hz * t))
+        }
+        func bytes<T: FixedWidthInteger>(_ v: T) -> Data { withUnsafeBytes(of: v.littleEndian) { Data($0) } }
+        var d = Data("RIFF".utf8) + bytes(UInt32(36 + 2 * n)) + Data("WAVEfmt ".utf8) + bytes(UInt32(16)) + bytes(UInt16(1)) + bytes(UInt16(1))
+        d += bytes(UInt32(rate)) + bytes(UInt32(2 * rate)) + bytes(UInt16(2)) + bytes(UInt16(16)) + Data("data".utf8) + bytes(UInt32(2 * n))
+        d += sound.withUnsafeBytes { Data($0) }
+        player = try? AVAudioPlayer(data: d)
+        player?.play()
+    }
+}

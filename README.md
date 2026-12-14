@@ -113,6 +113,8 @@ Every push is tested and built by GitHub Actions. The app it produces is not not
 
 ## Thermometers it understands
 
+Find It, beside each thermometer on the Sensors page, helps you look for one: you carry the receiver from place to place, and the app compares how strongly it arrives. Thermometers send only about once a minute, so this takes patience. It needs an RTL-SDR, and was only tried with generated signals so far.
+
 Sensors of the Nexus, Rubicson, Prologue, GT-WT-02, inFactory, LaCrosse TX141 (also sold by TFA) and Bresser 3CH types, which are sold under many other names. For anything else it shows the timing and the bits it received, which is what you need to work out a new format. The decoders were written for this app and compared with [rtl_433](https://github.com/merbanan/rtl_433), which is the better choice if you need more formats.
 
 ## How it is put together

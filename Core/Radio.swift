@@ -16,10 +16,14 @@ protocol RadioSource: AnyObject {
     /// Tunes to 1090 MHz, where aircraft send pulses of half a microsecond. From then on `read` delivers as many samples
     /// a second as this says, until `tune` is called again. Nil if it can't be reached.
     func tuneToPlanes() -> Double?
+    /// Stops the receiver from turning itself up and down, until it's tuned again. What `read` delivers stays as large as
+    /// it was, so that strengths can be compared. False if this receiver can't do that.
+    func turn(to reach: Reach) -> Bool
 }
 
 extension RadioSource {
     func tuneToPlanes() -> Double? { nil }
+    func turn(to reach: Reach) -> Bool { false }
     func covers(_ hz: Double) -> Bool { coverage.contains { $0.contains(hz) } }
     /// Whether everything around this centre arrives. The lowest window reaches below what any receiver hears.
     func reaches(_ centre: Double) -> Bool { covers(centre) && covers(centre + Detector.usable) && (centre < 2 * Detector.usable || covers(centre - Detector.usable)) }
@@ -239,7 +243,8 @@ final class DemoSource: RadioSource {
         for (k, s) in Self.sensors.enumerated() {
             let round = ((clock - 1.5 - Double(k) * 2) / s.every).rounded(.down), begin = 1.5 + Double(k) * 2 + round * s.every
             guard round >= 0, clock - begin < Self.lengths[k] else { continue }
-            let a = pow(10, s.level / 20), step = 2 * Double.pi * (433.92e6 + s.offset - centre) / Rate.radio
+            // As if somebody walked around with the antenna.
+            let a = pow(10, (s.level + Float(9 * sin(round * s.every / 14))) / 20), step = 2 * Double.pi * (433.92e6 + s.offset - centre) / Rate.radio
             var edge = begin
             for p in s.pulses(round * s.every) {
                 let from = max(0, Int((edge - clock) * Rate.radio)), to = min(x.count, Int((edge + p.on / 1e6 - clock) * Rate.radio))

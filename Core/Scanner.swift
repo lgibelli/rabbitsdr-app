@@ -41,7 +41,7 @@ final class Scanner {
     private let lock = NSLock()
     private var target: (hz: Double, mode: Mode)?
     private var targetChanged = false
-    private var isPaused = false, isStopped = false, wantsSensors = false, converted: Double?, wantsCrafts: Craft.Traffic?
+    private var isPaused = false, isStopped = false, wantsSensors = false, converted: Double?, one: Homing?, wantsCrafts: Craft.Traffic?
 
     private var signals: [String: Signal] = [:]
     private var floors: [Double: Float] = [:]
@@ -82,9 +82,9 @@ final class Scanner {
     }
     func listen(_ hz: Double, _ mode: Mode) { lock.withLock { target = (hz, mode); wantsSensors = false; wantsCrafts = nil; targetChanged = true } }
     func stopListening() { lock.withLock { target = nil; targetChanged = true } }
-    /// Stay where the sensors are until told otherwise.
-    func listenForSensors(_ on: Bool, converted hz: Double? = nil) {
-        lock.withLock { wantsSensors = on; converted = hz; if on { target = nil; wantsCrafts = nil }; targetChanged = true }
+    /// Stay where the sensors are until told otherwise, and perhaps look for one in particular.
+    func listenForSensors(_ on: Bool, converted hz: Double? = nil, for one: Homing? = nil) {
+        lock.withLock { wantsSensors = on; converted = hz; self.one = one; if on { target = nil; wantsCrafts = nil }; targetChanged = true }
     }
     /// Stay with the planes or the ships until told otherwise.
     func watch(_ crafts: Craft.Traffic?) {
@@ -929,15 +929,10 @@ final class Scanner {
     // MARK: Sensors
 
     private func watchSensors() -> Bool {
-        let hz = lock.withLock { targetChanged = false; return converted }
+        let (hz, one) = lock.withLock { targetChanged = false; return (converted, one) }
         guard source.tuneToSensors(converted: hz) else { lock.withLock { wantsSensors = false }; return true }
         callbacks.activity(.sensors, nil)
-        let catcher = PulseCatcher(tyre: callbacks.tyre)
-        while !lock.withLock({ targetChanged || isStopped }) {
-            guard let x = source.read() else { return false }
-            for b in catcher.process(x) { callbacks.burst(b) }
-        }
-        return true
+        return PulseCatcher.listen(source, for: one, until: { lock.withLock { targetChanged || isStopped } }, burst: callbacks.burst, tyre: callbacks.tyre)
     }
 
     // MARK: Live listening

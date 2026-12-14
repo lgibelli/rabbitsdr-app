@@ -24,6 +24,7 @@ final class AppModel {
     var page: Page? = .signals(nil) {
         didSet {
             if oldValue == .sensors, page != .sensors { stopSensors() }
+            if oldValue != .sensors, page == .sensors, hunt != nil, playing == nil { startSensors() }
             if oldValue == .crafts, page != .crafts { watch(nil); forgetCrafts() }
             scanner?.prefer(digital: showsDigital)
         }
@@ -181,7 +182,7 @@ final class AppModel {
         hf.clear()
         vhf = Strip(range: (chosen == .rtlsdr ? 48e6 : 60e6)...260e6)
         uhf = chosen == .rtlsdr ? Strip(range: 430e6...450e6) : nil
-        sensors = []; strangers = []; cars = []; crafts = []; watched = nil
+        sensors = []; strangers = []; cars = []; crafts = []; watched = nil; hunt = nil
         session += 1
         let id = session, speaker = speaker
         // Everything from the scanner's thread is handed to the main thread, and ignored once a newer session began.
@@ -504,11 +505,42 @@ final class AppModel {
     var canReachSensors: Bool { isDemo || receiver == .rtlsdr || AirspySource.reachesSensors(converted: converted * 1e6) }
 
     func startSensors() {
+        if let sensorWatch { return sensorWatch.find(homing()) }
         guard running, canReachSensors else { return }
         stopPlaying()
-        scanner?.listenForSensors(true, converted: converted * 1e6)
+        scanner?.listenForSensors(true, converted: converted * 1e6, for: homing())
     }
-    func stopSensors() { scanner?.listenForSensors(false) }
+    func stopSensors() {
+        if let sensorWatch { return sensorWatch.find(nil) }
+        scanner?.listenForSensors(false)
+    }
+
+    /// The search for one thermometer, if there is one. It waits while another page is open.
+    var hunt: Hunt?
+    func find(_ s: Sensor?) {
+        hunt = s.map { Hunt(key: $0.id, rhythm: $0.rhythm) }
+        if s != nil || listeningForSensors { startSensors() }
+    }
+    /// What the receiver needs to know for it.
+    private func homing() -> Homing? {
+        guard let hunt else { return nil }
+        let id = session
+        return Homing(hunt.key, every: hunt.rhythm.every) { news in
+            DispatchQueue.main.async { MainActor.assumeIsolated {
+                guard self.session == id, self.hunt?.key == hunt.key else { return }
+                switch news {
+                case .level(let v): self.hunt?.level = v
+                case .turned(let v): self.hunt?.down = v
+                case .heard(let v, let cut):
+                    self.hunt?.heard(.init(strength: v, isCut: cut), at: Date())
+                    if self.beeps { self.beeper.beep(v) }
+                }
+            } }
+        }
+    }
+    /// One tone for each transmission, higher when it's stronger, for people who look into drawers and not at the Mac.
+    var beeps = UserDefaults.standard.object(forKey: "beeps") as? Bool ?? true { didSet { UserDefaults.standard.set(beeps, forKey: "beeps") } }
+    private let beeper = Beeper()
 
     // MARK: Planes and ships
 
@@ -531,8 +563,7 @@ final class AppModel {
 
     private func received(_ b: Burst) {
         if let r = Sensors.read(b) {
-            let id = "\(r.model) \(r.id) \(r.channel ?? 0)"
-            if let i = sensors.firstIndex(where: { $0.id == id }) { sensors[i].heard(r, b) } else { sensors.append(Sensor(id: id, r, b)) }
+            if let i = sensors.firstIndex(where: { $0.id == r.key }) { sensors[i].heard(r, b) } else { sensors.append(Sensor(r, b)) }
         } else if let d = Sensors.describe(b) {
             if let i = strangers.firstIndex(where: { $0.timing == d.timing }) {
                 strangers[i].times += 1; strangers[i].lastSeen = b.time; strangers[i].snr = b.snr
@@ -586,15 +617,16 @@ final class AppModel {
 /// A wireless thermometer that has been understood.
 struct Sensor: Identifiable {
     let id: String
+    var rhythm = Rhythm()
     var reading: Reading
     var strengths: [Float]          // latest last, dB above the noise
     var offset: Double
     var lastSeen: Date
     var times = 1
 
-    init(id: String, _ r: Reading, _ b: Burst) { self.id = id; reading = r; strengths = [b.snr]; offset = b.offset; lastSeen = b.time }
+    init(_ r: Reading, _ b: Burst) { id = r.key; reading = r; strengths = [b.snr]; offset = b.offset; lastSeen = b.time; rhythm.add(b.time) }
     mutating func heard(_ r: Reading, _ b: Burst) {
-        reading = r; offset = b.offset; lastSeen = b.time; times += 1
+        reading = r; offset = b.offset; lastSeen = b.time; times += 1; rhythm.add(b.time)
         strengths = Array((strengths + [b.snr]).suffix(16))
     }
 }

@@ -186,6 +186,15 @@ final class RTLChips {
         return 0
     }
     private func automaticGain() throws { try talking { try set(0x05, 0, 0x10); try set(0x07, 0x10, 0x10); try set(0x0c, UInt8(headroom.step), 0x9f) } }
+    /// Set by hand, for as long as this isn't nil.
+    private var reach: Reach?
+    func turn(to r: Reach?) throws {
+        guard r != reach else { return }
+        reach = r
+        guard !isDirect else { return }
+        guard let r else { return try automaticGain() }
+        try talking { try set(0x05, 0x10 | UInt8(r.front), 0x1f); try set(0x07, UInt8(r.front), 0x1f); try set(0x0c, UInt8(r.last), 0x9f) }
+    }
     /// The last amplifier is the only one that doesn't look after itself.
     private(set) var headroom = Headroom()
     func make(_ h: Headroom) throws {
@@ -270,6 +279,7 @@ final class RTLSource: RadioSource {
     private var headrooms: [Double: (right: Headroom, since: Date)] = [:]
     /// Short and strong bursts are no reason to miss the weak ones after them.
     private var adapts = true
+    private var reach: Reach?
     private let filters = (FIR(lowpass(cutoff: 384_000, rate: RTLSource.rate, taps: 63), by: 3), FIR(lowpass(cutoff: 384_000, rate: RTLSource.rate, taps: 63), by: 3))
 
     init() throws {
@@ -345,6 +355,8 @@ final class RTLSource: RadioSource {
             room = h.right
             if Date().timeIntervalSince(h.since) > 1_200 { room.step = min(Headroom.usual, room.step + 1); headrooms[hz] = room == Headroom() ? nil : (room, Date()) }
         }
+        reach = nil
+        try? chips?.turn(to: nil)
         try? chips?.make(room)
         astray = (try? chips?.tune(hz)) == nil && (try? chips?.tune(hz)) == nil
         // What is still on its way belongs to the old frequency, and the tuner has to find the right gain.
@@ -354,6 +366,14 @@ final class RTLSource: RadioSource {
         for _ in 0..<4 where makeRoom() { for _ in 0..<8 { if take(within: 0.5) == nil { return } } }
     }
     static let settling = 8      // blocks of 10 ms
+
+    func turn(to r: Reach) -> Bool {
+        guard !astray, !isWide, let chips, (try? chips.turn(to: r)) != nil else { return false }
+        reach = r
+        lock.lock(); re.removeAll(keepingCapacity: true); im.removeAll(keepingCapacity: true); fresh = 4; stale = 4; cuts = []; makeUp = r.makeUp; lock.unlock()
+        for _ in 0..<4 { if take(within: 0.5) == nil { break } }
+        return true
+    }
 
     /// 433.92 MHz is well within its range.
     func tuneToSensors(converted: Double?) -> Bool { go(to: 433.92e6 + PulseCatcher.offset, wide: false, adapts: false); return !astray }
@@ -368,7 +388,9 @@ final class RTLSource: RadioSource {
             Thread.sleep(forTimeInterval: 0.25)
             guard Self.isConnected, open() else { continue }
             astray = false
+            let before = reach
             if let hz { go(to: hz, wide: isWide, adapts: adapts) }
+            if let before { _ = turn(to: before) }
             if !astray, let x = take(within: 1) { return x }
         }
         lock.withLock { alive = false }
