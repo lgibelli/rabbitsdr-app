@@ -30,7 +30,11 @@ struct Car: Identifiable {
         if let c = cars.firstIndex(where: { $0.id == id }) {
             if let w = cars[c].wheels.firstIndex(where: { $0.id == wheel.id }) { cars[c].wheels[w] = wheel } else { cars[c].wheels.append(wheel); cars[c].wheels.sort { $0.id < $1.id } }
         } else { cars.append(Car(id: id, wheels: [wheel])) }
-        for c in cars.indices { cars[c].wheels.removeAll { h.time.timeIntervalSince($0.lastSeen) > 3_600 } }
+        forget(&cars, now: h.time)
+    }
+    /// Has to be called from time to time as well, because on a quiet night nothing new is heard.
+    static func forget(_ cars: inout [Car], now: Date = Date()) {
+        for c in cars.indices { cars[c].wheels.removeAll { now.timeIntervalSince($0.lastSeen) > 3_600 } }
         cars.removeAll(where: \.wheels.isEmpty)
     }
 }
@@ -90,15 +94,18 @@ final class TyreCatcher {
     static func read(_ z: IQ) -> Tyre? {
         guard let (low, high) = tones(z) else { return nil }
         let v = lean(z, low, high)
+        // With hundreds of places to begin, a wrong one passes the checksum now and then, so the first that does
+        // isn't good enough. The right one fits the signal best.
+        var best: (tyre: Tyre, fit: Float)?
         for format in formats {
             // Cheap clocks are off by a percent or two.
             for length in stride(from: format.symbol * 0.985, through: format.symbol * 1.016, by: 0.04) {
                 for start in starts(v, format, length) {
-                    if let bits = follow(v, start, length, format.bits), let t = format.read(bytes(bits)) { return t }
+                    if let (bits, fit) = follow(v, start, length, format.bits), fit > best?.fit ?? 0, let t = format.read(bytes(bits)) { best = (t, fit) }
                 }
             }
         }
-        return nil
+        return best?.tyre
     }
 
     /// The two frequencies, from how fast the phase turns.
@@ -155,7 +162,8 @@ final class TyreCatcher {
 
     /// Differential Manchester code: every bit begins with a change, and a zero has another one in its middle.
     /// Knowing that, the most likely bits can be found even where some symbols are lost in noise.
-    static func follow(_ v: [Float], _ start: Double, _ length: Double, _ count: Int) -> [UInt8]? {
+    /// Also says how well they fit, at most 1.
+    static func follow(_ v: [Float], _ start: Double, _ length: Double, _ count: Int) -> (bits: [UInt8], fit: Float)? {
         func at(_ k: Int) -> Float { v[Int(start + (Double(k) + 0.5) * length)] }
         // How well it fits if the last symbol so far was low, or high, and the bits that led there.
         var score: [Float] = [0, 0], paths: [[UInt8]] = [[], []], all: Float = 0
@@ -173,7 +181,7 @@ final class TyreCatcher {
             score = next
         }
         let best = score[1] > score[0] ? 1 : 0
-        return score[best] > 0.8 * all ? paths[best] : nil
+        return score[best] > 0.8 * all ? (paths[best], score[best] / all) : nil
     }
 
     static func bytes(_ b: [UInt8]) -> [UInt8] { stride(from: 0, to: b.count - 7, by: 8).map { b[$0..<$0 + 8].reduce(0) { $0 << 1 | $1 } } }

@@ -163,6 +163,16 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(heard.first?.tyre.pressure ?? 0, 2.3, accuracy: 0.02)
         XCTAssertEqual(heard.first?.tyre.temperature, -4)
     }
+    /// Any of hundreds of wrong places to begin can pass the checksum by chance. Taking the first one that did
+    /// invented a tyre in 2 to 5 of 1,000 messages, however strong they were.
+    func testNoTyreIsInvented() {
+        for k in 0..<400 {
+            let id = UInt32(truncatingIfNeeded: 0xDE30_0000 + k * 7_919), sent = TyreCatcher.send(id: id, pressure: 1.5 + Double(k % 50) / 30, temperature: Double(k % 60) - 10)
+            let z = IQ(re: sent.re.map { $0 + .random(in: -0.4...0.4) }, im: sent.im.map { $0 + .random(in: -0.4...0.4) })
+            let quiet = [Float](repeating: 0.001, count: 300)
+            XCTAssertEqual(TyreCatcher.read(IQ(re: quiet + z.re + quiet, im: quiet + z.im + quiet))?.id, String(format: "%08x", id))
+        }
+    }
     func testWheelsOfACarStayTogetherForAnHour() {
         var cars: [Car] = []
         func hear(_ id: String, _ bar: Double, _ minutes: Double) { Car.add(.init(tyre: Tyre(make: "Toyota type", id: id, pressure: bar, temperature: 10), time: Date(timeIntervalSince1970: minutes * 60), snr: 10), to: &cars) }
@@ -172,6 +182,9 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(cars[1].gap)
         hear("ab120000", 2.5, 63)
         XCTAssertEqual(cars.map(\.wheels.count), [1, 1])
+        // Also when nothing else is heard.
+        Car.forget(&cars, now: Date(timeIntervalSince1970: 63 * 60 + 3_601))
+        XCTAssertTrue(cars.isEmpty)
     }
     func testInterferenceIsNoUnknownSensor() {
         let spikes = (0..<40).map { _ in Pulse(on: 45, off: 800) }
