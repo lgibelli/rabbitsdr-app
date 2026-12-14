@@ -73,6 +73,7 @@ struct ContentView: View {
         case .signals(.beacon): BeaconPage()
         case .signals(.satellite):
             MapView().padding([.horizontal, .top], 16)
+            PassesView()
             SatellitePictures()
             SignalList()
         default:

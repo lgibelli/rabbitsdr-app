@@ -250,11 +250,14 @@ struct WorldMap: NSViewRepresentable {
     }
 }
 
+/// Says who asks, wherever the app goes online.
+let userAgent = "SDRSpy/\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0") (+https://sdrspy.com)"
+
 /// Map pictures from OpenStreetMap. Its rules: say who asks, keep what was loaded, load only what is being looked at.
 private final class Tiles {
     private static let session: URLSession = {
-        let c = URLSessionConfiguration.default, version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
-        c.httpAdditionalHeaders = ["User-Agent": "SDRSpy/\(version) (+https://sdrspy.com)"]
+        let c = URLSessionConfiguration.default
+        c.httpAdditionalHeaders = ["User-Agent": userAgent]
         c.urlCache = URLCache(memoryCapacity: 32 << 20, diskCapacity: 300 << 20, directory: URL.cachesDirectory.appending(path: "Map"))
         return URLSession(configuration: c)
     }()

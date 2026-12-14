@@ -70,6 +70,7 @@ struct DecodedPanel: View {
 }
 
 private struct SatelliteWaitView: View {
+    @Environment(AppModel.self) private var model
     let state: WeatherSatellite.State?
     var body: some View {
         if let state, state.frames == 0 {
@@ -77,8 +78,9 @@ private struct SatelliteWaitView: View {
                                    description: Text("The signal is at \(Int(state.quality.rounded())) dB; a picture needs about 5. It gets stronger as the satellite climbs. An antenna outdoors with a free view of the sky helps most."))
         } else if state != nil { ContentUnavailableView("Receiving a picture", systemImage: "cloud.sun.rain", description: Text("The first lines appear in a few seconds.")) }
         else {
-            ContentUnavailableView("No satellite above you right now", systemImage: "cloud.sun.rain",
-                                   description: Text("They pass a few times a day for about ten minutes. You don’t have to wait here: the app looks for them by itself and keeps the pictures."))
+            let next = model.passes(after: Date()).first { $0.rises > Date() }
+            ContentUnavailableView("No satellite received right now", systemImage: "cloud.sun.rain",
+                                   description: Text((next.map { "The next one passes from \($0.begins) to \(moment($0.sets)). " } ?? "They pass a few times a day for about ten minutes. ") + "You don’t have to wait here: the app looks for them by itself and keeps the pictures."))
         }
     }
 }

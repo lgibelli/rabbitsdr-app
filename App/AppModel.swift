@@ -53,7 +53,7 @@ final class AppModel {
     var plan = ChatterPlan() { didSet { if plan != oldValue { UserDefaults.standard.set(try? JSONEncoder().encode(plan), forKey: "plan"); scanner?.follow(plan) } } }
     /// Days until recordings outside the library are deleted.
     /// Nil means never asked, and that means yes.
-    var watchesSatellites = UserDefaults.standard.object(forKey: "satellites") as? Bool ?? true { didSet { UserDefaults.standard.set(watchesSatellites, forKey: "satellites"); scanner?.watchSatellites(watchesSatellites) } }
+    var watchesSatellites = UserDefaults.standard.object(forKey: "satellites") as? Bool ?? true { didSet { UserDefaults.standard.set(watchesSatellites, forKey: "satellites"); scanner?.watchSatellites(watchesSatellites); updateOrbits() } }
     private(set) var satellite: (signal: String, state: WeatherSatellite.State, at: Date)?
     var keepDays = max(1, UserDefaults.standard.integer(forKey: "keepDays")) { didSet { UserDefaults.standard.set(keepDays, forKey: "keepDays"); store.days = keepDays; store.tidy(); mail.days = keepDays; mail.tidy() } }
     /// The general settings for the sound. A frequency can have its own, see `habits`.
@@ -98,12 +98,41 @@ final class AppModel {
         speaker.volume = volume
         speaker.finished = { [unowned self] in MainActor.assumeIsolated { self.playNext() } }
         Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in MainActor.assumeIsolated { if !self.cars.isEmpty { Car.forget(&self.cars) } } }
-        Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { _ in MainActor.assumeIsolated { self.store.tidy(); self.mail.tidy() } }
+        Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { _ in MainActor.assumeIsolated { self.store.tidy(); self.mail.tidy(); self.updateOrbits() } }
         if CommandLine.arguments.contains("--demo") { start(demo: true) } else { start() }
+        if let data = try? Data(contentsOf: savedOrbits) { let o = Orbit.weatherSatellites(data); if !o.isEmpty { orbits = o } }
+        updateOrbits()
         watchForReceiver()
         #if DEBUG
         DebugSnapshot.startIfAsked()
         #endif
+    }
+
+    // MARK: Passes of the weather satellites
+
+    private(set) var orbits = Orbit.builtIn
+    private var savedOrbits: URL { home.appending(path: "orbits.json") }
+    private var askedForOrbits = Date.distantPast
+    /// Where the user is, as typed in: a locator or degrees. Never leaves this Mac.
+    var typedPlace = UserDefaults.standard.string(forKey: "place") ?? "" { didSet { UserDefaults.standard.set(typedPlace, forKey: "place") } }
+    private static let zone = Globe(zone: TimeZone.current.identifier)
+    var place: Globe? { isDemo ? Globe(zone: "Europe/Berlin") : Globe(typedPlace) ?? Self.zone }
+
+    func passes(after now: Date) -> [Pass] { watchesSatellites ? place.map { Pass.next(orbits, over: $0, after: now) } ?? [] : [] }
+
+    /// The orbits change a little from day to day. One question a day is enough, and it doesn't say where the user is.
+    private func updateOrbits() {
+        let saved = (try? FileManager.default.attributesOfItem(atPath: savedOrbits.path))?[.modificationDate] as? Date ?? .distantPast
+        guard watchesSatellites, !isDemo, Date().timeIntervalSince(saved) > 86_400, Date().timeIntervalSince(askedForOrbits) > 3_600 else { return }
+        askedForOrbits = Date()
+        var question = URLRequest(url: Orbit.address, cachePolicy: .reloadIgnoringLocalCacheData)
+        question.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        URLSession.shared.dataTask(with: question) { data, answer, _ in
+            guard (answer as? HTTPURLResponse)?.statusCode == 200, let data else { return }
+            let new = Orbit.weatherSatellites(data)
+            guard !new.isEmpty else { return }
+            DispatchQueue.main.async { self.orbits = new; try? data.write(to: self.savedOrbits, options: .atomic) }
+        }.resume()
     }
 
     // MARK: Receiver

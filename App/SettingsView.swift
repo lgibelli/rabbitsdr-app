@@ -23,7 +23,14 @@ struct SettingsView: View {
             Section("Transcripts") { SpeechSettings() }
             Section("Weather satellites") {
                 Toggle("Receive their pictures when they pass", isOn: $model.watchesSatellites)
-                Text("It looks for them about once a minute, but not while you listen to a frequency or to the sensors. During a pass, up to a quarter of an hour, nothing else is received. Keep the antenna away from the Mac's power adapter, which can make noise on the satellites' frequency. With the Airspy, one processor core is kept busy as well, because that can make the adapter quieter.").font(.callout).foregroundStyle(.secondary)
+                TextField("Where you are", text: $model.typedPlace, prompt: Text("JO62QN or 52.5, 13.4"))
+                Group {
+                    if !model.typedPlace.isEmpty, Globe(model.typedPlace) == nil { Text("Type a locator such as JO62QN, or latitude and longitude such as 52.5, 13.4.").foregroundStyle(.red) }
+                    else if model.typedPlace.isEmpty, let city = model.place?.name { Text("Pass times are worked out for \(city), the city of your time zone. With your own place they are exact.") }
+                    else { Text("For the times of the passes. It stays on this Mac.") }
+                }.font(.callout).foregroundStyle(.secondary)
+                Text("The app looks for them about once a minute, but not while you listen to a frequency or to the sensors. During a pass, up to a quarter of an hour, nothing else is received. Keep the antenna away from the Mac's power adapter, which can make noise on the satellites' frequency. With the Airspy, one processor core is kept busy as well, because that can make the adapter quieter.").font(.callout).foregroundStyle(.secondary)
+                Text("Once a day it gets the satellites' orbits from celestrak.org.").font(.callout).foregroundStyle(.secondary)
             }
             Section("Sound") {
                 Picker("Noise filter", selection: $model.filtering) { ForEach(VoiceFilter.Use.allCases) { Text($0.rawValue).tag($0) } }

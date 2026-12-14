@@ -20,6 +20,7 @@ struct SensorsView: View {
         HStack(alignment: .top, spacing: 16) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Wireless thermometers, weather sensors and the pressure sensors in car tyres send short messages at 433.92 MHz.")
+                if model.listeningForSensors, !model.hasSensorReceiver { MissedPass() }
                 if model.hasSensorReceiver { Text("Your RTL-SDR listens for them all the time, while the Airspy does the rest.").foregroundStyle(.secondary) }
                 else if !model.isDemo, model.receiver == .airspy {
                     Text("The Airspy HF+ can’t tune there by itself. It needs an RTL-SDR beside it, or a converter between the antenna and the receiver.").foregroundStyle(.secondary)

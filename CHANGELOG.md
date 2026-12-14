@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Shows when the weather satellites pass within the next 24 hours, and how high they climb. The page about sensors warns you if a good pass is near, because nothing else is received while it listens for them.
 - Reads much weaker Morse code, and reads on when it fades, when somebody sends it unevenly by hand, or when a louder station sends right beside it. While you listen, the text stays, with a new line whenever the other one begins.
 - Reads NAVTEX, the safety messages for ships on 518 and 490 kHz, and the teletype in which the German weather service sends its forecasts on short wave. Both were only checked with generated signals so far.
 - Chooses Morse code by itself when you tune to a part of a ham band that is kept for it.
