@@ -448,6 +448,20 @@ final class CoreTests: XCTestCase {
         }
     }
 
+    /// Its crystal swings 28.8 million times a second, and it hears the multiples.
+    func testTheReceiversOwnTonesAreNobody() {
+        func find(_ centre: Double, _ crystal: Double?, _ add: (Double) -> Double) -> [Detection] { Detector(spectrum: window { add($0 + centre) }, centre: centre, crystal: crystal).find() }
+        for hz in [144e6, 230.4e6, 432e6, 864e6] {
+            let tone = find(hz + 200_000, 28.8e6) { self.line($0, hz + 60, 28) }.filter { abs($0.hz - hz) < 1_000 }
+            XCTAssertFalse(tone.isEmpty, "\(hz)"); XCTAssertTrue(tone.allSatisfy { $0.own && $0.bare && $0.category == .other }, "\(hz)")
+            XCTAssertFalse(find(hz + 200_000, nil) { self.line($0, hz + 60, 28) }.contains(where: \.own), "another receiver has no such crystal")
+            XCTAssertFalse(find(hz + 200_000, 28.8e6) { self.line($0, hz + 50_000, 28) }.contains(where: \.own), "beside it")
+        }
+        let voice = find(230.6e6, 28.8e6) { self.line($0, 230.4e6, 34) + self.voice($0, 230.4e6, 24) }.filter { abs($0.hz - 230.4e6) < 1_000 }
+        XCTAssertFalse(voice.isEmpty); XCTAssertFalse(voice.contains(where: \.own), "somebody talks there")
+        XCTAssertFalse(find(115.4e6, 28.8e6) { self.line($0, 115.2e6, 28) }.contains(where: \.own), "that may be a beacon for aircraft")
+    }
+
     /// Lines at equal distances, every other one weaker, that wander from look to look.
     func testLinesOfAPowerSupplyAreNoSignals() {
         let centre = 167_700_000.0

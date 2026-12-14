@@ -13,9 +13,15 @@ struct DiaryView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     HStack(spacing: 6) { Text("What your antenna picks up, as it happens. Click a line to see more."); InfoButton(about: .diary) }.layoutPriority(1)
                     Spacer()
-                    Waiting()
+                    WhyNot()
                 }
-                Flow(spacing: 8) { ForEach(Diary.Topic.allCases) { TopicButton(topic: $0) } }
+                Flow(spacing: 8) {
+                    Chip(title: "Everything", symbol: "square.grid.2x2", on: model.diaryOnly.isEmpty, now: false) { model.diaryChosen = [] }
+                        .help(model.diaryOnly.isEmpty ? "The receiver takes turns between everything. Click something else to receive only that." : "Click to receive everything again.")
+                        .accessibilityValue(model.diaryOnly.isEmpty ? "On" : "Off")
+                    ForEach(Diary.Topic.allCases) { TopicButton(topic: $0) }
+                }
+                Text("Click what you want to receive, one or several. The ring shows where the receiver is now.").font(.callout).foregroundStyle(.secondary)
             }
             .padding(16)
             Divider()
@@ -44,7 +50,7 @@ struct DiaryView: View {
 }
 
 /// Why nothing new comes at the moment. On its own, because it changes several times a second.
-private struct Waiting: View {
+private struct WhyNot: View {
     @Environment(AppModel.self) private var model
     var body: some View {
         Group {
@@ -57,23 +63,32 @@ private struct Waiting: View {
     }
 }
 
-/// Shows or hides one kind of news. The receiver takes turns between those that are on, and the one whose turn it is stands out.
+/// Chooses one kind of news. Those that are lit are included, as many as you like, and the receiver takes turns between them. With none
+/// lit it goes everywhere. A ring shows where it is at the moment.
 private struct TopicButton: View {
     @Environment(AppModel.self) private var model
     let topic: Diary.Topic
 
     var body: some View {
-        let can = model.canHear(topic), on = can && !model.diaryWithout.contains(topic), now = on && model.running && model.diaryTurn == topic
-        Button { if on { model.diaryWithout.insert(topic) } else { model.diaryWithout.remove(topic) } } label: {
-            Label(topic.rawValue, systemImage: topic.symbol).font(.callout).strikethrough(!on && can)
-                .padding(.horizontal, 10).frame(height: 26)
-                .foregroundStyle(now ? AnyShapeStyle(.white) : on ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-                .background(now ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary.opacity(on ? 1 : 0.35)), in: .capsule)
+        let can = model.canHear(topic), on = model.diaryOnly.contains(topic), all = model.diaryOnly.isEmpty, now = can && (on || all) && model.running && model.diaryTurn == topic
+        Chip(title: topic.rawValue, symbol: topic.symbol, on: on, now: now) { if on { model.diaryChosen.remove(topic) } else { model.diaryChosen.insert(topic) } }
+            .disabled(!can).opacity(can ? 1 : 0.5)
+            .help(!can ? "The Airspy HF+ stops at 260 MHz. This needs an RTL-SDR." : (now ? "The receiver is here right now. " : "") + (on ? "Included. Click to take it out." : all ? "Click to receive only this, then others to add them." : "Not included. Click to add it."))
+            .accessibilityValue(!can ? "Needs an RTL-SDR" : (on ? "On" : "Off") + (now ? ", being received now" : ""))
+    }
+}
+
+private struct Chip: View {
+    let title: String, symbol: String, on: Bool, now: Bool, act: () -> Void
+    var body: some View {
+        Button(action: act) {
+            Label(title, systemImage: symbol).font(.callout).padding(.horizontal, 10).frame(height: 26)
+                .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                .background(on ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary), in: .capsule)
+                .overlay { if now { Capsule().inset(by: -3).stroke(Color.accentColor, lineWidth: 2) } }
                 .contentShape(.capsule)
         }
-        .buttonStyle(.plain).disabled(!can).opacity(can ? 1 : 0.5)
-        .help(!can ? "The Airspy HF+ stops at 260 MHz. This needs an RTL-SDR." : now ? "The receiver is here right now. Click to leave this out." : on ? "The receiver comes here in turn. Click to leave this out, and the others have their turn more often." : "Left out. Click to bring it back.")
-        .accessibilityLabel(topic.rawValue).accessibilityValue(!can ? "Needs an RTL-SDR" : now ? "On, being received now" : on ? "On" : "Off").accessibilityAddTraits(.isToggle)
+        .buttonStyle(.plain).accessibilityLabel(title).accessibilityAddTraits(.isToggle)
     }
 }
 
@@ -112,7 +127,7 @@ private struct DiaryRow: View {
             Button("Show") { model.open(entry) }
             if !model.isDemo { ForEach(entry.links, id: \.name) { l in Link(l.name, destination: l.url) } }
             Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString([entry.time.formatted(date: .abbreviated, time: .shortened), entry.text, entry.details, megahertz(entry.hz)].compactMap { $0 }.joined(separator: ". "), forType: .string) }
-            Button("Leave Out \(entry.topic.rawValue)") { model.diaryWithout.insert(entry.topic) }
+            Button("Leave Out \(entry.topic.rawValue)") { model.leaveOut(entry.topic) }.disabled(!model.canLeaveOut(entry.topic))
         }
     }
 }

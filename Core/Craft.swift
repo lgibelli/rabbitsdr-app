@@ -16,6 +16,9 @@ struct Craft: Identifiable, Equatable {
     /// What only ships say: their call sign, where they are going, and whether they are at anchor, for example.
     var call: String?, destination: String?, doing: String?
     var snr: Float = 0, lastSeen = Date(), placed: Date?, messages = 0
+    /// When it last said that it doesn't know where it is.
+    var lost: Date?
+    var isLost: Bool { lost.map { l in placed.map { l > $0 } ?? true } ?? false }
     /// Where it has been, oldest first.
     var track: [Spot] = []
     struct Spot: Equatable { let latitude: Double, longitude: Double, time: Date }
@@ -61,6 +64,20 @@ extension Globe {
 }
 
 func kilometres(_ d: Double) -> String { d < 10 ? "\(d.formatted(.number.precision(.fractionLength(1)))) km" : "\(Int(d.rounded()).formatted()) km" }
+
+extension Sequence<Craft> {
+    /// Why none of them is on the map.
+    var whyNowhere: String {
+        let all = filter { $0.kind != .mark }, lost = all.count(where: \.isLost), planes = all.contains { $0.kind == .plane }
+        if lost > 0 {
+            return (all.count == 1 ? "This plane says it doesn’t know where it is." : lost == all.count ? "All \(lost) planes say they don’t know where they are." : "\(lost) of \(all.count) planes \(lost == 1 ? "says it doesn’t" : "say they don’t") know where \(lost == 1 ? "it is" : "they are"), the others haven’t said.")
+                + " Their satellite navigation isn’t working. Often that’s because somebody jams GPS."
+        }
+        // What only answers radar has a height at most.
+        if planes, all.allSatisfy({ $0.name == nil && $0.speed == nil }) { return "So far these planes have only answered a radar. Such answers don’t say where they are." }
+        return all.count == 1 ? "It hasn’t said where it is yet." : "Nobody has said where they are yet."
+    }
+}
 
 /// Listens for planes or ships, and for nothing else, until told to stop.
 enum CraftWatch {

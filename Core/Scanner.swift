@@ -235,7 +235,7 @@ final class Scanner {
     }
 
     @discardableResult private func examine(_ spectrum: [Float], at centre: Double, quick: Bool = false) -> [Detection] {
-        let here = Detector(spectrum: spectrum, centre: centre, knownFloor: floors[centre])
+        let here = Detector(spectrum: spectrum, centre: centre, knownFloor: floors[centre], crystal: source.crystal)
         // Let the remembered noise floor rise slowly, so one lucky quiet moment doesn't stick.
         floors[centre] = min(here.floor * 1.1, Detector.quietLevel(spectrum))
         let found = here.find()
@@ -249,13 +249,15 @@ final class Scanner {
         if let old = signals.values.filter({ $0.band == d.band && abs($0.hz - d.hz) <= d.tolerance }).min(by: { abs($0.hz - d.hz) < abs($1.hz - d.hz) }) {
             var s = old
             s.snr = d.snr; s.lastSeen = now; s.times += 1
-            s.bare = old.bare && d.bare   // modulation heard once is enough
-            if s.station == nil, !s.bare || old.bare == d.bare { s.category = d.category; s.name = d.name; s.mode = d.mode }
+            // Once it has been read, it's somebody.
+            if d.own, s.station == nil, s.text == nil { s.own = true; s.bare = true } else { s.bare = old.bare && d.bare }   // modulation heard once is enough
+            if !s.bare { s.own = nil }
+            if s.station == nil, !s.bare || old.bare == d.bare || d.own { s.category = d.category; s.name = d.name; s.mode = d.mode }
             signals[s.id] = s
         } else {
             let id = "\(Int((d.hz / 100).rounded()))-\(d.mode.rawValue)"
             signals[id] = Signal(id: id, hz: d.hz, mode: d.mode, name: d.name, band: d.band, category: d.category,
-                                 snr: d.snr, firstSeen: now, lastSeen: now, bare: d.bare)
+                                 snr: d.snr, firstSeen: now, lastSeen: now, bare: d.bare, own: d.own ? true : nil)
         }
     }
 
@@ -845,7 +847,7 @@ final class Scanner {
     private func worthFollowing(_ found: [Detection], _ plan: ChatterPlan) -> [Detection] {
         let now = Date()
         return found.filter { d in
-            guard plan.covers(d) else { return false }
+            guard plan.covers(d), !d.own else { return false }
             guard let c = channels[key(d.hz, d.mode)] else { return true }
             return c.restsUntil < now && (!c.isConstant(now: now) || plan.wants(d.hz))
         }
@@ -956,7 +958,7 @@ final class Scanner {
         private func search(_ n: Int, _ modes: Set<Mode>, looked: Bool = false) {
             var all = IQ()
             for x in recent.suffix(n) { all.re += x.re; all.im += x.im }
-            let spectrum = scanner.fft.power(all), found = Detector(spectrum: spectrum, centre: centre, knownFloor: scanner.floors[centre]).find()
+            let spectrum = scanner.fft.power(all), found = Detector(spectrum: spectrum, centre: centre, knownFloor: scanner.floors[centre], crystal: scanner.source.crystal).find()
             self.noise = self.noise * 0.9 + scanner.noisePerHertz(Detector.quietLevel(spectrum), centre) * 0.1
             add(scanner.worthFollowing(found.filter { modes.contains($0.mode) }, scanner.currentPlan))
             if looked {

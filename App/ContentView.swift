@@ -294,7 +294,7 @@ struct SignalList: View {
                     if !marked.isEmpty { Section("Bookmarks") { rows(marked) } }
                     if marked.isEmpty { rows(others) } else if !others.isEmpty { Section("Other signals") { rows(others) } }
                 }
-                .listStyle(.plain).scrollContentBackground(.hidden)
+                .listStyle(.plain).scrollContentBackground(.hidden).id(model.asked)
             }
         }
     }
@@ -309,6 +309,7 @@ struct SignalList: View {
                 .help("Somebody transmitted, or something nearby caused interference, but it was gone before it could be recorded.")
             Button(model.showsAll ? "Hide" : "Show") { model.showsAll.toggle() }.buttonStyle(.link)
         }
+        if let n = model.waiting { Waiting(new: n).padding(.leading, 12) }
     }
 
     @ViewBuilder private var controls: some View {
@@ -324,7 +325,17 @@ struct SignalList: View {
     }
 }
 
-private struct SignalRow: View {
+/// Brings in what has arrived since a line was clicked.
+struct Waiting: View {
+    @Environment(AppModel.self) private var model
+    let new: Int
+    var body: some View {
+        Button(new > 0 ? "Show \(new) New" : "Sort Again") { model.showNew() }.buttonStyle(.link).fixedSize()
+            .help("Since you clicked a line, the list stays as it is, so that the line doesn’t move away. This brings it up to date.")
+    }
+}
+
+struct SignalRow: View {
     @Environment(AppModel.self) private var model
     let signal: Signal
     @State private var over = false
@@ -342,14 +353,17 @@ private struct SignalRow: View {
                         .foregroundStyle(s.category.color).frame(width: 26)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(megahertz(s.hz)).font(.title3.weight(.semibold)).monospacedDigit().lineLimit(1)
-                        Text((mark?.name.map { "\($0), " } ?? "") + (model.isAirport(s) ? "\(s.title), airport information" : s.station.map { s.mode == .wfm ? $0 : s.name.components(separatedBy: ", ").contains($0) ? s.name : "\(s.name), identifies as \($0)" + (isLost ? ", place unknown" : "") } ?? (s.bare ? "\(s.title): carrier only, probably interference" : s.playable ? (s.mode == .wfm ? s.name : "\(s.title), \(s.mode.title)") : "\(s.title), too wide for this receiver to play")))
+                        Text((mark?.name.map { "\($0), " } ?? "") + (model.isAirport(s) ? "\(s.title), airport information" : s.station.map { s.mode == .wfm ? $0 : s.name.components(separatedBy: ", ").contains($0) ? s.name : "\(s.name), identifies as \($0)" + (isLost ? ", place unknown" : "") } ?? (s.own == true ? s.title : s.bare ? "\(s.title): carrier only, probably interference" : s.playable ? (s.mode == .wfm ? s.name : "\(s.title), \(s.mode.title)") : "\(s.title), too wide for this receiver to play")))
                             .font(.callout).foregroundStyle(s.station != nil && s.mode == .wfm ? .primary : .secondary).lineLimit(1)
                             .help(isLost ? "\(s.station!) isn’t in OurAirports’ list of aircraft beacons on this frequency, so it can’t be put on the map. It may be new, or have a new name." : "")
                     }
                     .layoutPriority(1)
                     if let text = s.text {
-                        Text(text.onOneLine).font(s.mode == .cw ? .callout.monospaced() : .callout).foregroundStyle(.secondary)
-                            .lineLimit(1).truncationMode(s.mode == .cw ? .head : .tail).frame(minWidth: 70, alignment: .leading).padding(.leading, 12).help(text)
+                        // The time on the right says when something was on the air last, which may be long after the last text.
+                        let old = s.said.flatMap { s.lastSeen.timeIntervalSince($0) > 120 ? "At \(clock($0)): " : nil }
+                        (Text(old ?? "").font(.callout) + Text(text.onOneLine).font(s.mode == .cw ? .callout.monospaced() : .callout)).foregroundStyle(.secondary)
+                            .lineLimit(1).truncationMode(s.mode == .cw && old == nil ? .head : .tail).frame(minWidth: 70, alignment: .leading).padding(.leading, 12)
+                            .help(old == nil ? text : "Received \(clock(s.said!)). Since then something was on the air here, but nothing could be read.\n\n\(text)")
                     } else if let words = model.words(s) {
                         Text(words).font(.callout).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading)
                             .frame(minWidth: 70, alignment: .leading).padding(.leading, 12).help("\(words)\n\nWritten down by the Mac, so expect mistakes.")
@@ -423,7 +437,7 @@ private struct BookmarkButton: View {
         let on = model.bookmarks.at(signal) != nil
         Button(on ? "Remove Bookmark" : "Bookmark", systemImage: on ? "bookmark.fill" : "bookmark") { model.bookmark(signal, !on) }
             .labelStyle(.iconOnly).buttonStyle(.borderless)
-            .help(on ? "Remove the bookmark" : "Bookmark this frequency. It’s then listed first, also while nothing is received there.")
+            .help(on ? "Remove the bookmark" : "Bookmark this frequency. It’s then listed first and in the library, also while nothing is received there.")
     }
 }
 

@@ -22,6 +22,12 @@ final class HowItWorksTests: XCTestCase {
             XCTAssertLessThan(h.kind.count, 60, "has to fit on one line: \(h.kind)")
         }
     }
+    func testTheReceiversOwnToneIsExplained() {
+        var s = Signal(id: "t", hz: 432e6, mode: .cw, name: "", band: "", category: .other, snr: 26, firstSeen: Date(), lastSeen: Date())
+        XCTAssertEqual(HowItWorks.of(s).name, HowItWorks.morse.name)
+        s.own = true; XCTAssertEqual(HowItWorks.of(s), .ownTone)
+        s.loop = .init(recorded: Date(), seconds: 13); XCTAssertFalse(s.hasContent, "a recorded tone is still nothing to hear")
+    }
     func testBeaconsCanBeTunedTo() {
         func b(_ id: String, _ kind: Beacon.Kind, _ hz: Double? = nil) -> Beacon { Beacon(id: id, kind: kind, place: "", latitude: 0, longitude: 0, hz: hz) }
         XCTAssertEqual(b("RWM", .time).place { $0 > 5e6 }, 9_996_000)

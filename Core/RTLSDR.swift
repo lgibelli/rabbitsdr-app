@@ -27,7 +27,7 @@ final class RTLChips {
     struct Failure: Error {}
 
     private let usb: OpaquePointer
-    private static let crystal = 28_800_000.0
+    static let crystal = 28_800_000.0
     private static let tuner: UInt16 = 0x34                      // its address on the bus between the two
     /// The tuner hands over everything at this frequency.
     private static let between = 3_570_000.0
@@ -264,6 +264,7 @@ final class RTLSource: RadioSource {
     /// With the tuner, and directly below it.
     static let coverage = [RTLChips.direct, RTLChips.tunes]
     var coverage: [ClosedRange<Double>] { Self.coverage }
+    var crystal: Double? { RTLChips.crystal }
     static var isConnected: Bool { rtl_usb_is_plugged_in() == 1 }
 
     private var usb: OpaquePointer?, chips: RTLChips?

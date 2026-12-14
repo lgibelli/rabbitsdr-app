@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- A diary of everything on the air, as it happens and in plain words: a thermometer that got warmer, a plane and how far away it is, a station on FT8 and its country, a conversation, a beacon, a clock. While its page is open, the receiver takes turns between all of them. A click on a line leads to the place that shows more, and what doesn’t interest you can be left out. The lines are kept as long as recordings, except those about cars.
+- A diary of everything on the air, as it happens and in plain words: a thermometer that got warmer, a plane and how far away it is, a station on FT8 and its country, a conversation, a beacon, a clock. While its page is open, the receiver takes turns between all of them. A click on a line leads to the place that shows more, and you can choose what it’s about, one thing or several. The lines are kept as long as recordings, except those about cars.
 - Reads WSPR, where stations find out how far a few milliwatts go. Every 20 minutes or so, and more often while the page with the messages is open, the receiver stays for the two minutes that a message takes. Only tried with generated signals so far.
 - Reads what radio amateurs type to each other in PSK31 and RTTY, everybody within 3 kHz at once. It listens where they usually are, and anywhere in a ham band while you are tuned in. The receiver stays a little longer while somebody is typing. Tried with generated signals and two recordings from the web so far.
 - Stays until a conversation is over and records all of it. Before, a recording ended after two minutes without a pause, and the receiver moved on after three. You can switch this off in Settings.
@@ -12,6 +12,11 @@
 - Gets the orbits, the list of working satellites, the list of aircraft beacons and the timetables of famous stations once a day from sdrspy.com, so they stay right without a new version. Before, the app got only the orbits of the weather satellites, from celestrak.org. You can switch it off in Settings.
 - Counts how many transmissions it receives on each frequency and how long they take together. The Chatter page compares the frequencies, and the lists show the numbers below the time. Whatever never stops is left out: beacons, clocks, sensors, broadcasters. The count begins with the recordings you still have.
 - Shows the pulses of RWM, DCF77 and MSF next to the clock of your Mac, as both run, with the difference in thousandths of a second: how much of it is the way from the transmitter, and how much is left for the Mac’s clock. Only tried with generated signals so far.
+- Says when planes don’t know where they are. Where GPS is jammed, they send their name, height and speed but no position, and the map stayed empty without a reason.
+- Keeps a list as it is once you have clicked one of its lines. Before, each new recording pushed that line further down until it was out of sight. “Show 3 New” brings the list up to date.
+- The library also shows the frequencies you bookmarked.
+- Knows the steady tones that an RTL-SDR makes itself, at 144, 432, 864 MHz and other multiples of its crystal’s 28.8 MHz. They are no longer recorded or listed as Morse code.
+- Says when a message was received, if the signal was there again later without anything to read.
 - Shows Morse code as dots and dashes that light up while you hear them in a recording.
 - Shows the compass of an aircraft beacon and how it works while its recording plays, and remembers the direction. 0.1.0 showed them only with Tune In, and forgot the direction when you quit the app.
 - Shows the number that each tyre sensor sends.

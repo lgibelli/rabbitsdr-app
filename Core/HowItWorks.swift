@@ -40,6 +40,7 @@ struct HowItWorks: Equatable {
     }
 
     static func of(_ s: Signal) -> HowItWorks {
+        if s.own == true { return ownTone }
         let mark = BandPlan.landmark(near: s.hz), band = BandPlan.band(at: s.hz), name = mark?.name ?? ""
         if name.contains("FT8") { return ft8 }
         if name.contains("FT4") { return ft4 }
@@ -72,6 +73,14 @@ struct HowItWorks: Equatable {
         case .none: return dab
         }
     }
+
+    static let ownTone = HowItWorks(name: "The receiver hears itself", kind: "A steady tone, with nothing in it",
+        idea: """
+        Nobody sends this. Inside an RTL-SDR, a small crystal swings 28.8 million times a second, and everything in the stick keeps time by it. A little of that leaks into the receiver’s own input, and with it the multiples: 5 times 28.8 is 144 MHz, 15 times is 432 MHz, 30 times is 864 MHz.
+
+        Every receiver has such places, and hams call them birdies. The test is simple: unplug the antenna. What comes from outside is gone, and a birdie stays.
+        """,
+        reading: "The app knows the crystal’s frequency. A steady tone on an exact multiple counts as the receiver’s own: it isn’t recorded, and it’s listed with the signals that have nothing to hear. If a voice or data turns up there, it counts as a signal like any other.")
 
     // MARK: Finding the way
 
@@ -187,6 +196,8 @@ struct HowItWorks: Equatable {
         Everybody shares one frequency and nobody waits for a turn. So each message is very short, a tenth of a millisecond for 112 bits. A bit is one microsecond long: a pulse in its first half means 1, in its second half 0. If two messages collide, both are lost, but the next ones come in a moment.
 
         To save space, a position is only the place inside a zone about 700 km wide. Every other message uses zones of a slightly different size, and only one place on Earth fits both.
+
+        Where somebody jams satellite navigation, an aircraft may not know where it is. It then says exactly that, and goes on sending its name, height and speed. The pilots have other ways to find theirs.
         """,
         reading: "The app looks for the four pulses at the start of every message, reads the bits and works out the checksum of 24 bits. From an aircraft it already knows, it can repair up to four wrong ones. These waves travel in straight lines, so you receive a plane 300 km away if it’s high and nothing is in between, but not one behind the next house.")
     static let ships = HowItWorks(name: "AIS, ships that say where they are", kind: "Two pitches, 9,600 bits a second",
@@ -281,7 +292,7 @@ struct HowItWorks: Equatable {
 
     static let diary = HowItWorks(name: "The diary", kind: "One receiver, taking turns",
         idea: "All of this is in the air around your antenna at the same time, day and night. But a receiver hears only a small piece of it at once, less than a hundredth of the whole. So the diary isn’t complete. It tells what was sent while the receiver happened to be there.\n\nHow often something can be heard decides how long to wait for it. Planes send twice a second, so a few seconds are enough. A thermometer sends about once a minute, so the receiver has to stay that long. People talk whenever they like.",
-        reading: "While this page is open, the receiver goes round: planes, messages, voices, sensors, radio stations, ships, beacons. A round takes some minutes. It stays with a conversation for three minutes at most, so the Chatter page has only part of a longer one. With any other page open, the receiver stays until people have finished, if you left that on in Settings. Leave out what doesn’t interest you, and the others have their turn more often.\n\nOnly news gets a line: a thermometer when the temperature has changed, a station on FT8 when it wasn’t heard for six hours, a plane once an hour. On other pages the app goes on writing what it comes across.\n\nThe lines stay as long as your recordings. Only those about cars are gone when you quit. Planes and ships want everybody to know where they are, but nobody who drives by knows that their tyres can be heard.")
+        reading: "While this page is open, the receiver goes round: planes, messages, voices, sensors, radio stations, ships, beacons. A round takes some minutes. It stays with a conversation for three minutes at most, so the Chatter page has only part of a longer one. With any other page open, the receiver stays until people have finished, if you left that on in Settings. Click what interests you, one thing or several, and it goes only there, so each has its turn more often.\n\nOnly news gets a line: a thermometer when the temperature has changed, a station on FT8 when it wasn’t heard for six hours, a plane once an hour. On other pages the app goes on writing what it comes across.\n\nThe lines stay as long as your recordings. Only those about cars are gone when you quit. Planes and ships want everybody to know where they are, but nobody who drives by knows that their tyres can be heard.")
 
     // MARK: At 433.92 MHz
 

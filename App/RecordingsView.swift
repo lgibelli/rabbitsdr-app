@@ -5,12 +5,10 @@ struct RecordingsView: View {
     @Environment(AppModel.self) private var model
     let page: AppModel.Page
 
-    private var list: [Recording] { page == .chatter ? model.chatter : page == .library ? model.library : model.everything }
-
     var body: some View {
-        let list = list, skipped = page == .chatter ? model.skipped : [], showsSkipped = model.showsSkipped && !skipped.isEmpty, usage = page == .chatter && model.showsUsage ? model.usage : nil
+        let (list, waiting) = model.listed(page), marked = page == .library ? model.bookmarked : [], skipped = page == .chatter ? model.skipped : [], showsSkipped = model.showsSkipped && !skipped.isEmpty, usage = page == .chatter && model.showsUsage ? model.usage : nil
         VStack(spacing: 0) {
-            header(list, skipped, usage).padding(16)
+            header(list, waiting, marked.count, skipped, usage).padding(16)
             if page == .chatter, usage == nil { SpeechModelOffer() }
             Divider()
             if let usage {
@@ -19,14 +17,17 @@ struct RecordingsView: View {
                     List { ForEach(usage) { UsageRow(usage: $0, share: (model.usageOrder == .seconds ? $0.seconds : Double($0.times)) / max(most, 1)).listRowInsets(Self.insets) } }
                         .listStyle(.plain).scrollContentBackground(.hidden)
                 }
-            } else if list.isEmpty, !showsSkipped { empty.frame(maxWidth: .infinity, maxHeight: .infinity) } else {
+            } else if list.isEmpty, marked.isEmpty, !showsSkipped { empty.frame(maxWidth: .infinity, maxHeight: .infinity) } else {
                 List {
-                    if showsSkipped {
+                    if !marked.isEmpty {
+                        Section("Bookmarked frequencies") { ForEach(marked) { SignalRow(signal: $0).listRowInsets(Self.insets) } }
+                        if !list.isEmpty { Section("Saved recordings") { rows(list) } }
+                    } else if showsSkipped {
                         Section("Skipped frequencies") { ForEach(skipped) { SkippedRow(skipped: $0).listRowInsets(Self.insets) } }
                         if !list.isEmpty { Section("Recordings") { rows(list) } }
                     } else { rows(list) }
                 }
-                .listStyle(.plain).scrollContentBackground(.hidden)
+                .listStyle(.plain).scrollContentBackground(.hidden).id(model.asked)
             }
         }
     }
@@ -34,7 +35,7 @@ struct RecordingsView: View {
     private static let insets = EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8)
     private func rows(_ list: [Recording]) -> some View { ForEach(list) { RecordingRow(recording: $0, inLibrary: page == .library).listRowInsets(Self.insets) } }
 
-    private func header(_ list: [Recording], _ skipped: [AppModel.Skipped], _ usage: [AppModel.Usage]?) -> some View {
+    private func header(_ list: [Recording], _ waiting: Int, _ marked: Int, _ skipped: [AppModel.Skipped], _ usage: [AppModel.Usage]?) -> some View {
         @Bindable var model = model
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
@@ -45,10 +46,12 @@ struct RecordingsView: View {
                         .help("Beacons, clocks, sensors, broadcasters and everything else that never stops are left out, and so are digital messages.")
                 } else {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    if marked > 0 { Text(marked == 1 ? "1 bookmark" : "\(marked) bookmarks").foregroundStyle(.secondary) }
                     if !list.isEmpty {
                         let new = list.count { !$0.heard }
-                        Text("\(list.count) \(list.count == 1 ? "recording" : "recordings"), \(new == 0 ? "all heard" : "\(new) not heard yet")").foregroundStyle(.secondary)
+                        Text("\(list.count) \(list.count == 1 ? "recording" : "recordings"), \(new == 0 ? "all heard" : "\(new) not heard yet")").foregroundStyle(.secondary).padding(.leading, marked > 0 ? 12 : 0)
                     }
+                    if waiting > 0 { Waiting(new: waiting) }
                     if !skipped.isEmpty {
                         let n = skipped.count { $0.why != .wanted }
                         Text(n == 0 ? "No frequency skipped" : n == 1 ? "1 frequency skipped" : "\(n) frequencies skipped").foregroundStyle(.secondary).padding(.leading, list.isEmpty ? 0 : 12)
@@ -66,7 +69,7 @@ struct RecordingsView: View {
             }
             if page == .library { Button("Show in Finder") { model.showLibrary() } }
             // Like new mail: start with the oldest not heard yet and go on from there.
-            let new = list.last { $0.kind != .picture && !$0.heard }
+            let list = model.all(page), new = list.last { $0.kind != .picture && !$0.heard }
             if usage == nil { Button(new == nil ? "Play All" : "Play New", systemImage: "play.fill") { if let first = new ?? list.last(where: { $0.kind != .picture }) { model.play(first) } }
                 .disabled(!list.contains { $0.kind != .picture }).help("Play one after another, oldest first") }
         }
@@ -76,7 +79,7 @@ struct RecordingsView: View {
         let days = model.keepDays == 1 ? "a day" : "\(model.keepDays) days"
         switch page {
         case .chatter: return model.plan.isOn ? "Records whenever somebody talks and the receiver isn’t busy with you. Deleted after \(days) unless you save them." : "Recording conversations is switched off."
-        case .library: return "Saved recordings stay until you delete them."
+        case .library: return "What you want to keep: frequencies you bookmarked, and recordings you saved."
         default: return "Everything recorded. Deleted after \(days) unless you save it."
         }
     }
@@ -89,7 +92,7 @@ struct RecordingsView: View {
     @ViewBuilder private var empty: some View {
         if !model.query.isEmpty { ContentUnavailableView.search(text: model.query) } else {
             switch page {
-            case .library: ContentUnavailableView("Nothing saved yet", systemImage: "books.vertical", description: Text("Press the books next to a recording to keep it for good."))
+            case .library: ContentUnavailableView("Nothing saved yet", systemImage: "books.vertical", description: Text("Press the books next to a recording to keep it for good, or the bookmark next to a signal to find its frequency again."))
             case .chatter where !model.plan.isOn:
                 ContentUnavailableView { Label("Not recording conversations", systemImage: "bubble.left.and.bubble.right") } actions: { Button("Start Recording Them") { model.plan.isOn = true } }
             default: ContentUnavailableView("Nothing yet", systemImage: "bubble.left.and.bubble.right", description: Text(model.firstSweep == nil ? "Voices come and go. Leave the app running and look again later." : "Recording starts after the first look around."))

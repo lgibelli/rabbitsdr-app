@@ -9,6 +9,8 @@ struct Diary {
     enum Topic: String, CaseIterable, Identifiable {
         case sensors = "Sensors", planes = "Planes", ships = "Ships", messages = "Messages", voices = "Voices", beacons = "Beacons and clocks", stations = "Radio stations", pictures = "Satellites and pictures"
         var id: String { rawValue }
+        /// Where the receiver goes: only to what was chosen, or everywhere if nothing was. What it can't hear doesn't count.
+        static func turns(chosen: Set<Topic>, possible: Set<Topic>) -> Set<Topic> { let both = chosen.intersection(possible); return both.isEmpty ? possible : both }
     }
 
     /// How long the receiver listens for sensors, planes and ships at a time, in seconds. Thermometers send about once a
