@@ -53,11 +53,19 @@ final class RecordingStore {
     private let queue = DispatchQueue(label: "recordings", qos: .utility)
     private let lock = NSLock()
     private var all: [Recording] = []
-    var days = 1
+    // Keep an index fallback for recovered files until their description can be written.
+    private var needsDescription = Set<UUID>()
+    private var retention: Int
+    var days: Int {
+        get { lock.withLock { retention } }
+        set { lock.withLock { retention = newValue } }
+    }
+    var onError: (String) -> Void = { NSLog("%@", $0) }
     /// Called on a background queue whenever the list changed.
     var changed: ([Recording]) -> Void = { _ in }
 
-    init(folder: URL) {
+    init(folder: URL, days: Int = 1) {
+        retention = days
         self.folder = folder.appending(path: "Recordings")
         library = folder.appending(path: "Library")
         for f in [self.folder, library] { try? FileManager.default.createDirectory(at: f, withIntermediateDirectories: true) }
@@ -65,6 +73,18 @@ final class RecordingStore {
         // Each saved recording has its own description next to it, so the library survives without the list.
         for f in (try? FileManager.default.contentsOfDirectory(at: library, includingPropertiesForKeys: nil)) ?? [] where f.pathExtension == "json" {
             if let data = try? Data(contentsOf: f), let r = try? Self.decoder.decode(Recording.self, from: data) { all.append(r) }
+        }
+        // A previous version could move audio before saving its description.
+        // Recover it from the old index while we still know what it is.
+        let described = Set(all.filter(\.saved).map(\.id))
+        for i in all.indices where !all[i].saved && !described.contains(all[i].id) {
+            var r = all[i]
+            guard !FileManager.default.fileExists(atPath: url(r).path) else { continue }
+            r.saved = true
+            guard FileManager.default.fileExists(atPath: url(r).path) else { continue }
+            all[i] = r
+            do { try describe(r) }
+            catch { needsDescription.insert(r.id) }
         }
         all = all.filter { FileManager.default.fileExists(atPath: url($0).path) }.sorted { $0.start > $1.start }
     }
@@ -76,9 +96,21 @@ final class RecordingStore {
     private static let decoder: JSONDecoder = { let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601; return d }()
     private static let encoder: JSONEncoder = { let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601; e.outputFormatting = [.prettyPrinted, .sortedKeys]; return e }()
 
+    private func writeIndex(_ recordings: [Recording]) throws {
+        let indexed = recordings.compactMap { r -> Recording? in
+            if !r.saved { return r }
+            guard needsDescription.contains(r.id) else { return nil }
+            var fallback = r
+            fallback.saved = false   // run recovery again on the next launch
+            return fallback
+        }
+        try JSONEncoder().encode(indexed).write(to: list, options: .atomic)
+    }
+
     private func update(_ change: (inout [Recording]) -> Void) {
         let now = lock.withLock { change(&all); return all }
-        if let data = try? JSONEncoder().encode(now.filter { !$0.saved }) { try? data.write(to: list, options: .atomic) }
+        do { try writeIndex(now) }
+        catch { onError("Could not save the recording list. \(error.localizedDescription)") }
         changed(now)
     }
 
@@ -100,7 +132,13 @@ final class RecordingStore {
         queue.async { [self] in
             var r = r
             r.saved = true
-            do { try FileManager.default.copyItem(at: file, to: url(r)); try describe(r) } catch { NSLog("Could not save a recording: \(error.localizedDescription)"); return }
+            do {
+                try describe(r)
+                try FileManager.default.copyItem(at: file, to: url(r))
+            } catch {
+                onError("Could not save a recording. \(error.localizedDescription)")
+                return
+            }
             insert(r)
         }
     }
@@ -153,7 +191,10 @@ final class RecordingStore {
         }
     }
 
-    private func describe(_ r: Recording) throws { try Self.encoder.encode(r).write(to: library.appending(path: "\(r.id.uuidString).json"), options: .atomic) }
+    private func describe(_ r: Recording) throws {
+        try Self.encoder.encode(r).write(to: library.appending(path: "\(r.id.uuidString).json"), options: .atomic)
+        needsDescription.remove(r.id)
+    }
 
     /// Moves a recording into the library together with its description, or back.
     func save(_ r: Recording, _ on: Bool, note: String? = nil) {
@@ -164,9 +205,19 @@ final class RecordingStore {
             if let note { new.note = note.isEmpty ? nil : note }
             let description = library.appending(path: "\(r.id.uuidString).json")
             do {
+                // Prepare the destination's metadata first. On restart a description
+                // without its media is ignored, so either side of the move is readable.
+                if on {
+                    try describe(new)
+                } else if old.saved {
+                    try writeIndex(recordings.map { $0.id == old.id ? new : $0 })
+                }
                 if old.saved != on { try FileManager.default.moveItem(at: url(old), to: url(new)) }
-                if on { try describe(new) } else { try? FileManager.default.removeItem(at: description) }
-            } catch { NSLog("Could not move a recording: \(error.localizedDescription)"); return }
+                if !on { try? FileManager.default.removeItem(at: description) }
+            } catch {
+                onError("Could not update the library. \(error.localizedDescription)")
+                return
+            }
             update { if let i = $0.firstIndex(where: { $0.id == r.id }) { $0[i] = new } }
         }
     }
@@ -179,7 +230,7 @@ final class RecordingStore {
         return (sum(library), sum(folder))
     }
     var libraryFolder: URL { library }
-    /// Returns once everything asked for so far is done. For tests.
+    /// Finish pending changes before reloading the index.
     func wait() { for _ in 0..<2 { queue.sync {} } }      // the first round may have asked for tidying
 
     static func title(_ r: Recording) -> String {

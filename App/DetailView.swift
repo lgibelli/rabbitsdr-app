@@ -153,9 +153,16 @@ private struct SoundView: View {
     @Environment(AppModel.self) private var model
     let signal: Signal, recording: Recording?
 
+    // The inspector can show a different signal while audio keeps playing.
+    private var playback: AppModel.Playing? {
+        guard model.current?.id == signal.id else { return nil }
+        if case .recording(let id) = model.playing, id != recording?.id { return nil }
+        return model.playing
+    }
+
     var body: some View {
         @Bindable var model = model
-        let s = signal, live = model.playing == .live, plays = model.playing != nil && !live
+        let s = signal, live = playback == .live, plays = playback != nil && !live
         VStack(alignment: .leading, spacing: 10) {
             if live { WaterfallView(signal: s).frame(height: 96) }
             else if plays { LoopView(signal: s).frame(height: 92); if !model.keyed.marks.isEmpty { KeysView(color: s.category.color) } }
@@ -192,7 +199,7 @@ private struct SoundView: View {
     @ViewBuilder private func save(_ s: Signal) -> some View {
         if let r = recording {
             Button(r.saved ? "Saved" : "Save to Library", systemImage: r.saved ? "books.vertical.fill" : "books.vertical") { model.save(r, !r.saved) }.help(r.saved ? "Remove from the library" : "Keep in the library")
-        } else if s.loop != nil, model.playing != .live {
+        } else if s.loop != nil, playback != .live {
             let saved = model.savedLoop(s) != nil
             Button(saved ? "Saved" : "Save to Library", systemImage: saved ? "books.vertical.fill" : "books.vertical") { model.saveLoop(s) }.disabled(saved).help("The last minute changes all the time. This keeps it as it is now.")
         }
@@ -205,7 +212,7 @@ private struct SoundView: View {
     }
 
     private func state(_ s: Signal) -> String {
-        if model.playing == .live {
+        if playback == .live {
             if !model.level.open, s.mode == .nfm || s.mode == .am { return "Quiet now. You’ll hear the next transmission." }
             return "Live, \(Int(max(0, model.level.snr))) dB above the noise"
         }

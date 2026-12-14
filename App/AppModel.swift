@@ -20,7 +20,7 @@ final class AppModel {
     private(set) var waterfall = Waterfall()
     private(set) var level: (snr: Float, open: Bool) = (0, false)
 
-    private(set) var current: Signal? { didSet { if let current { picked = current } } }
+    private(set) var current: Signal?
     private(set) var playing: Playing? { didSet { if playing != nil { replay.stop() }; if oldValue == .live, playing != .live { settle() } } }
     /// What the column on the right is about. It stays there when the sound has stopped.
     private(set) var picked: Signal?
@@ -47,6 +47,7 @@ final class AppModel {
         case .sensors, .turn(.sensors): return "Listening for thermometers and tyres at 433.92 MHz"
         case .crafts(.planes), .turn(.planes): return "Listening for planes at 1090 MHz"
         case .crafts(.ships), .turn: return "Listening for ships at 162 MHz"
+        case .idle: return "Waiting for the next turn"
         case .paused: return "Paused"
         case .stopped: return "The receiver is off"
         }
@@ -74,7 +75,7 @@ final class AppModel {
     var plan = ChatterPlan() { didSet { if plan != oldValue { UserDefaults.standard.set(try? JSONEncoder().encode(plan), forKey: "plan"); scanner?.follow(plan); settle() } } }
     /// Days until recordings outside the library are deleted.
     /// Nil means never asked, and that means yes.
-    var watchesSatellites = UserDefaults.standard.object(forKey: "satellites") as? Bool ?? true { didSet { UserDefaults.standard.set(watchesSatellites, forKey: "satellites"); scanner?.watchSatellites(watchesSatellites); planPasses() } }
+    var watchesSatellites = UserDefaults.standard.object(forKey: "satellites") as? Bool ?? true { didSet { UserDefaults.standard.set(watchesSatellites, forKey: "satellites"); scanner?.watchSatellites(watchesSatellites); settle(); planPasses() } }
     private(set) var satellite: (signal: String, state: WeatherSatellite.State, at: Date)?
     var keepDays = max(1, UserDefaults.standard.integer(forKey: "keepDays")) { didSet { UserDefaults.standard.set(keepDays, forKey: "keepDays"); store.days = keepDays; store.tidy(); mail.days = keepDays; mail.tidy() } }
     /// The general settings for the sound. A frequency can have its own, see `habits`.
@@ -131,6 +132,12 @@ final class AppModel {
         readOrbits(); famous = Famous.newest
         updateLists()
         watchForReceiver()
+        _ = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.saveDiary()
+                self?.diaryStore.flush()
+            }
+        }
         #if DEBUG
         DebugSnapshot.startIfAsked()
         #endif
@@ -217,21 +224,15 @@ final class AppModel {
     func start(demo: Bool = false) {
         stop()
         stoppedByUser = false
-        let source: RadioSource
         let chosen = demo ? nil : Receiver.choose(preferredReceiver)
-        do { source = demo ? DemoSource() : try chosen?.open() ?? { throw RadioError.notFound }() } catch {
-            activity = .stopped(error.localizedDescription)
-            return
-        }
+        store.wait()
         isDemo = demo
         receiver = chosen ?? .airspy
         loops = LoopStore(folder: demo ? URL.temporaryDirectory.appending(path: "DemoLoops") : home.appending(path: "Loops"))
         let place = demo ? URL.temporaryDirectory.appending(path: "Demo") : home
         if demo { try? FileManager.default.removeItem(at: place) }
-        store = RecordingStore(folder: place)
-        store.days = keepDays
-        mail = MessageStore(folder: place)
-        mail.days = keepDays
+        store = RecordingStore(folder: place, days: keepDays)
+        mail = MessageStore(folder: place, days: keepDays)
         mail.tidy()
         loadDiary()
         signals = demo ? [] : ((try? JSONDecoder().decode([Signal].self, from: Data(contentsOf: savedSignals))) ?? [])
@@ -255,7 +256,14 @@ final class AppModel {
         // Everything from the scanner's thread is handed to the main thread, and ignored once a newer session began.
         func main(_ work: @escaping @MainActor () -> Void) { DispatchQueue.main.async { if id == self.session { work() } } }
         store.changed = { all in main { self.recordings = all; self.scribe.wake(); self.tell { $0.heard(all.filter { !self.isHidden($0.hz) }, at: Date()) } } }
+        store.onError = { message in main { self.storageError = message } }
         store.tidy()
+        // The library and retention settings also apply when no hardware is available.
+        let source: RadioSource
+        do { source = demo ? DemoSource() : try chosen?.open() ?? { throw RadioError.notFound }() } catch {
+            activity = .stopped(error.localizedDescription)
+            return
+        }
         scanner = Scanner(source: source, loops: loops, recordings: store, known: signals, channels: channels, plan: plan, callbacks: .init(
             activity: { a, p in main { self.activity = a; self.firstSweep = p; if case .stopped = a { self.ended() } } },
             signals: { s in main { self.received(s) } },
@@ -274,10 +282,10 @@ final class AppModel {
         running = true
         scanner?.watchSatellites(watchesSatellites)
         readOrbits()
-        scanner?.start()
-        // The Airspy can't reach the thermometers. An RTL-SDR beside it listens to nothing else.
+        // Configure both receivers before the first sweep.
         if chosen == .airspy, RTLSource.isConnected, let second = try? RTLSource() { sensorWatch = SensorWatch(second, burst: { b in main { self.received(b) } }, tyre: { t in main { self.received(t) } }, crafts: { c in main { self.received(c) } }) }
         settle()
+        scanner?.start()
     }
     private(set) var receiver = Receiver.airspy
     /// Nil for whichever is plugged in.
@@ -318,7 +326,11 @@ final class AppModel {
     }
 
     var paused: Bool { activity == .paused }
-    func togglePause() { scanner?.pause(!paused) }
+    func togglePause() {
+        let pause = !paused
+        scanner?.pause(pause)
+        sensorWatch?.pause(pause)
+    }
 
     private func received(_ s: [Signal]) {
         signals = s.filter { !$0.isByHand }
@@ -326,8 +338,11 @@ final class AppModel {
         let newest = signals.compactMap(\.loop?.recorded).max()
         if newest != lastSample { lastSample = newest; scribe.wake() }
         // What was tuned to by hand may turn out to be a signal that is in the list.
-        if let c = current, let fresh = s.first(where: { $0.id == c.id && (!c.isByHand || $0.hz == c.hz && $0.mode == c.mode) }) ?? (c.isByHand && playing == .live ? signals.nearest(to: c.hz, c.mode) : nil) { current = fresh }
-        else if current == nil, let p = picked, let fresh = signals.first(where: { $0.id == p.id }) { picked = fresh }
+        if let c = current, let fresh = s.first(where: { $0.id == c.id && (!c.isByHand || $0.hz == c.hz && $0.mode == c.mode) }) ?? (c.isByHand && playing == .live ? signals.nearest(to: c.hz, c.mode) : nil) {
+            if picked?.id == c.id { picked = fresh }
+            current = fresh
+        }
+        if let p = picked, let fresh = signals.first(where: { $0.id == p.id }) { picked = fresh }
         if Date().timeIntervalSince(lastSave) > 30 { save() }
     }
 
@@ -350,6 +365,7 @@ final class AppModel {
         guard s.playable, running else { return }
         pickedID = nil
         current = s
+        picked = s
         playing = .live
         applied = nil       // the scanner drops everything for this
         waterfall.clear()
@@ -380,6 +396,7 @@ final class AppModel {
         scanner?.stopListening()     // the receiver goes on exploring while a recording plays
         pickedID = nil
         current = s
+        picked = s
         playing = .loop
         applySound()
         readKeys(s)
@@ -416,6 +433,7 @@ final class AppModel {
         current = signals.first { $0.mode == r.mode && abs($0.hz - r.hz) < 50 }
             ?? Signal(id: Signal.byHand, hz: r.hz, mode: r.mode, name: r.name, band: r.band, category: r.category, snr: r.snr, firstSeen: r.start, lastSeen: r.start)
         applySound()
+        picked = current
         readKeys(current!)
     }
     /// After one recording comes the one received next.
@@ -623,7 +641,7 @@ final class AppModel {
 
     // MARK: Sensors
 
-    var listeningForSensors: Bool { activity == .sensors || hasSensorReceiver }
+    var listeningForSensors: Bool { !paused && (activity == .sensors || activity == .turn(.sensors) || hasSensorReceiver && (focus == .sensors || watched == nil && isOn(.sensors))) }
     var canReachSensors: Bool { isDemo || receiver == .rtlsdr || AirspySource.reachesSensors(converted: converted * 1e6) }
 
     /// Plays the last message of a sensor.
@@ -715,25 +733,23 @@ final class AppModel {
     /// Newest first. Only what somebody sees is here; the rest of the diary needs no redrawing.
     private(set) var diary: [Diary.Entry] = []
     @ObservationIgnored private var teller = Diary()
-    @ObservationIgnored private var savedVersion = 0
-    private var savedDiary: URL { home.appending(path: "diary.json") }
+    var storageError: String?
+    @ObservationIgnored private lazy var diaryStore = DiaryStore(file: home.appending(path: "diary.json")) { [weak self] message in
+        DispatchQueue.main.async { self?.storageError = message }
+    }
     private func tell(_ how: (inout Diary) -> Void) {
         let before = teller.version
         how(&teller)
         if teller.version != before { diary = teller.entries }
     }
     private func loadDiary() {
-        teller = isDemo ? Diary() : Diary((try? JSONDecoder().decode([Diary.Entry].self, from: Data(contentsOf: savedDiary))) ?? [])
+        teller = isDemo ? Diary() : diaryStore.load()
         teller.tidy(days: keepDays)
-        savedVersion = teller.version; known = [:]; diary = teller.entries
+        known = [:]; diary = teller.entries
     }
     private func saveDiary() {
         tell { $0.tidy(days: keepDays) }
-        guard !isDemo, teller.version != savedVersion else { return }
-        savedVersion = teller.version
-        let kept = teller.kept, file = savedDiary
-        try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-        DispatchQueue.global(qos: .utility).async { try? JSONEncoder().encode(kept).write(to: file, options: .atomic) }
+        if !isDemo { diaryStore.save(teller) }
     }
 
     var diaryShown: [Diary.Entry] {
@@ -803,14 +819,16 @@ final class AppModel {
         var jobs = Set(Job.allCases.filter { isOn($0) && canHear($0) }), alone = listensAlone
         if let sensorWatch {
             // A second receiver takes over what only it can hear, and whatever somebody wants to watch.
-            sensorWatch.share(jobs)
-            let craft: Craft.Traffic? = alone == .planes ? .planes : alone == .ships ? .ships : nil
-            if craft != watched { watched = craft; sensorWatch.watch(craft) }
-            sensorWatch.find(alone == .sensors ? homing() : nil)
+            watched = alone == .planes ? .planes : alone == .ships ? .ships : nil
+            if let watched { sensorWatch.assign(.crafts(watched)) }
+            else if alone == .sensors { sensorWatch.assign(.sensors, hunt: homing()) }
+            else { sensorWatch.assign(.sharing(sensors: jobs.contains(.sensors), planes: jobs.contains(.planes))) }
             jobs.subtract([.sensors, .planes]); if let alone { jobs.remove(alone) }
             alone = nil
         } else if let focus { jobs = [focus] }
         if let focus, sensorWatch != nil, !hasItsOwn(focus) { jobs = [focus] }
+        // The messages page explicitly allows weather satellite passes between slots.
+        if focus == .messages, watchesSatellites { jobs.insert(.pictures) }
         scanner?.prefer(digital: focus == .messages)
         scanner?.share(jobs, converted: converted * 1e6)
         // Whoever listens live isn't interrupted. It comes back to this afterwards.

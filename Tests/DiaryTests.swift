@@ -198,10 +198,10 @@ final class DiaryTests: XCTestCase {
         XCTAssertTrue(wait(5) { !seen.isEmpty }, "the turn ends at once")
         XCTAssertTrue(wait(5) { seen.count > 20 })
         XCTAssertTrue(lock.withLock { seen.allSatisfy { Job.of($0) == .sweep } }, "\(seen)")
-        // Without any job it looks around, so that it never turns in circles.
-        lock.withLock { seen = [] }
         scanner.share([])
-        XCTAssertTrue(wait(5) { seen.count > 10 })
-        XCTAssertTrue(lock.withLock { seen.allSatisfy { Job.of($0) == .sweep } }, "\(seen)")
+        XCTAssertTrue(wait(5) { seen.last == .idle })
+        lock.withLock { seen = [] }
+        Thread.sleep(forTimeInterval: 0.6)
+        XCTAssertTrue(lock.withLock { seen.allSatisfy { $0 == .idle } })
     }
 }
