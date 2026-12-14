@@ -25,6 +25,7 @@ struct Bookmarks: Codable, Equatable {
         all.indices.filter { all[$0].mode == mode && abs(all[$0].hz - hz) <= Habits.tolerance(mode) }.min { abs(all[$0].hz - hz) < abs(all[$1].hz - hz) }
     }
     func at(_ s: Signal) -> Bookmark? { all.isEmpty ? nil : index(s.hz, s.mode).map { all[$0] } }
+    func name(_ hz: Double, _ mode: Mode) -> String? { all.isEmpty ? nil : index(hz, mode).flatMap { all[$0].name } }
     mutating func add(_ s: Signal) {
         guard at(s) == nil else { return }
         all.append(Bookmark(hz: s.hz, mode: s.mode, category: s.category, band: s.band, title: s.station ?? s.title))

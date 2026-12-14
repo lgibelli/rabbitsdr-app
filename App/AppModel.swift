@@ -4,7 +4,7 @@ import SwiftUI
 final class AppModel {
     enum Playing: Hashable { case live, loop, recording(Recording.ID) }
     enum Page: Hashable { case signals(Category?), diary, sensors, crafts, chatter, recordings, library, messages, famous }
-    enum Sort: String, CaseIterable { case strength = "Strength", frequency = "Frequency", recent = "Last heard" }
+    enum Sort: String, CaseIterable { case strength = "Strength", frequency = "Frequency", recent = "Last heard", busy = "Transmissions" }
 
     private(set) var signals: [Signal] = []
     private(set) var activity: Scanner.Activity = .stopped("")
@@ -214,6 +214,7 @@ final class AppModel {
         channels = demo ? [] : ((try? JSONDecoder().decode([Channel].self, from: Data(contentsOf: savedChannels))) ?? [])
         loadBookmarks()
         recordings = store.recordings
+        channels = Channel.counting(recordings, in: channels)
         messages = Message.adding(mail.newest(Self.messagesShown), to: []).list; picture = nil; satellite = nil; guidance = [:]; clock = nil; ticking = [:]
         project = demo ? ["OH2B": .init(at: Date().addingTimeInterval(-700), hz: 14.1e6, snr: 14, dashes: 3), "CS3B": .init(at: Date().addingTimeInterval(-690), hz: 14.1e6, snr: 9, dashes: 2), "4X6TU": .init(at: Date().addingTimeInterval(-3_100), hz: 21.15e6, snr: 6, dashes: 1), "ZS6DN": .init(at: Date().addingTimeInterval(-19_000), hz: 18.11e6, snr: 7, dashes: 2), "JA2IGY": .init(at: Date().addingTimeInterval(-260_000), hz: 14.1e6, snr: 4)] : ((try? JSONDecoder().decode([String: BeaconProject.Heard].self, from: Data(contentsOf: savedProject))) ?? [:])
         for i in signals.indices where signals[i].isOnlyText { signals[i].loop = nil }      // kept by an earlier version
@@ -422,6 +423,35 @@ final class AppModel {
     }
     /// The newest conversation recorded there before it was skipped.
     func latest(on hz: Double) -> Recording? { recordings.filter { $0.kind == .chatter && abs($0.hz - hz) < ChatterPlan.width }.max { $0.start < $1.start } }
+    /// How much a frequency is used, as far as the receiver was there to notice. Whatever never stops is left out.
+    struct Usage: Identifiable {
+        enum Order: String, CaseIterable { case times = "Transmissions", seconds = "Time on the air", recent = "Last heard", frequency = "Frequency" }
+        let hz: Double, mode: Mode, name: String, times: Int, seconds: Double, last: Date, since: Date
+        var id: String { "\(Int((hz / 100).rounded()))-\(mode.rawValue)" }
+    }
+    private func counts(_ c: Channel) -> Bool { (c.transmissions ?? 0) > 0 && !plan.blocks(c.hz) && !c.isConstant() }
+    func usage(of s: Signal) -> Channel? {
+        guard [.am, .nfm, .usb, .lsb].contains(s.mode), ![.radio, .beacon, .digital].contains(s.category) else { return nil }
+        return channels.filter { $0.mode == s.mode && abs($0.hz - s.hz) < (s.mode == .usb || s.mode == .lsb ? 1_500 : 60) && counts($0) }.min { abs($0.hz - s.hz) < abs($1.hz - s.hz) }
+    }
+    var usage: [Usage] {
+        // The newest name of each place. Recordings come newest first.
+        var names: [Int: String] = [:]
+        for r in recordings where r.kind == .chatter { let k = Int((r.hz / 100).rounded()); if names[k] == nil { names[k] = r.title } }
+        let all = channels.filter(counts).map { c in
+            Usage(hz: c.hz, mode: c.mode, name: bookmarks.name(c.hz, c.mode) ?? c.call ?? names[c.id] ?? BandPlan.band(at: c.hz)?.name ?? "", times: c.transmissions!, seconds: c.airtime ?? 0, last: c.lastUse ?? c.since, since: c.counted ?? c.since)
+        }
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased(), list = all.filter { u in q.isEmpty || [u.name, megahertz(u.hz)].contains { $0.lowercased().contains(q) } }
+        switch usageOrder {
+        case .times: return list.sorted { ($0.times, $0.seconds, $0.hz) > ($1.times, $1.seconds, $1.hz) }
+        case .seconds: return list.sorted { ($0.seconds, $0.hz) > ($1.seconds, $1.hz) }
+        case .recent: return list.sorted { $0.last > $1.last }
+        case .frequency: return list.sorted { $0.hz < $1.hz }
+        }
+    }
+    var usageOrder = Usage.Order.times
+    /// On the Chatter page, either the recordings or the frequencies they come from.
+    var showsUsage = UserDefaults.standard.bool(forKey: "showsUsage") { didSet { UserDefaults.standard.set(showsUsage, forKey: "showsUsage") } }
     /// Skipped frequencies are left out of the list of conversations until somebody wants to see them.
     var showsSkipped = false
     var everything: [Recording] { matching(recordings) }
@@ -791,6 +821,7 @@ final class AppModel {
         case .strength: return list.sorted { ($0.bare ? 0 : 1, $0.snr, $0.hz) > ($1.bare ? 0 : 1, $1.snr, $1.hz) }
         case .frequency: return list.sorted { $0.hz < $1.hz }
         case .recent: return list.sorted { ($0.lastSeen, $0.hz) > ($1.lastSeen, $1.hz) }
+        case .busy: return list.map { ($0, usage(of: $0)?.transmissions ?? 0) }.sorted { ($0.1, $0.0.snr, $0.0.hz) > ($1.1, $1.0.snr, $1.0.hz) }.map(\.0)
         }
     }
 }

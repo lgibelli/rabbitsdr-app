@@ -977,8 +977,9 @@ final class Scanner {
             var c = scanner.channels[k] ?? Channel(hz: s.hz, mode: s.mode, since: now)
             if f.speaks {
                 c.lastVoice = now
+                let n = f.takeCount(); c.count(n.times, n.seconds, at: now)
                 if f.isEndless { c.goesOn(now: now) } else { c.rest = 0; c.endless = 0 }
-            } else if f.hadPicture { c.rest = 0 } else if heard.judged > 0 || f.course.openFor > 4 {
+            } else if f.hadPicture { let n = f.takeCount(); c.count(n.times, n.seconds, at: now); c.rest = 0 } else if heard.judged > 0 || f.course.openFor > 4 {
                 c.ignore(now: now, longest: Self.longestRest(c, f.patience))
             }
             scanner.channels[k] = c
@@ -1033,8 +1034,23 @@ final class Scanner {
         let watch = plan.isOn ? Watch(self, centre: centre, spectrum: spectrum, avoiding: hz) : nil
         var recent = IQ(), sinceSave = 0, tick = 0, session: [Int16] = [], began = Date()
         func keep() { archive(session, .live, of: me.signal, from: began); session = []; began = Date() }
+        // What is received while somebody listens counts as well, where people talk.
+        let ear = band.flatMap(ChatterPlan.place) != nil && [.am, .nfm, .usb, .lsb].contains(mode) && BandPlan.landmark(near: hz)?.isData != true ? SpeechDetector() : nil
+        var course = Course()
+        if mode == .usb || mode == .lsb { course.gap = 1.5 }
+        if let ear { me.hears = { ear.add($0) } }
+        func count() {
+            guard let ear, ear.talks else { return }
+            let n = course.take(), k = key(hz, mode), now = Date()
+            guard n.times > 0 || n.seconds > 0 else { return }
+            var c = channels[k] ?? Channel(hz: hz, mode: mode, since: now)
+            c.count(n.times, n.seconds, at: now); c.lastVoice = now
+            channels[k] = c
+            callbacks.channels(Array(channels.values))
+        }
         defer {
             watch?.finish()
+            count()
             for t in taps { t.decoders.forEach { $0.finish() } }
             DispatchQueue.concurrentPerform(iterations: taps.count) { taps[$0].readMorse() }
             session += save(me, waiting: false)
@@ -1051,6 +1067,7 @@ final class Scanner {
                 let y = taps[i].process(x, noise: noise, at: time)
                 if i == 0 { heard = y }
             }
+            if let ear { _ = course.add(open: me.open); if course.openFor > 0, abs(course.closedFor - 0.2) < 0.005 { ear.settle() } }
             watch?.process(x)
             if mode == .nfm || mode == .am, !me.open { heard = [Float](repeating: 0, count: heard.count) }
             callbacks.audio(heard)
@@ -1071,6 +1088,7 @@ final class Scanner {
             if sinceSave % 200 == 0 { learn(me, waiting: false); publish() }
             if sinceSave >= 1_000 {   // every 10 s, so "the last minute" really is
                 sinceSave = 0
+                count()
                 if me.seconds > 1 { session += save(me, waiting: false) }
                 for t in others where t.seconds > 1 { save(t, waiting: false) }
                 if session.count > Int(600 * LoopStore.rate) { keep() }

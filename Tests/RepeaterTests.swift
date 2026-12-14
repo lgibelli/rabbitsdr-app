@@ -103,6 +103,54 @@ final class RepeaterTests: XCTestCase {
         XCTAssertTrue(c.isOver(.on(repeater, ChatterPlan()), wordless: 61))
     }
 
+    // MARK: How much a frequency is used
+
+    func testTransmissionsAreCountedWithTheirSeconds() {
+        // The sound stays open for half a second after each of them.
+        func count(gap: Double, _ turns: [Double]) -> (times: Int, seconds: Double) {
+            var c = Course(); c.gap = gap
+            for (i, length) in turns.enumerated() { for _ in 0..<Int((length * 100).rounded()) { _ = c.add(open: i % 2 == 1) } }
+            return c.take()
+        }
+        let fm = count(gap: 0, [1, 4.5, 0.3, 10.5, 5, 2.5])
+        XCTAssertEqual(fm.times, 3); XCTAssertEqual(fm.seconds, 16, accuracy: 0.05)
+        // With single sideband a breath isn't the end of a transmission.
+        let ssb = count(gap: 1.5, [1, 4.5, 0.3, 10.5, 5, 2.5])
+        XCTAssertEqual(ssb.times, 2); XCTAssertEqual(ssb.seconds, 16.5, accuracy: 0.05)
+        XCTAssertEqual(Course().gap, 0)
+        var none = Course(); let n = none.take(); XCTAssertEqual(n.times, 0); XCTAssertEqual(n.seconds, 0)
+    }
+    func testNothingIsCountedTwice() {
+        var c = Course(), times = 0, seconds = 0.0
+        for k in 0..<6_000 {
+            _ = c.add(open: k % 1_000 < 650)        // six of them, 6 s each
+            if k % 170 == 0 { let n = c.take(); times += n.times; seconds += n.seconds; XCTAssertGreaterThanOrEqual(n.seconds, 0) }
+            if k == 3_000 { c.restart() }
+        }
+        let n = c.take(); times += n.times; seconds += n.seconds
+        XCTAssertEqual(times, 6); XCTAssertEqual(seconds, 36, accuracy: 0.6)
+    }
+    func testChannelsRememberTheirCount() throws {
+        let t = Date(timeIntervalSince1970: 1_800_000_000)
+        var c = Channel(hz: 145.65e6, mode: .nfm, since: t)
+        c.count(0, 0, at: t); XCTAssertNil(c.transmissions)
+        c.count(3, 41, at: t.addingTimeInterval(60)); c.count(1, 5, at: t.addingTimeInterval(90))
+        XCTAssertEqual(c.transmissions, 4); XCTAssertEqual(c.airtime, 46); XCTAssertEqual(c.lastUse, t.addingTimeInterval(90)); XCTAssertEqual(c.counted, t.addingTimeInterval(60))
+        XCTAssertEqual(try JSONDecoder().decode(Channel.self, from: JSONEncoder().encode(c)), c)
+        // Saved by a version that didn't count.
+        let old = try JSONDecoder().decode(Channel.self, from: Data(#"{"hz":145650000,"mode":"nfm","looks":3,"hits":1,"since":0,"restsUntil":0,"rest":0,"endless":0}"#.utf8))
+        XCTAssertNil(old.transmissions); XCTAssertEqual(old.looks, 3)
+    }
+    func testOldRecordingsAreCountedOnce() {
+        let t = Date(timeIntervalSince1970: 1_800_000_000)
+        func recording(_ hz: Double, _ mode: Mode, _ at: Double, parts: Int, _ kind: Recording.Kind = .chatter) -> Recording { Recording(kind: kind, hz: hz, mode: mode, name: "", band: "", category: .ham, start: t.addingTimeInterval(at), seconds: 20, snr: 20, parts: parts) }
+        let before = [Channel(hz: 145.65e6, mode: .nfm, since: t)]
+        let all = Channel.counting([recording(145.65e6, .nfm, 100, parts: 3), recording(145.65e6, .nfm, 0, parts: 2), recording(7.1e6, .lsb, 5, parts: 4), recording(7.1004e6, .lsb, 50, parts: 1), recording(100e6, .wfm, 5, parts: 1, .visit)], in: before)
+        XCTAssertEqual(all.map(\.transmissions), [5, 5]); XCTAssertEqual(all.map(\.airtime), [40, 40])
+        XCTAssertEqual(all[0].counted, t); XCTAssertEqual(all[0].lastUse, t.addingTimeInterval(120))
+        XCTAssertEqual(Channel.counting([recording(145.65e6, .nfm, 500, parts: 9)], in: all), all)
+    }
+
     func testPlansOfEarlierVersionsAreRead() throws {
         let old = try JSONDecoder().decode(ChatterPlan.self, from: Data(#"{"isOn":false,"places":[],"blocked":[],"wanted":[]}"#.utf8))
         XCTAssertFalse(old.isOn); XCTAssertTrue(old.places.isEmpty); XCTAssertTrue(old.staysUntilOver)

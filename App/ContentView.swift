@@ -357,7 +357,14 @@ private struct SignalRow: View {
                     Spacer(minLength: 8)
                     if s.isAway { Text("Not received lately").foregroundStyle(.secondary).help("The bookmark stays. As soon as something is received here, it appears again.") } else {
                         Text("\(Int(s.snr)) dB").monospacedDigit().frame(width: 52, alignment: .trailing).help("Strength above the noise")
-                        Text(ago(s.lastSeen)).foregroundStyle(.secondary).frame(width: 92, alignment: .trailing).help("Last on the air \(s.lastSeen.formatted(date: .abbreviated, time: .standard))")
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(ago(s.lastSeen)).foregroundStyle(.secondary).help("Last on the air \(s.lastSeen.formatted(date: .abbreviated, time: .standard))")
+                            if let u = model.usage(of: s), let n = u.transmissions, let t = u.airtime {
+                                Text("\(n)×, \(length(t))").font(.caption).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+                                    .help("\(n == 1 ? "One transmission" : "\(n) transmissions") received here, \(length(t)) in all, since \(clock(u.counted ?? u.since)). The Chatter page compares all frequencies.")
+                            }
+                        }
+                        .frame(width: 98, alignment: .trailing)
                         recording(s).frame(width: 104, alignment: .trailing)
                     }
                 }

@@ -87,6 +87,25 @@ struct Channel: Codable, Identifiable, Equatable {
     var endless = 0
     /// Of a repeater: what it calls itself, and the low tone it sends all the time.
     var call: String?, tone: Double?
+    /// How many transmissions were received here and how long they took together, when the last one ended, and since when they're counted.
+    private(set) var transmissions: Int?, airtime: Double?, lastUse: Date?, counted: Date?
+
+    mutating func count(_ n: Int, _ seconds: Double, at now: Date) {
+        guard n > 0 || seconds > 0 else { return }
+        transmissions = (transmissions ?? 0) + n; airtime = (airtime ?? 0) + seconds; lastUse = max(lastUse ?? now, now); counted = min(counted ?? now, now)
+    }
+    /// Versions before this didn't count. What they recorded says how often somebody talked in the last days.
+    static func counting(_ recordings: [Recording], in all: [Channel]) -> [Channel] {
+        guard all.allSatisfy({ $0.transmissions == nil }) else { return all }
+        var out = all
+        for r in recordings where r.kind == .chatter && r.seconds > 0 {
+            let end = r.start.addingTimeInterval(r.seconds), reach = r.mode == .usb || r.mode == .lsb ? 1_500.0 : 50
+            let i = out.indices.filter { out[$0].mode == r.mode && abs(out[$0].hz - r.hz) <= reach }.min { abs(out[$0].hz - r.hz) < abs(out[$1].hz - r.hz) } ?? { out.append(Channel(hz: r.hz, mode: r.mode, since: r.start)); return out.count - 1 }()
+            out[i].count(r.parts, r.seconds, at: end)
+            out[i].counted = min(out[i].counted!, r.start)
+        }
+        return out
+    }
 
     /// A broadcast or a recorded announcement such as airport weather, not a conversation:
     /// it never paused twice in a row, or was there at practically every look for half an hour.
@@ -198,12 +217,24 @@ struct Course {
     private(set) var openFor = 0.0, closedFor = 0.0, stretch = 0.0, parts = 0
     /// All pauses so far.
     private var paused = 0.0
+    /// The sound stays open for half a second after each transmission.
+    static let tail = 0.5
+    /// Seconds of silence after which the next sound counts as another transmission. A carrier goes off in between,
+    /// but with single sideband there is nothing to receive whenever somebody takes a breath.
+    var gap = 0.0
+    private var times = 0, taken = (times: 0, seconds: 0.0)
+    /// How many transmissions there were, and their seconds, since this was asked last.
+    mutating func take() -> (times: Int, seconds: Double) {
+        let seconds = max(taken.seconds, openFor - Double(parts > 0 ? times : 0) * Self.tail)
+        defer { taken = (times, seconds) }
+        return (times - taken.times, seconds - taken.seconds)
+    }
 
     /// One block of sound, 10 ms. Returns the length of the pause that has just ended.
     mutating func add(open: Bool) -> Double? {
         guard open else { closedFor += 0.01; return nil }
         var pause: Double?
-        if closedFor > 0 || parts == 0 { parts += 1; paused += closedFor; pause = closedFor; stretch = 0 }
+        if closedFor > 0 || parts == 0 { parts += 1; if times == 0 || closedFor > gap { times += 1 }; paused += closedFor; pause = closedFor; stretch = 0 }
         closedFor = 0; openFor += 0.01; stretch += 0.01
         return pause
     }
@@ -276,6 +307,7 @@ final class Follower {
     init(_ tap: LoopTap, at time: Date, _ patience: Patience = Patience()) {
         self.tap = tap; began = time; self.patience = patience
         tap.hears = { [unowned self] in heard += $0.count; detector.add($0) }
+        if tap.signal.mode == .usb || tap.signal.mode == .lsb { course.gap = 1.5 }
     }
 
     func process(_ x: IQ, noise: Float, at time: Date) {
@@ -308,6 +340,7 @@ final class Follower {
         return out.isEmpty || total - out.reduce(0, { $0 + $1.upperBound - $1.lowerBound }) < 6 ? [0..<total] : out
     }
     var isEndless: Bool { course.isEndless(patience) }
+    func takeCount() -> (times: Int, seconds: Double) { course.take() }
     func restart(at time: Date) { began = time; course.restart(); put = heard; pauses = [] }
 
     enum Verdict { case stay, finished, pointless }
