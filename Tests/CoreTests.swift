@@ -217,8 +217,9 @@ final class CoreTests: XCTestCase {
         }
     }
 
+    private func catching(_ pulses: [Pulse], snr: Float) -> [Burst] { Self.catching(pulses, snr: snr) }
     /// Radio samples of one transmission, `snr` dB above noise measured over 256 kHz.
-    private func catching(_ pulses: [Pulse], snr: Float) -> [Burst] {
+    static func catching(_ pulses: [Pulse], snr: Float) -> [Burst] {
         let n = (Int(pulses.reduce(0) { $0 + $1.on + $1.off } / 1e4) + 30) * Rate.block
         let a = Float(0.01) * pow(10, snr / 20), noise = Float(0.01) * Float(1.5).squareRoot() * Float(Rate.radio / 256_000).squareRoot()
         var x = IQ(re: (0..<n).map { _ in .random(in: -noise...noise) }, im: (0..<n).map { _ in .random(in: -noise...noise) })

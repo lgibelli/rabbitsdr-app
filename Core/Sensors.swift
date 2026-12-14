@@ -14,13 +14,16 @@ struct Burst {
     var offset: Double
     /// Strength while transmitting, dB below the largest number of a receiver that is turned all the way up.
     var level: Float = 0
+    /// How strong it was every 31.25 µs from the first flash on, as power.
+    var shape: [Float] = []
 }
 
 /// Finds on-off keyed transmissions within 100 kHz of 433.92 MHz and measures their timing.
 final class PulseCatcher {
     /// The receiver's centre is kept this far above 433.92 MHz, away from its small blemish at the centre.
     static let offset = 170_000.0
-    private static let rate = 256_000.0, group = 8, tick = 1e6 * Double(group) / rate   // 31.25 µs
+    private static let rate = 256_000.0, group = 8
+    static let tick = 1e6 * Double(group) / rate   // 31.25 µs
 
     private let down = Mixer(shift: -PulseCatcher.offset, rate: Rate.radio)
     private let filter = (FIR(lowpass(cutoff: 110_000, rate: Rate.radio, taps: 65), by: 3), FIR(lowpass(cutoff: 110_000, rate: Rate.radio, taps: 65), by: 3))
@@ -29,7 +32,7 @@ final class PulseCatcher {
     /// Power in the strongest twentieth of the last block, which one short crack doesn't reach.
     private(set) var loudest: Float = 0
     private var on = false, length = 0
-    private var pulses: [Pulse] = []
+    private var pulses: [Pulse] = [], shape: [Float] = []
     private var top: Float = 0, sum: Float = 0, count = 0, before: Float?
     private var turn: (re: Float, im: Float) = (0, 0)
     private let tyres = TyreCatcher(), tyre: (TyreCatcher.Heard) -> Void
@@ -72,11 +75,12 @@ final class PulseCatcher {
                 length = 0
             }
             length += 1
+            if on || !pulses.isEmpty, shape.count < 100_000 { shape.append(power[g]) }
             if !on, !pulses.isEmpty, Double(length) * Self.tick > 12_000 {
                 pulses[pulses.count - 1].off = 12_000
                 if pulses.count >= 16 {
                     let mean = count > 0 ? sum / Float(count) : before ?? 0
-                    out.append(Burst(pulses: pulses, time: Date(), snr: dB(mean / noise), offset: Double(atan2(turn.im, turn.re)) / (2 * .pi) * Self.rate, level: dB(mean)))
+                    out.append(Burst(pulses: pulses, time: Date(), snr: dB(mean / noise), offset: Double(atan2(turn.im, turn.re)) / (2 * .pi) * Self.rate, level: dB(mean), shape: shape))
                 }
                 clear()
             }
@@ -85,7 +89,7 @@ final class PulseCatcher {
         return out
     }
 
-    private func clear() { pulses = []; top = 0; sum = 0; count = 0; before = nil; turn = (0, 0) }
+    private func clear() { pulses = []; shape = []; top = 0; sum = 0; count = 0; before = nil; turn = (0, 0) }
     var isIdle: Bool { !on && pulses.isEmpty }
     /// The receiver was turned up or down. What was measured before doesn't count any more, but the message goes on.
     func restart() {
@@ -139,47 +143,74 @@ struct Reading: Equatable {
 /// Cheap wireless thermometers each have a format of their own. None is encrypted. They send a message several
 /// times in a row, and a message counts only if its checksum fits, or, where there is none, if it arrives repeatedly.
 enum Sensors {
-    static func read(_ b: Burst) -> Reading? {
-        let formats: [([Pulse]) -> Reading?] = [lacrosse, bresser, rubicsonOrNexus, gtwt02, prologue, infactory]
+    static func read(_ b: Burst) -> Reading? { find(b)?.reading }
+    /// The message as it was received, bit by bit.
+    static func telegram(_ b: Burst) -> Telegram? { find(b).map { telegram($0, b) } }
+
+    private struct Found { var reading: Reading, message: Repeated, code: Telegram.Code, parts: [Telegram.Part] }
+    private static func find(_ b: Burst) -> Found? {
+        let formats: [([Pulse]) -> Found?] = [lacrosse, bresser, rubicsonOrNexus, gtwt02, prologue, infactory]
         for decode in formats {
-            if let r = decode(b.pulses), (-45...75).contains(r.temperature), (0...100).contains(r.humidity ?? 0) { return r }
+            if let f = decode(b.pulses), (-45...75).contains(f.reading.temperature), (0...100).contains(f.reading.humidity ?? 0) { return f }
         }
         return nil
+    }
+
+    private static func telegram(_ f: Found, _ b: Burst) -> Telegram {
+        var begins = [0.0]
+        for p in b.pulses { begins.append(begins.last! + (p.on + p.off) / 1e6) }
+        let n = f.parts.last!.bits.upperBound, first = f.message.first, last = b.pulses[first + n - 1]
+        var end = last.off / 1e6, start = first
+        switch f.code {
+        case .jumps: break
+        case .pauses: if first > 0 { start = first - 1 }
+        case .flashes(let zero, let one):
+            end = min(end, zero + one - last.on / 1e6)
+            while start > 0, first - start < 4, b.pulses[start - 1].on / 1e6 > one * 1.4 { start -= 1 }
+        }
+        // As bright as a flash usually is.
+        let top = b.shape.max() ?? 1, bright = b.shape.filter { $0 > top / 4 }.sorted(), full = bright.isEmpty ? 1 : bright[bright.count / 2].squareRoot()
+        return Telegram(code: f.code, bits: Array(f.message.bits[..<n]), parts: f.parts, start: begins[start], edges: begins[first..<first + n] + [begins[first + n - 1] + last.on / 1e6 + max(0, end)],
+                        curve: b.shape.map { $0.squareRoot() / full }, rate: 1e6 / PulseCatcher.tick, times: f.message.times)
     }
 
     // MARK: Timing to bits
 
     private typealias Bits = [UInt8]
+    /// Bits that follow each other, and the pulse that holds the first one. Each has a pulse of its own.
+    private struct Row { var bits: Bits = [], first: Int }
+    private struct Repeated { var bits: Bits, first: Int, times: Int }
     private static func near(_ a: Double, _ b: Double, _ tolerance: Double) -> Bool { abs(a - b) <= b * tolerance + 35 }
 
     /// Equal pulses; the silence after each one is the bit. Anything else ends a message.
-    private static func bySilence(_ p: [Pulse], zero: Double, one: Double) -> [Bits] {
-        var rows: [Bits] = [[]]
-        for x in p {
-            if x.on < 900, near(x.off, zero, 0.2) { rows[rows.count - 1].append(0) }
-            else if x.on < 900, near(x.off, one, 0.2) { rows[rows.count - 1].append(1) }
-            else { rows.append([]) }
+    private static func bySilence(_ p: [Pulse], zero: Double, one: Double) -> [Row] {
+        var rows = [Row(first: 0)]
+        for (i, x) in p.enumerated() {
+            if x.on < 900, near(x.off, zero, 0.2) { rows[rows.count - 1].bits.append(0) }
+            else if x.on < 900, near(x.off, one, 0.2) { rows[rows.count - 1].bits.append(1) }
+            else { rows.append(Row(first: i + 1)) }
         }
         return rows
     }
 
     /// The length of the pulse is the bit. A much longer pulse starts a message.
-    private static func byLength(_ p: [Pulse], zero: Double, one: Double) -> [Bits] {
-        var rows: [Bits] = [[]]
-        for x in p {
-            if near(x.on, zero, 0.2) { rows[rows.count - 1].append(0) }
-            else if near(x.on, one, 0.2) { rows[rows.count - 1].append(1) }
-            else { rows.append([]); continue }
-            if x.off > 3 * (zero + one) { rows.append([]) }
+    private static func byLength(_ p: [Pulse], zero: Double, one: Double) -> [Row] {
+        var rows = [Row(first: 0)]
+        for (i, x) in p.enumerated() {
+            if near(x.on, zero, 0.2) { rows[rows.count - 1].bits.append(0) }
+            else if near(x.on, one, 0.2) { rows[rows.count - 1].bits.append(1) }
+            else { rows.append(Row(first: i + 1)); continue }
+            if x.off > 3 * (zero + one) { rows.append(Row(first: i + 1)) }
         }
         return rows
     }
 
     /// The message of `length` bits that arrived most often, if it did so at least `times` times.
-    private static func repeated(_ rows: [Bits], _ length: ClosedRange<Int>, times: Int) -> Bits? {
-        let counts = Dictionary(grouping: rows.filter { length.contains($0.count) && Set($0).count > 1 }, by: { $0 })
+    private static func repeated(_ rows: [Row], _ length: ClosedRange<Int>, times: Int) -> Repeated? {
+        let counts = Dictionary(grouping: rows.filter { length.contains($0.bits.count) && Set($0.bits).count > 1 }, by: \.bits)
         guard let best = counts.max(by: { $0.value.count < $1.value.count }), best.value.count >= times else { return nil }
-        return best.key
+        // One with something before it shows how a message begins.
+        return Repeated(bits: best.key, first: (best.value.first { $0.first > 0 } ?? best.value[0]).first, times: best.value.count)
     }
 
     private static func number(_ b: Bits, _ from: Int, _ count: Int) -> Int { b[from..<from + count].reduce(0) { $0 << 1 | Int($1) } }
@@ -210,27 +241,55 @@ enum Sensors {
         return sum
     }
 
+    // MARK: Explaining the bits
+
+    private typealias Field = (name: String, count: Int, value: String, how: String)
+    private static func text(_ v: Double) -> String { v.formatted(.number.precision(.fractionLength(1))) }
+    private static func idField(_ b: Bits, _ from: Int = 0) -> Field { ("Number", 8, "\(number(b, from, 8))", "The sensor’s own. Most types choose a new one when the battery is changed.") }
+    private static func battery(_ b: Bits, _ at: Int, _ low: Bool?) -> Field { ("Battery", 1, low == true ? "low" : "fine", "\(b[at]) means that it’s \(low == true ? "low and should be changed" : "fine")") }
+    private static let button: Field = ("Button", 1, "", "1 if somebody pressed the button in the battery compartment")
+    /// A switch in the battery compartment sets it. Most types count from 0 on.
+    private static func channel(_ b: Bits, _ from: Int, plus one: Int = 1) -> Field {
+        let n = number(b, from, 2)
+        return ("Channel", 2, "\(n + one)", one == 0 ? "Channel \(n)" : "Counted from 0 on, so it’s channel \(n + 1)")
+    }
+    /// Tenths of a degree. Numbers from the upper half stand for those below zero.
+    private static func tenths(_ b: Bits, _ from: Int) -> Field {
+        let n = number(b, from, 12), v = signed(n, 12), t = text(Double(v) / 10) + " °C"
+        return ("Temperature", 12, t, v < 0 ? "More than 2,047 means below zero: \(n) − 4,096 = \(v) tenths of a degree, so \(t)" : "Tenths of a degree, so \(t)")
+    }
+    private static func fahrenheit(_ b: Bits, _ from: Int) -> Field {
+        let n = number(b, from, 12), t = text(celsius(n)) + " °C"
+        return ("Temperature", 12, t, "\(n) − 900 = \(n - 900) tenths of a degree Fahrenheit, so \(t)")
+    }
+    private static func humidity(_ h: Int?, _ count: Int = 8) -> Field { ("Humidity", count, h.map { "\($0) %" } ?? "", h.map { "\($0) %" } ?? "This sensor doesn’t measure it") }
+    private static func check(_ name: String = "Checksum", _ count: Int = 8, _ how: String = "Calculated from all the other bits") -> Field { (name, count, "", how + ". It fits, so every bit was received correctly.") }
+
     // MARK: Formats
 
     /// Sold under dozens of names: id 8, battery 1, unused 1, channel 2, temperature 12, always 1111, humidity 8.
     /// Rubicson and its relatives put a checksum where the humidity would be.
-    private static func rubicsonOrNexus(_ p: [Pulse]) -> Reading? {
-        guard let b = repeated(bySilence(p, zero: 1_000, one: 2_000), 36...36, times: 3), number(b, 24, 4) == 15 else { return nil }
+    private static func rubicsonOrNexus(_ p: [Pulse]) -> Found? {
+        guard let m = repeated(bySilence(p, zero: 1_000, one: 2_000), 36...36, times: 3), case let b = m.bits, number(b, 24, 4) == 15 else { return nil }
         var r = Reading(model: "Nexus type", id: number(b, 0, 8), channel: number(b, 10, 2) + 1,
                         temperature: Double(signed(number(b, 12, 12), 12)) / 10, humidity: number(b, 28, 8), batteryLow: b[8] == 0)
-        if crc8(bytes(b, 3) + [0xF0, UInt8(number(b, 28, 8))], polynomial: 0x31, start: 0x6C) == 0 {
+        let isRubicson = crc8(bytes(b, 3) + [0xF0, UInt8(number(b, 28, 8))], polynomial: 0x31, start: 0x6C) == 0
+        if isRubicson {
             r.model = "Rubicson type"
             r.humidity = nil
         } else if r.humidity == 0 { r.humidity = nil }
-        return r
+        return Found(reading: r, message: m, code: .pauses(zero: 0.001, one: 0.002), parts: Telegram.parts([
+            idField(b), battery(b, 8, r.batteryLow), ("Not used", 1, "", ""), channel(b, 10), tenths(b, 12), ("Always 1111", 4, "", "The same in every message, which helps to recognise the type"), isRubicson ? check() : humidity(r.humidity)]))
     }
 
     /// type 4, id 8, battery 1, button 1, channel 2, temperature 12, humidity 8
-    private static func prologue(_ p: [Pulse]) -> Reading? {
-        guard let b = repeated(bySilence(p, zero: 2_000, one: 4_000), 36...37, times: 3), [5, 9].contains(number(b, 0, 4)) else { return nil }
+    private static func prologue(_ p: [Pulse]) -> Found? {
+        guard let m = repeated(bySilence(p, zero: 2_000, one: 4_000), 36...37, times: 3), case let b = m.bits, [5, 9].contains(number(b, 0, 4)) else { return nil }
         let h = number(b, 28, 8)
-        return Reading(model: "Prologue type", id: number(b, 4, 8), channel: number(b, 14, 2) + 1,
-                       temperature: Double(signed(number(b, 16, 12), 12)) / 10, humidity: h == 0xCC || h == 0 ? nil : h, batteryLow: b[12] == 0)
+        let r = Reading(model: "Prologue type", id: number(b, 4, 8), channel: number(b, 14, 2) + 1,
+                        temperature: Double(signed(number(b, 16, 12), 12)) / 10, humidity: h == 0xCC || h == 0 ? nil : h, batteryLow: b[12] == 0)
+        return Found(reading: r, message: m, code: .pauses(zero: 0.002, one: 0.004), parts: Telegram.parts([
+            ("Type", 4, "", "5 or 9 in all sensors of this type"), idField(b, 4), battery(b, 12, r.batteryLow), button, channel(b, 14), tenths(b, 16), humidity(r.humidity)]))
     }
 
     /// Sum of the half-bytes, leaving out the checksum itself.
@@ -239,11 +298,14 @@ enum Sensors {
     }
 
     /// id 8, battery 1, button 1, channel 2, temperature 12, humidity 7, sum of the half-bytes 6
-    private static func gtwt02(_ p: [Pulse]) -> Reading? {
-        guard let b = repeated(bySilence(p, zero: 2_000, one: 4_000), 37...37, times: 2), halfByteSum(b) & 63 == number(b, 31, 6) else { return nil }
+    private static func gtwt02(_ p: [Pulse]) -> Found? {
+        guard let m = repeated(bySilence(p, zero: 2_000, one: 4_000), 37...37, times: 2), case let b = m.bits, halfByteSum(b) & 63 == number(b, 31, 6) else { return nil }
         let h = number(b, 24, 7)
-        return Reading(model: "GT-WT-02", id: number(b, 0, 8), channel: number(b, 10, 2) + 1,
-                       temperature: Double(signed(number(b, 12, 12), 12)) / 10, humidity: h == 10 || h == 110 ? nil : h, batteryLow: b[8] == 1)
+        let r = Reading(model: "GT-WT-02", id: number(b, 0, 8), channel: number(b, 10, 2) + 1,
+                        temperature: Double(signed(number(b, 12, 12), 12)) / 10, humidity: h == 10 || h == 110 ? nil : h, batteryLow: b[8] == 1)
+        return Found(reading: r, message: m, code: .pauses(zero: 0.002, one: 0.004), parts: Telegram.parts([
+            idField(b), battery(b, 8, r.batteryLow), button, channel(b, 10), tenths(b, 12), h == 10 ? ("Humidity", 7, "low", "Too low to be measured") : h == 110 ? ("Humidity", 7, "high", "Too high to be measured") : humidity(h, 7),
+            check("Sum", 6, "All the bits before it, added up in groups of four")]))
     }
 
     /// The checksum covers the message with the checksum's own place taken by the channel.
@@ -263,30 +325,37 @@ enum Sensors {
     }
 
     /// id 8, checksum 4, flags 4, temperature 12 (tenths of °F + 900), humidity 8 (decimal digits), unused 2, channel 2
-    private static func infactory(_ p: [Pulse]) -> Reading? {
-        guard let b = repeated(bySilence(p, zero: 2_000, one: 4_000), 40...40, times: 2) else { return nil }
+    private static func infactory(_ p: [Pulse]) -> Found? {
+        guard let found = repeated(bySilence(p, zero: 2_000, one: 4_000), 40...40, times: 2), case let b = found.bits else { return nil }
         let m = bytes(b, 5)
         guard infactoryCheck(m) == m[1] >> 4 else { return nil }
-        return Reading(model: "inFactory", id: number(b, 0, 8), channel: number(b, 38, 2),
-                       temperature: celsius(number(b, 16, 12)), humidity: number(b, 28, 4) * 10 + number(b, 32, 4), batteryLow: b[13] == 1)
+        let r = Reading(model: "inFactory", id: number(b, 0, 8), channel: number(b, 38, 2),
+                        temperature: celsius(number(b, 16, 12)), humidity: number(b, 28, 4) * 10 + number(b, 32, 4), batteryLow: b[13] == 1)
+        return Found(reading: r, message: found, code: .pauses(zero: 0.002, one: 0.004), parts: Telegram.parts([
+            idField(b), check("Checksum", 4), ("Flag", 1, "", "The app doesn’t know what it means"), battery(b, 13, r.batteryLow), ("Flags", 2, "", "The app doesn’t know what they mean"), fahrenheit(b, 16),
+            ("Humidity", 8, "\(r.humidity!) %", "Four bits for each decimal digit, \(number(b, 28, 4)) and \(number(b, 32, 4)), so \(r.humidity!) %"), ("Not used", 2, "", ""), channel(b, 38, plus: 0)]))
     }
 
     /// id 8, battery 1, test 1, channel 2, temperature 12 (tenths of °C + 500), humidity 8, checksum 8. Also sold by TFA.
-    private static func lacrosse(_ p: [Pulse]) -> Reading? {
-        guard let b = repeated(byLength(p, zero: 208, one: 417), 40...41, times: 2) else { return nil }
+    private static func lacrosse(_ p: [Pulse]) -> Found? {
+        guard let found = repeated(byLength(p, zero: 208, one: 417), 40...41, times: 2), case let b = found.bits else { return nil }
         let m = bytes(b, 5)
         guard digest(Array(m[..<4]), generator: 0x31, key: 0xF4) == m[4] else { return nil }
-        return Reading(model: "LaCrosse or TFA", id: number(b, 0, 8), channel: number(b, 10, 2) + 1,
-                       temperature: Double(number(b, 12, 12) - 500) / 10, humidity: number(b, 24, 8), batteryLow: b[8] == 1)
+        let n = number(b, 12, 12), t = Double(n - 500) / 10
+        let r = Reading(model: "LaCrosse or TFA", id: number(b, 0, 8), channel: number(b, 10, 2) + 1, temperature: t, humidity: number(b, 24, 8), batteryLow: b[8] == 1)
+        return Found(reading: r, message: found, code: .flashes(zero: 0.000_208, one: 0.000_417), parts: Telegram.parts([
+            idField(b), battery(b, 8, r.batteryLow), button, channel(b, 10), ("Temperature", 12, text(t) + " °C", "\(n) − 500 = \(n - 500) tenths of a degree, so \(text(t)) °C"), humidity(r.humidity), check()]))
     }
 
     /// id 8, battery 1, test 1, channel 2, temperature 12 (tenths of °F + 900), humidity 8, sum of the bytes 8
-    private static func bresser(_ p: [Pulse]) -> Reading? {
-        guard let b = repeated(byLength(p, zero: 250, one: 500), 40...41, times: 2) else { return nil }
+    private static func bresser(_ p: [Pulse]) -> Found? {
+        guard let found = repeated(byLength(p, zero: 250, one: 500), 40...41, times: 2), case let b = found.bits else { return nil }
         let m = bytes(b, 5)
         guard m[0] &+ m[1] &+ m[2] &+ m[3] == m[4] else { return nil }
-        return Reading(model: "Bresser", id: number(b, 0, 8), channel: number(b, 10, 2),
-                       temperature: celsius(number(b, 12, 12)), humidity: number(b, 24, 8), batteryLow: b[8] == 1)
+        let r = Reading(model: "Bresser", id: number(b, 0, 8), channel: number(b, 10, 2),
+                        temperature: celsius(number(b, 12, 12)), humidity: number(b, 24, 8), batteryLow: b[8] == 1)
+        return Found(reading: r, message: found, code: .flashes(zero: 0.000_25, one: 0.000_5), parts: Telegram.parts([
+            idField(b), battery(b, 8, r.batteryLow), button, channel(b, 10, plus: 0), fahrenheit(b, 12), humidity(r.humidity), check("Sum", 8, "All the bits before it, added up in groups of eight")]))
     }
 
     private static func celsius(_ raw: Int) -> Double { ((Double(raw - 900) / 10 - 32) / 1.8 * 10).rounded() / 10 }
@@ -307,11 +376,11 @@ enum Sensors {
         // Interference gets through as pulses as short as can be measured. No sensor of this kind sends those.
         guard (1...2).contains(on.count), (1...3).contains(off.count), on[0].typical > 90 else { return nil }
         func text(_ v: [Length]) -> String { v.map { String(Int(($0.typical / 50).rounded() * 50)) }.joined(separator: "/") }
-        var rows: [Bits] = []
+        var rows: [Row] = []
         if on.count == 2 { rows = byLength(b.pulses, zero: on[0].typical, one: on[1].typical) }
         else if off.count >= 2 { rows = bySilence(b.pulses, zero: off[0].typical, one: off[1].typical) }
         let row = repeated(rows, 12...200, times: 2)
-        return ("pulses \(text(on)) µs, silences \(text(off)) µs", row.map { "\($0.count) bits: " + $0.map(String.init).joined() } ?? "")
+        return ("pulses \(text(on)) µs, silences \(text(off)) µs", row.map { "\($0.bits.count) bits: " + $0.bits.map(String.init).joined() } ?? "")
     }
 
     // MARK: Sending, for the demo and the tests

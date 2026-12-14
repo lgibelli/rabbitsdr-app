@@ -19,7 +19,7 @@ final class AppModel {
     private(set) var level: (snr: Float, open: Bool) = (0, false)
 
     private(set) var current: Signal?
-    private(set) var playing: Playing?
+    private(set) var playing: Playing? { didSet { if playing != nil { replay.stop() } } }
 
     var page: Page? = .signals(nil) {
         didSet {
@@ -515,6 +515,13 @@ final class AppModel {
         scanner?.listenForSensors(false)
     }
 
+    /// Plays the last message of a sensor.
+    let replay = Replay()
+    func play(_ t: Telegram, slowly: Bool = true) {
+        if playing != nil { stopPlaying() }
+        replay.play(t, slowly: slowly, volume: volume)
+    }
+
     /// The search for one thermometer, if there is one. It waits while another page is open.
     var hunt: Hunt?
     func find(_ s: Sensor?) {
@@ -623,10 +630,12 @@ struct Sensor: Identifiable {
     var offset: Double
     var lastSeen: Date
     var times = 1
+    /// The last message as it was received. Like the readings, it is never saved.
+    var telegram: Telegram?
 
-    init(_ r: Reading, _ b: Burst) { id = r.key; reading = r; strengths = [b.snr]; offset = b.offset; lastSeen = b.time; rhythm.add(b.time) }
+    init(_ r: Reading, _ b: Burst) { id = r.key; telegram = Sensors.telegram(b); reading = r; strengths = [b.snr]; offset = b.offset; lastSeen = b.time; rhythm.add(b.time) }
     mutating func heard(_ r: Reading, _ b: Burst) {
-        reading = r; offset = b.offset; lastSeen = b.time; times += 1; rhythm.add(b.time)
+        reading = r; telegram = Sensors.telegram(b); offset = b.offset; lastSeen = b.time; times += 1; rhythm.add(b.time)
         strengths = Array((strengths + [b.snr]).suffix(16))
     }
 }

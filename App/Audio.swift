@@ -125,6 +125,41 @@ final class Speaker {
     }
 }
 
+/// A short sound as a file in memory, at 24 kHz.
+private func wave(_ sound: [Int16]) -> Data {
+    let rate = 24_000, n = sound.count
+    func bytes<T: FixedWidthInteger>(_ v: T) -> Data { withUnsafeBytes(of: v.littleEndian) { Data($0) } }
+    var d = Data("RIFF".utf8) + bytes(UInt32(36 + 2 * n)) + Data("WAVEfmt ".utf8) + bytes(UInt32(16)) + bytes(UInt16(1)) + bytes(UInt16(1))
+    d += bytes(UInt32(rate)) + bytes(UInt32(2 * rate)) + bytes(UInt16(2)) + bytes(UInt16(16)) + Data("data".utf8) + bytes(UInt32(2 * n))
+    return d + sound.withUnsafeBytes { Data($0) }
+}
+
+/// Plays the message of a sensor, slowly or as it was. The receiver goes on listening meanwhile.
+@MainActor @Observable
+final class Replay: NSObject, AVAudioPlayerDelegate {
+    /// The one that plays now. Newer ones may arrive before it's over.
+    private(set) var telegram: Telegram?
+    private(set) var isSlow = true
+    @ObservationIgnored private var player: AVAudioPlayer?
+
+    func play(_ t: Telegram, slowly: Bool, volume: Float) {
+        stop()
+        let sound = (slowly ? t.slowly() : t.really()).map { Int16(max(-1, min(1, $0)) * 32_000) }
+        guard let p = try? AVAudioPlayer(data: wave(sound)) else { return }
+        p.volume = volume; p.delegate = self
+        guard p.play() else { return }
+        player = p; telegram = t; isSlow = slowly
+    }
+    func stop() { player?.stop(); player = nil; telegram = nil }
+    /// Which moment of the transmission is heard right now, in seconds.
+    var moment: Double? { player.flatMap { p in telegram.map { isSlow ? $0.start + p.currentTime / $0.slowness : p.currentTime } } }
+
+    nonisolated func audioPlayerDidFinishPlaying(_ p: AVAudioPlayer, successfully: Bool) {
+        let ended = ObjectIdentifier(p)
+        DispatchQueue.main.async { MainActor.assumeIsolated { if let now = self.player, ObjectIdentifier(now) == ended { self.stop() } } }
+    }
+}
+
 /// Short tones, apart from everything else that plays.
 final class Beeper {
     private var player: AVAudioPlayer?
@@ -136,11 +171,7 @@ final class Beeper {
             let t = Double(i) / Double(rate), edge = min(1, t / 0.01, (0.35 - t) / 0.06)
             return Int16(12_000 * edge * sin(2 * .pi * hz * t))
         }
-        func bytes<T: FixedWidthInteger>(_ v: T) -> Data { withUnsafeBytes(of: v.littleEndian) { Data($0) } }
-        var d = Data("RIFF".utf8) + bytes(UInt32(36 + 2 * n)) + Data("WAVEfmt ".utf8) + bytes(UInt32(16)) + bytes(UInt16(1)) + bytes(UInt16(1))
-        d += bytes(UInt32(rate)) + bytes(UInt32(2 * rate)) + bytes(UInt16(2)) + bytes(UInt16(16)) + Data("data".utf8) + bytes(UInt32(2 * n))
-        d += sound.withUnsafeBytes { Data($0) }
-        player = try? AVAudioPlayer(data: d)
+        player = try? AVAudioPlayer(data: wave(sound))
         player?.play()
     }
 }

@@ -3,6 +3,15 @@ import SwiftUI
 /// Wireless thermometers within range: what they say and how strongly they arrive.
 struct SensorsView: View {
     @Environment(AppModel.self) private var model
+    /// Whose last message is shown, bit by bit.
+    @State private var opened: String?
+
+    /// A click shows the message and plays it. Another one closes it.
+    private func open(_ id: String, _ t: Telegram?) {
+        model.replay.stop()
+        opened = opened == id ? nil : id
+        if opened != nil, let t { model.play(t) }
+    }
 
     var body: some View {
         if let hunt = model.hunt { FinderView(hunt: hunt) } else { all }
@@ -52,20 +61,22 @@ struct SensorsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(model.sensors.sorted { ($0.strengths.last ?? 0) > ($1.strengths.last ?? 0) }) { s in
-                    SensorRow(sensor: s)
+                    SensorRow(sensor: s, isOpen: opened == s.id) { open(s.id, s.telegram) }
+                    if opened == s.id, let t = s.telegram { TelegramView(telegram: t, time: s.lastSeen).id(s.id) }
                     Divider()
                 }
                 if !model.sensors.isEmpty {
-                    Text("The bars show the last transmissions. Find It helps you walk towards a thermometer and measures how strong it is at each place.")
+                    Text("Click a thermometer to see and hear its last message, bit by bit. The bars show how strong the last ones were. Find It helps you walk towards a thermometer and measures how strong it is at each place.")
                         .font(.callout).foregroundStyle(.secondary).padding(.vertical, 12)
                 }
                 if !model.cars.isEmpty {
                     HStack(spacing: 6) { Text("Tyres").font(.headline); InfoButton(about: .tyre) }.padding(.top, 12)
                     ForEach(model.cars.sorted { $0.snr > $1.snr }) { c in
-                        CarRow(car: c)
+                        CarRow(car: c, opened: opened) { open($0.id, $0.telegram) }
+                        if let w = c.wheels.first(where: { $0.id == opened }), let t = w.telegram { TelegramView(telegram: t, time: w.lastSeen).id(w.id) }
                         Divider()
                     }
-                    Text("Below each pressure is the number that this sensor sends. Wheels whose numbers begin the same are shown as one car, which is a good guess but not certain. Several makes of car use the same type of sensor, so it doesn’t tell which car it is. Cars are forgotten after an hour, and never saved.")
+                    Text("Below each pressure is the number that this sensor sends. Click it to see and hear how it’s sent. Wheels whose numbers begin the same are shown as one car, which is a good guess but not certain. Several makes of car use the same type of sensor, so it doesn’t tell which car it is. Cars are forgotten after an hour, and never saved.")
                         .font(.callout).foregroundStyle(.secondary).padding(.vertical, 12)
                 }
                 if !model.strangers.isEmpty {
@@ -83,7 +94,7 @@ struct SensorsView: View {
 }
 
 private struct CarRow: View {
-    let car: Car
+    let car: Car, opened: String?, open: (Car.Wheel) -> Void
 
     var body: some View {
         HStack(spacing: 16) {
@@ -91,12 +102,14 @@ private struct CarRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     ForEach(car.wheels) { w in
-                        VStack(alignment: .leading, spacing: 0) {
+                        Button { open(w) } label: { VStack(alignment: .leading, spacing: 0) {
                             Text(w.tyre.pressure, format: .number.precision(.fractionLength(2))).font(.title2.weight(.semibold)).monospacedDigit()
                                 .foregroundStyle(car.gap != nil && w.tyre.pressure == car.wheels.map(\.tyre.pressure).min() ? Color.red : .primary)
-                            Text(w.id.uppercased()).font(.callout.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                            Text(w.id.uppercased()).font(.callout.monospaced()).foregroundStyle(.secondary)
                         }
-                        .help("The number this sensor sends, \(Int(w.snr)) dB, \(ago(w.lastSeen))")
+                        .padding(.horizontal, 6).padding(.vertical, 2).background(opened == w.id ? Color.accentColor.opacity(0.16) : .clear, in: .rect(cornerRadius: 6)).contentShape(.rect) }
+                        .buttonStyle(.plain).padding(.leading, -6)
+                        .help("\(Int(w.snr)) dB, \(ago(w.lastSeen)). Click to see and hear the message.")
                     }
                     Text("bar").foregroundStyle(.secondary)
                 }
@@ -107,7 +120,7 @@ private struct CarRow: View {
             Text(ago(car.lastSeen)).foregroundStyle(.secondary).frame(width: 92, alignment: .trailing)
         }
         .padding(.vertical, 6)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 
     private var details: String {
@@ -139,11 +152,12 @@ private struct StrangerRow: View {
 
 private struct SensorRow: View {
     @Environment(AppModel.self) private var model
-    let sensor: Sensor
+    let sensor: Sensor, isOpen: Bool, open: () -> Void
 
     var body: some View {
         let r = sensor.reading
         HStack(spacing: 16) {
+            Button("The last message", systemImage: isOpen ? "chevron.down" : "chevron.right", action: open).labelStyle(.iconOnly).buttonStyle(.borderless).frame(width: 12)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(r.temperature, format: .number.precision(.fractionLength(1))).font(.largeTitle.weight(.semibold)).monospacedDigit()
                 Text("°C").font(.title3).foregroundStyle(.secondary)
@@ -166,7 +180,8 @@ private struct SensorRow: View {
             Button("Find It") { model.find(sensor) }.disabled(!model.running || !model.canReachSensors && !model.hasSensorReceiver)
                 .help("Walk around with the receiver and see where this thermometer is strongest")
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 6).contentShape(.rect).onTapGesture(perform: open)
+        .help("Click to see and hear the last message")
         .accessibilityElement(children: .contain)
     }
 }
