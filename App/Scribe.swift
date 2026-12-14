@@ -3,6 +3,8 @@ import SwiftUI
 
 /// Has recordings written down, one after another, and looks after the speech models this needs.
 @MainActor @Observable final class Scribe {
+    /// Something with voices in it. The key stays the same for as long as the sound does.
+    struct Piece { var key: String, recording: Recording, file: URL }
     enum Model: Equatable { case ready, missing, downloading(Double), failed(String) }
 
     var isOn = UserDefaults.standard.object(forKey: "transcribes") as? Bool ?? true { didSet { UserDefaults.standard.set(isOn, forKey: "transcribes"); wake() } }
@@ -17,10 +19,11 @@ import SwiftUI
     /// Somebody said "not now" to the offer to download.
     var isDeclined = UserDefaults.standard.bool(forKey: "declinedSpeechModel") { didSet { UserDefaults.standard.set(isDeclined, forKey: "declinedSpeechModel") } }
 
-    @ObservationIgnored var recordings: () -> [(Recording, URL)] = { [] }
-    @ObservationIgnored var finished: (Recording, Transcript) -> Void = { _, _ in }
+    /// In the order in which they are wanted: what somebody is listening to, then whole conversations, then the last minute of each signal.
+    @ObservationIgnored var pieces: [() -> [Piece]] = []
+    @ObservationIgnored var finished: (Piece, Transcript) -> Void = { _, _ in }
     /// What was tried since the start, because the list of recordings follows a little later, and because of damaged files.
-    @ObservationIgnored private var tried: [UUID: Set<String>] = [:]
+    @ObservationIgnored private var tried: [String: Set<String>] = [:]
 
     var missing: [String] { languages.filter { models[$0] != nil && models[$0] != .ready } }
 
@@ -78,21 +81,21 @@ import SwiftUI
         Task(priority: .utility) {
             var job: Job? = first
             while let j = job {
-                tried[j.recording.id, default: []].formUnion(j.languages)
-                do { finished(j.recording, try await Transcriber.transcribe(j.file, j.recording, in: j.languages)) } catch { NSLog("Could not write down a recording: \(error.localizedDescription)") }
+                tried[j.piece.key, default: []].formUnion(j.languages)
+                do { finished(j.piece, try await Transcriber.transcribe(j.piece.file, j.piece.recording, in: j.languages)) } catch { NSLog("Could not write down a recording: \(error.localizedDescription)") }
                 job = isOn ? next() : nil
             }
             isWorking = false
         }
     }
-    private struct Job { var recording: Recording, file: URL, languages: [String] }
+    private struct Job { var piece: Piece, languages: [String] }
     private func next() -> Job? {
         let ready = languages.filter { models[$0] == .ready }
         guard !ready.isEmpty else { return nil }
-        for (r, url) in recordings() {
-            let done = Set(r.words?.tried ?? []).union(tried[r.id] ?? []), left = Transcriber.languages(for: r, from: ready).filter { !done.contains($0) }
-            if !left.isEmpty { return Job(recording: r, file: url, languages: left) }
-        }
+        for some in pieces { for p in some() {
+            let done = Set(p.recording.words?.tried ?? []).union(tried[p.key] ?? []), left = Transcriber.languages(for: p.recording, from: ready).filter { !done.contains($0) }
+            if !left.isEmpty { return Job(piece: p, languages: left) }
+        } }
         return nil
     }
 }

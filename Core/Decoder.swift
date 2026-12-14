@@ -135,8 +135,7 @@ enum Decoders {
             if let t = mark?.teletype { return [TeletypeReader(t.kind, shift: t.shift, hz: mark!.hz, emit: emit)] }
             if mark?.isNavy == true { return [NavyRhythm(emit: emit)] }
             if mark?.isProject == true { return [BeaconTurns(hz: s.hz, emit: emit)] }
-            if abs(s.hz - 77_500) < 200 { return [TimeSignal(emit: emit)] }
-            return mark?.isClock == true ? [TimeSignal(coded: false, emit: emit)] : []
+            return mark?.isClock == true ? [TimeSignal(.init(hz: s.hz), emit: emit)] : []
         case .lrpt: return [WeatherSatellite(emit: emit)]
         case .wfm, .none: return []
         }

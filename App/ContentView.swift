@@ -16,10 +16,10 @@ struct ContentView: View {
                     Label("Library", systemImage: "bookmark").badge(model.library.count { !$0.heard }).tag(AppModel.Page.library)
                 }
                 Section("Discover") {
+                    Label("Planes and Ships", systemImage: "airplane.departure").badge(model.crafts.count).tag(AppModel.Page.crafts)
                     Label("Famous signals", systemImage: "star").tag(AppModel.Page.famous)
                     Label("Messages", systemImage: "text.bubble").badge(model.messages.count).tag(AppModel.Page.messages)
                     Label("Sensors", systemImage: "thermometer.medium").badge(model.sensors.count + model.cars.count).tag(AppModel.Page.sensors)
-                    Label("Planes and Ships", systemImage: "airplane").badge(model.crafts.count).tag(AppModel.Page.crafts)
                 }
             }
             .navigationSplitViewColumnWidth(min: 190, ideal: 210)
@@ -79,6 +79,7 @@ struct ContentView: View {
             SatellitePictures()
             SignalList()
         default:
+            if model.page == .signals(.aircraft) { PlanesOffer() }
             MapView().padding([.horizontal, .top], 16)
             SignalList()
         }
@@ -137,6 +138,20 @@ struct DemoBar: View {
             Button("Use My Receiver") { model.start() }
         }
         .foregroundStyle(.black).padding(.horizontal, 16).padding(.vertical, 10).background(.orange)
+    }
+}
+
+/// Whoever looks for planes looks under Aircraft first.
+private struct PlanesOffer: View {
+    @Environment(AppModel.self) private var model
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "airplane.departure").foregroundStyle(Category.aircraft.color)
+            Text(model.canWatch(.planes) ? "Planes also send their name, height and place." : "Planes also send their name, height and place. That needs an RTL-SDR.")
+            Spacer()
+            Button("Show Planes on a Map") { UserDefaults.standard.set(Craft.Traffic.planes.rawValue, forKey: "traffic"); model.page = .crafts }.disabled(!model.canWatch(.planes))
+        }
+        .padding(.horizontal, 16).padding(.top, 12)
     }
 }
 
@@ -309,6 +324,8 @@ private struct SignalRow: View {
     @Environment(AppModel.self) private var model
     let signal: Signal
     @State private var over = false
+    /// It says its name, but nobody knows where it stands.
+    private var isLost: Bool { signal.category == .beacon && signal.mode == .am && signal.station.map { AircraftBeacons.shared.find($0, hz: signal.hz).isEmpty } == true }
 
     var body: some View {
         let s = signal, active = model.current?.id == s.id, live = active && model.playing == .live, replays = active && model.playing == .loop
@@ -319,13 +336,17 @@ private struct SignalRow: View {
                         .foregroundStyle(s.category.color).frame(width: 26)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(megahertz(s.hz)).font(.title3.weight(.semibold)).monospacedDigit().lineLimit(1)
-                        Text(s.station.map { s.mode == .wfm ? $0 : s.name.components(separatedBy: ", ").contains($0) ? s.name : "\(s.name), identifies as \($0)" } ?? (s.bare ? "\(s.title): carrier only, probably interference" : s.playable ? (s.mode == .wfm ? s.name : "\(s.title), \(s.mode.title)") : "\(s.title), too wide for this receiver to play"))
+                        Text(model.isAirport(s) ? "\(s.title), airport information" : s.station.map { s.mode == .wfm ? $0 : s.name.components(separatedBy: ", ").contains($0) ? s.name : "\(s.name), identifies as \($0)" + (isLost ? ", place unknown" : "") } ?? (s.bare ? "\(s.title): carrier only, probably interference" : s.playable ? (s.mode == .wfm ? s.name : "\(s.title), \(s.mode.title)") : "\(s.title), too wide for this receiver to play"))
                             .font(.callout).foregroundStyle(s.station != nil && s.mode == .wfm ? .primary : .secondary).lineLimit(1)
+                            .help(isLost ? "\(s.station!) isn’t in OurAirports’ list of aircraft beacons on this frequency, so it can’t be put on the map. It may be new, or have a new name." : "")
                     }
                     .layoutPriority(1)
                     if let text = s.text {
                         Text(text.onOneLine).font(s.mode == .cw ? .callout.monospaced() : .callout).foregroundStyle(.secondary)
                             .lineLimit(1).truncationMode(s.mode == .cw ? .head : .tail).frame(minWidth: 70, alignment: .leading).padding(.leading, 12).help(text)
+                    } else if let words = model.words(s) {
+                        Text(words).font(.callout).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading)
+                            .frame(minWidth: 70, alignment: .leading).padding(.leading, 12).help("\(words)\n\nWritten down by the Mac, so expect mistakes.")
                     }
                     Spacer(minLength: 8)
                     Text("\(Int(s.snr)) dB").monospacedDigit().frame(width: 52, alignment: .trailing).help("Strength above the noise")
@@ -429,8 +450,8 @@ struct PlayerView: View {
                 .frame(minWidth: 230, maxWidth: 270, alignment: .leading)
                 VStack(spacing: 8) {
                     if model.playing == .live { WaterfallView(signal: s) } else { LoopView(signal: s); if !model.keyed.marks.isEmpty { KeysView(color: s.category.color) } }
-                    if let w = model.playingRecording?.words, !w.text.isEmpty {
-                        Text(w.text).lineLimit(3).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).help("Written down by the Mac, so expect mistakes.")
+                    if let words = model.playing == .loop ? model.words(s) : model.playingRecording?.words?.text, !words.isEmpty {
+                        Text(words).lineLimit(3).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).help("Written down by the Mac, so expect mistakes.")
                     } else if let text = s.text, model.playing == .live ? model.guidance(s) == nil && (s.mode != .cw || BandPlan.landmark(near: s.hz).map({ $0.teletype == nil }) == true) : !DecodedPanel.suits(s, model) {     // where it has its own place above, it isn't repeated
                         Text(text.onOneLine).font(s.mode == .cw ? .body.monospaced() : .body).lineLimit(1).truncationMode(s.mode == .cw ? .head : .tail)
                             .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)

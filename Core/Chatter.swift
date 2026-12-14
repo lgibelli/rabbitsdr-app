@@ -1,3 +1,4 @@
+import Accelerate
 import AVFoundation
 import SoundAnalysis
 
@@ -9,21 +10,33 @@ final class SpeechDetector: NSObject, SNResultsObserving {
     private var position: AVAudioFramePosition = 0
     private var waiting: [Float] = []
     private var best: Float = 0, spoken = 0, judged = 0, lastSpoken = 0
+    /// Stretches of 1.5 s, one begins every 0.75 s: where in the sound, in seconds, and whether somebody spoke.
+    private var stretches: [(at: Double, speech: Bool)] = [], talked = false
+    /// Silence that was added only for judging, as positions in what the analyser got. Only used on the queue.
+    private var pads: [Range<Int64>] = []
     private static let format = AVAudioFormat(standardFormatWithSampleRate: LoopStore.rate, channels: 1)!
     static let enough: Float = 0.5
 
     /// Highest certainty so far, how many stretches held speech, and how many were judged.
     var result: (best: Float, spoken: Int, judged: Int) { lock.withLock { (best, spoken, judged) } }
+    /// Somebody talks for seconds on end. For a moment noise often sounds like speech, and in two minutes of it one such moment is nearly certain.
+    static func isTalk(_ latest: ArraySlice<Bool>) -> Bool { latest.count == 8 && latest.count { $0 } >= 4 }
+    var talks: Bool { lock.withLock { talked || stretches.count < 8 && spoken > 0 && stretches.count { $0.speech } * 3 >= stretches.count } }
+    /// Not certain yet, but worth ten more seconds.
+    var mayTalk: Bool { talks || lock.withLock { stretches.count < 14 && spoken > 0 } }
+    /// Where the words are, in seconds of sound.
+    var words: [Double] { lock.withLock { stretches.filter(\.speech).map(\.at) } }
     /// Seconds of sound since the last word.
     var wordless: Double { lock.withLock { Double(judged - lastSpoken) * 0.75 } }
 
     /// `x` at the loops' sample rate. Judged in stretches of 1.5 s, off the caller's thread.
-    func add(_ x: [Float], now: Bool = false) {
+    func add(_ x: [Float]) {
         waiting += x
-        guard waiting.count >= 6_000 || now else { return }
-        let part = waiting
-        waiting = []
+        if waiting.count >= 6_000 { judge(waiting); waiting = [] }
+    }
+    private func judge(_ part: [Float], isPad: Bool = false) {
         queue.async { [self] in
+            if isPad { pads.append(Int64(position)..<Int64(position) + Int64(part.count)) }
             if analyzer == nil {
                 let a = SNAudioStreamAnalyzer(format: Self.format)
                 guard let request = try? SNClassifySoundRequest(classifierIdentifier: .version1) else { return }
@@ -40,12 +53,23 @@ final class SpeechDetector: NSObject, SNResultsObserving {
         }
     }
     /// A short call may not fill a stretch; silence after it lets it be judged all the same.
-    func settle() { add([Float](repeating: 0, count: 30_000), now: true) }
+    func settle() {
+        if !waiting.isEmpty { judge(waiting); waiting = [] }
+        judge([Float](repeating: 0, count: 30_000), isPad: true)
+    }
     func wait() { queue.sync {} }
 
     func request(_ request: SNRequest, didProduce result: SNResult) {
         let c = Float((result as? SNClassificationResult)?.classification(forIdentifier: "speech")?.confidence ?? 0)
-        lock.withLock { judged += 1; best = max(best, c); if c > Self.enough { spoken += 1; lastSpoken = judged } }
+        let begin = Int64(((result as? SNClassificationResult)?.timeRange.start.seconds ?? 0) * LoopStore.rate), middle = begin + Int64(0.75 * LoopStore.rate)
+        let added = pads.reduce(Int64(0)) { $0 + max(0, min(begin, $1.upperBound) - $1.lowerBound) }, isPad = pads.contains { $0.contains(middle) }
+        lock.withLock {
+            judged += 1; best = max(best, c)
+            if c > Self.enough { spoken += 1; lastSpoken = judged }
+            guard c > Self.enough || !isPad else { return }
+            stretches.append((Double(begin - added) / LoopStore.rate, c > Self.enough))
+            if !talked { talked = Self.isTalk(stretches.suffix(8).map(\.speech)[...]) }
+        }
     }
 }
 
@@ -185,6 +209,43 @@ struct Course {
     }
 }
 
+/// What sounds like several conversations at once may be one wide noise, or one strong transmitter that spills over.
+/// Then the strength of all of them goes up and down together, which that of separate conversations never does.
+enum Twins {
+    /// One value every 10 ms. All end at the same moment.
+    struct Channel { var hz: Double, snr: Float, levels: [Float]; var copies: [Double] = [] }
+    enum Kind: Equatable { case alone, copy(of: Int), noise }
+    static let alike: Float = 0.45, length = 500
+
+    static func judge(_ all: [Channel]) -> [Kind] {
+        let shapes = all.map { $0.levels.count >= length ? shape($0.levels.suffix(length)) : nil }
+        var group = Array(all.indices)
+        for i in all.indices { for j in 0..<i {
+            guard let a = shapes[i], let b = shapes[j], vDSP.dot(a, b) / Float(length) > alike else { continue }
+            let old = group[i], new = group[j]
+            for k in group.indices where group[k] == old { group[k] = new }
+        } }
+        return all.indices.map { i in
+            let mine = all.indices.filter { group[$0] == group[i] }, places = mine.flatMap { [all[$0].hz] + all[$0].copies }
+            let ranked = mine.sorted { all[$0].snr > all[$1].snr }
+            // A strong transmitter towers above what it spills. Noise is about as strong everywhere.
+            let towers = ranked.count > 1 && all[ranked[0]].snr - all[ranked[1]].snr > 25
+            if places.count >= 3, places.max()! - places.min()! >= 50_000, !towers { return .noise }
+            return ranked[0] == i ? .alone : .copy(of: ranked[0])
+        }
+    }
+    /// How the strength changes from moment to moment, without slow fading, and with jumps of the receiver's gain cut to size.
+    private static func shape(_ levels: ArraySlice<Float>) -> [Float] {
+        let l = levels.map { log(max($0, 1e-20)) }, reach = 25
+        var sums: [Float] = [0]
+        for x in l { sums.append(sums.last! + x - l[0]) }
+        var out = l.indices.map { i in let a = max(0, i - reach), b = min(l.count, i + reach + 1); return l[i] - l[0] - (sums[b] - sums[a]) / Float(b - a) }
+        let limit = 2.5 * vDSP.rootMeanSquare(out)
+        out = out.map { max(-limit, min(limit, $0)) }
+        return vDSP.multiply(1 / max(vDSP.rootMeanSquare(out), 1e-9), out)
+    }
+}
+
 /// Follows one frequency from the first sign of life until the conversation is over.
 final class Follower {
     let tap: LoopTap
@@ -195,23 +256,54 @@ final class Follower {
     /// Pictures sent by hams are as welcome as their voices.
     private(set) var hadPicture = false
     var getsPicture: Bool { tap.decoders.contains { ($0 as? SSTV)?.isReceiving == true } }
+    /// Strength, every 10 ms, for the last seconds.
+    private(set) var levels: [Float] = []
+    /// Other frequencies that turned out to hold the same.
+    var copies: [Double] = []
+    /// Samples given to the detector, and the silences put into the sound between them.
+    private var heard = 0, put = 0, pauses: [(at: Int, length: Int)] = []
 
-    init(_ tap: LoopTap, at time: Date, _ patience: Patience = Patience()) { self.tap = tap; began = time; self.patience = patience; tap.hears = { [detector] in detector.add($0) } }
+    init(_ tap: LoopTap, at time: Date, _ patience: Patience = Patience()) {
+        self.tap = tap; began = time; self.patience = patience
+        tap.hears = { [unowned self] in heard += $0.count; detector.add($0) }
+    }
 
     func process(_ x: IQ, noise: Float, at time: Date) {
         _ = tap.process(x, noise: noise, at: time)
+        levels.append(tap.demodulator.power)
+        if levels.count > 2 * Twins.length { levels.removeFirst(Twins.length) }
         if getsPicture { hadPicture = true }
-        if let pause = course.add(open: tap.open) { if pause > 1 { tap.pause(0.35) } }
+        if let pause = course.add(open: tap.open) { if pause > 1 { tap.pause(0.35); pauses.append((heard, Int(0.35 * LoopStore.rate))) } }
         else if course.parts > 0, abs(course.closedFor - 0.2) < 0.005 { detector.settle() }
     }
-    var speaks: Bool { detector.result.spoken > 0 }
+    var speaks: Bool { detector.talks }
+
+    /// The parts of the sound worth keeping, as sample numbers: where somebody speaks, and a little before and after.
+    /// A carrier that stays on, or a noise on the same frequency, can keep the sound open for minutes after the last word.
+    var worthKeeping: [Range<Int>] {
+        detector.wait()
+        let from = Double(put) / LoopStore.rate
+        let parts = Self.around(detector.words.filter { $0 >= from - 0.75 }.map { $0 - from }, of: Double(heard - put) / LoopStore.rate)
+        func place(_ s: Double) -> Int { let n = Int(s * LoopStore.rate); return n + pauses.reduce(0) { $1.at - put < n ? $0 + $1.length : $0 } }
+        return parts.map { place($0.lowerBound)..<place($0.upperBound) }
+    }
+    /// In seconds. Everything, if cutting wouldn't save much.
+    static func around(_ words: [Double], of total: Double) -> [Range<Double>] {
+        var out: [Range<Double>] = []
+        for w in words {
+            let a = max(0, w - 2), b = min(total, w + 3.5)
+            guard a < b else { continue }
+            if let l = out.last, a - l.upperBound < 4 { out[out.count - 1] = l.lowerBound..<max(b, l.upperBound) } else { out.append(a..<b) }
+        }
+        return out.isEmpty || total - out.reduce(0, { $0 + $1.upperBound - $1.lowerBound }) < 6 ? [0..<total] : out
+    }
     var isEndless: Bool { course.isEndless(patience) }
-    func restart(at time: Date) { began = time; course.restart() }
+    func restart(at time: Date) { began = time; course.restart(); put = heard; pauses = [] }
 
     enum Verdict { case stay, finished, pointless }
     var verdict: Verdict {
         if getsPicture { return .stay }
-        if speaks { return course.isOver(patience, wordless: detector.wordless) ? .finished : .stay }
+        if detector.mayTalk { return course.isOver(patience, wordless: detector.wordless) ? .finished : .stay }
         return course.closedFor > 2.5 || course.openFor > 5 && detector.result.judged >= 2 || course.openFor > 9 ? .pointless : .stay
     }
 }

@@ -9,15 +9,17 @@ struct BeaconPage: View {
 
     var body: some View {
         let all = Beacons.places(model.signals, project: model.project)
+        // What a signal says is shown below, and needs the room.
+        let reads = model.current.map { DecodedPanel.suits($0, model) } == true
         VStack(spacing: 0) {
             HStack {
                 Text(summary(all)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Spacer()
-                Toggle("Map", isOn: $showsMap).toggleStyle(.button)
+                if !reads { Toggle("Map", isOn: $showsMap).toggleStyle(.button) }
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
             Divider()
-            if showsMap {
+            if reads { SignalList() } else if showsMap {
                 // Ages grow also when nothing new arrives.
                 TimelineView(.periodic(from: .now, by: 20)) { map(all, $0.date) }.frame(maxWidth: .infinity, minHeight: 90, maxHeight: .infinity)
                 Divider()
@@ -79,6 +81,22 @@ struct BeaconPage: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// The same two as in the list below.
+    @ViewBuilder private func buttons(_ b: Beacon) -> some View {
+        let hz = b.place(covered: model.receiver.covers), signal = hz.flatMap { model.signals.nearest(to: $0, b.mode) }
+        HStack(spacing: 8) {
+            if let s = signal, s.loop != nil {
+                let plays = model.playing == .loop && model.current?.id == s.id
+                Button(plays ? "Stop" : "Play Recording", systemImage: plays ? "stop.fill" : "play.fill") { model.open(s) }
+            }
+            if let hz {
+                if model.playing == .live, let c = model.current, c.mode == b.mode, abs(c.hz - hz) < 300 { Button("Stop", systemImage: "stop.fill") { model.stopPlaying() } }
+                else { Button("Tune In", systemImage: "antenna.radiowaves.left.and.right") { if let signal { model.listen(signal) } else { model.listen(hz: hz, mode: b.mode) } }.disabled(!model.running).help(b.kind == .time ? "Listen live and watch how the signal is read" : "Go to this frequency and listen live") }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
     private func card(_ b: Beacon) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack { Text(b.id).font(.headline).textSelection(.enabled); InfoButton(about: .of(b)); Spacer(minLength: 12); Button("Close", systemImage: "xmark") { chosen = nil }.labelStyle(.iconOnly).buttonStyle(.borderless) }
@@ -86,6 +104,7 @@ struct BeaconPage: View {
             if let d = b.heard { Text("Received \(ago(d))" + (b.hz.map { " on \(megahertz($0))" } ?? "") + (b.snr.map { ", \(Int($0)) dB" } ?? "")) } else { Text("Not received yet") }
             Text(b.message)
             if let n = b.dashes { dashes(n) }
+            buttons(b)
             if !model.isDemo { LinkRow(links: b.links) }
             if b.kind == .project { Text("Eighteen beacons share five frequencies and take turns, ten seconds each. The app listens for them every 40 minutes.").foregroundStyle(.secondary) }
         }

@@ -29,7 +29,7 @@ struct HowItWorks: Equatable {
     }
     static func of(_ b: Beacon) -> HowItWorks {
         switch b.kind {
-        case .time: b.id == "DCF77" ? dcf77 : clock
+        case .time: b.id == "DCF77" ? dcf77 : b.id == "RWM" ? rwm : clock
         case .project: beaconProject
         case .aircraft: (b.hz ?? 0) > 1e8 ? vor : beacon
         case .ham: morse
@@ -49,7 +49,7 @@ struct HowItWorks: Equatable {
         if mark?.isNavy == true { return navy }
         if mark?.isProject == true, s.mode == .cw { return beaconProject }
         if abs(s.hz - 77_500) < 200 { return dcf77 }
-        if mark?.isClock == true { return clock }
+        if mark?.isClock == true { return name.hasPrefix("RWM") ? rwm : clock }
         if name.hasPrefix("Standard time") { return standard }
         switch s.mode {
         case .lrpt: return weatherSatellite
@@ -97,7 +97,20 @@ struct HowItWorks: Equatable {
 
         In the last second nothing happens. That is how a receiver knows that a new minute is about to begin. Atomic clocks set the time, and the radio-controlled clock on your wall listens to this signal too.
         """,
-        reading: "Each column of the display is one second, and the gap at its top is the 0 or the 1. When the signal is weak, the app adds up several minutes, because most bits stay the same from one to the next.")
+        reading: """
+        Each column of the display is one second, and the gap at its top is the 0 or the 1 written below it.
+
+        To make a number out of the bits, each one has a weight. For the minute they are 1, 2, 4, 8, 10, 20 and 40. Add up the weights of all ones: 2 + 4 + 10 + 20 is minute 36. A last bit makes the number of ones even, so that a receiver notices when it misheard one.
+
+        When the signal is weak, the app adds up several minutes, because most bits stay the same from one to the next. That’s how it knows which ones it misheard, and it marks them in orange.
+        """)
+    static let rwm = HowItWorks(name: "RWM, the time signal from Moscow", kind: "Carrier switched on and off once a second",
+        idea: """
+        RWM doesn’t say what time it is. It only marks exactly when a second and a minute begin, so you need a clock that is right to within half a minute. The programme repeats every half hour: a steady carrier for eight minutes, its name in Morse code, ten minutes with a pulse every second, and ten with ten pulses a second. The pulse that begins a minute is five times as long as the others.
+
+        Some pulses come twice. That is a message too. The Earth doesn’t turn as evenly as an atomic clock runs, and the number of double pulses says how far the two have drifted apart. Sailors who find their place by the stars need to know.
+        """,
+        reading: "Each column of the display is one second, beginning at the top. The app looks for the long pulse. Once it’s found, the first column is the beginning of the minute, and the app counts the double pulses in those that follow.")
     static let clock = HowItWorks(name: "Time signal", kind: "Carrier with a mark every second",
         idea: "Laboratories with atomic clocks send the time by radio, so that anybody can set a clock or test a receiver. A short gap or pulse marks each second. The frequency itself is just as exact, so it also shows how far off a receiver is.",
         reading: "Each column of the display is one second. The app shows when the marks come, but it doesn’t read the time from this station.")
@@ -191,6 +204,13 @@ struct HowItWorks: Equatable {
     static let airband = HowItWorks(name: "Airband", kind: "AM voice, a few kHz wide",
         idea: "Pilots and controllers still use AM, the oldest kind of voice radio, for a good reason. If two talk at once, you hear both or at least a whistle. With FM the stronger one would silently cover the other.\n\nThese waves travel in straight lines. High up, an aircraft can be heard from hundreds of kilometres away, while the controller on the ground may be hidden behind the next hill.",
         reading: "The app follows the strength of the carrier and plays its changes. It stays quiet until somebody talks.")
+    static let airport = HowItWorks(name: "ATIS, the airport’s recorded information", kind: "AM voice, repeated all day by a machine",
+        idea: """
+        Before landing or taking off, pilots need to know the weather at the airport and which runway is in use. A machine reads it out again and again on a frequency of its own, so that nobody has to ask the controller.
+
+        Each new version gets the next letter of the alphabet: Alpha, Bravo, Charlie. A pilot who calls the controller and mentions Charlie shows that they heard the latest one. QNH is the air pressure to set the altimeter to.
+        """,
+        reading: "The app recognises it by words such as temperature, runway and visibility. Your Mac writes it down and often mishears radio, so never use it for flying.")
     static let sideband = HowItWorks(name: "Single sideband", kind: "Half of an AM signal, about 3 kHz wide",
         idea: "An AM signal holds the voice twice, once on each side of a strong carrier that itself says nothing. Single sideband sends only one of the copies and leaves the carrier out. All the power goes into the voice, and it needs half the space. That’s why hams, ships and aircraft use it over long distances.\n\nBy custom, hams use the lower side below 10 MHz and the upper side above.",
         reading: "The app puts the missing carrier back at the frequency you see. If that’s a little off, voices sound like ducks or giants. Use − and + until they sound natural.")

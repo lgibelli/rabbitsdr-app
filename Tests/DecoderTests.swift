@@ -202,6 +202,81 @@ final class DecoderTests: XCTestCase {
         XCTAssertGreaterThan(state.ticks, 6)
         XCTAssertEqual(state.rows.count, 60)
     }
+    /// What the display shows: the bits of the last whole minute, and which of them were misheard.
+    func testBitsOfTheMinuteAreShown() {
+        for (snr, most) in [(Float(45), 0), (19, 12)] {
+            var state = TimeSignal.State(), wrong: [Int] = []
+            let start = 1_800_000_000.0, c = TimeSignal { if case .ticking(let s) = $0 { state = s; if let m = s.minute, m.announces != nil { wrong.append(m.mistakes) } } }
+            clock(c, from: start + 20.4, minutes: 8, snr: snr)
+            let m = state.minute!, right = TimeSignal.bits(for: Int(start) / 60 + 8)       // ends 20 seconds into the ninth minute
+            XCTAssertEqual(m.announces, Date(timeIntervalSince1970: (start / 60).rounded(.down) * 60 + 480))
+            XCTAssertEqual((0..<59).map { m.bit($0).right }, right)
+            XCTAssertEqual((0..<59).count { m.bit($0).heard != right[$0] } > 0, most > 0)
+            XCTAssertLessThanOrEqual(m.mistakes, most)
+            XCTAssertEqual(state.odds.count, 60)
+            XCTAssertEqual(wrong.contains { $0 > 0 }, most > 0)
+            // The numbers add up to the time.
+            func sum(_ name: String) -> Int { let p = TimeSignal.parts.first { $0.name == name }!; return p.weights.indices.reduce(0) { $0 + p.weights[$1] * right[p.from + $1] } }
+            var berlin = Calendar(identifier: .gregorian); berlin.timeZone = TimeZone(identifier: "Europe/Berlin")!
+            let d = berlin.dateComponents([.minute, .hour, .day, .month, .year, .weekday], from: m.announces!)
+            XCTAssertEqual([sum("Minute"), sum("Hour"), sum("Day"), sum("Month"), 2_000 + sum("Year"), sum("Weekday") % 7 + 1], [d.minute!, d.hour!, d.day!, d.month!, d.year!, d.weekday!])
+        }
+    }
+    /// A sender may claim anything, such as summer time on the first day of the century.
+    func testNonsenseDatesDoNoHarm() {
+        for (time, summer) in [(946_677_600.0, true), (946_677_660, false), (4_102_444_740, true), (4_102_444_800, false), (0, true), (-1e9, false), (1e11, true)] {
+            let m = TimeSignal.Minute(odds: [Float?](repeating: 12, count: 60), announces: Date(timeIntervalSince1970: time), isSummer: summer)
+            for s in 0..<60 { _ = m.bit(s) }
+            XCTAssertLessThanOrEqual(m.mistakes, 38)
+        }
+        // Summer time in January is what the station said, so it's what the bits are compared with.
+        let bits = TimeSignal.bits(for: 30_000_000, isSummer: true)
+        XCTAssertEqual([bits[17], bits[18]], [1, 0]); XCTAssertEqual(bits.count, 59)
+    }
+    func testFirstMinuteFillsUp() {
+        var state = TimeSignal.State()
+        let c = TimeSignal { if case .ticking(let s) = $0 { state = s } }
+        clock(c, from: 1_800_000_000 + 15, minutes: 0.95, snr: 45)
+        guard let m = state.minute else { return XCTFail("no minute") }
+        XCTAssertEqual((0..<60).filter { m.odds[$0] != nil }.count, 45, accuracy: 1)
+        XCTAssertNil(m.odds[3]); XCTAssertNotNil(m.odds[30])
+        XCTAssertEqual(m.mistakes, 0)
+    }
+
+    /// RWM: short pulses, a long one at the minute, and some that come twice. Or ten pulses a second.
+    private func moscow(_ c: TimeSignal, from start: Double, seconds: Int, snr: Float, tenths: Bool = false, doubles: Set<Int> = []) {
+        let sigma = (100 / pow(10, snr / 10) / 2).squareRoot()
+        for i in 0..<seconds * 100 {
+            let t = start + Double(i) / 100 + 0.001, second = Int(t) % 60, part = t - t.rounded(.down), fading = 1 + 0.4 * Float(sin(t / 3))
+            let on = second == 0 ? part < 0.5 : tenths ? part < 0.04 || part.truncatingRemainder(dividingBy: 0.1) < 0.02 : part < 0.1 || doubles.contains(second) && (0.2..<0.3).contains(part)
+            let a = 2 * .pi * 1.7 * Double(i) / 100, size: Float = on ? fading : 0
+            c.feed(size * Float(cos(a)) + sigma * gauss(), size * Float(sin(a)) + sigma * gauss())
+        }
+    }
+    func testMoscowsPulsesAreUnderstood() {
+        for (doubles, right) in [(Set(1...3).union([21]), 0.32), (Set(9...10).union(31...33), -0.26), ([], 0.0)] {
+            var state = TimeSignal.State()
+            moscow(TimeSignal(.rwm) { if case .ticking(let s) = $0 { state = s } }, from: 1_800_000_017.35, seconds: 150, snr: 33, doubles: doubles)
+            XCTAssertEqual(state.earth ?? 9, right, accuracy: 0.001)
+            XCTAssertEqual(state.second ?? -9, 46, accuracy: 1)
+            XCTAssertNil(state.time); XCTAssertNil(state.minute)
+        }
+    }
+    func testMoscowsTenPulsesASecondSayNothingAboutTheEarth() {
+        var state = TimeSignal.State()
+        moscow(TimeSignal(.rwm) { if case .ticking(let s) = $0 { state = s } }, from: 1_800_000_017.35, seconds: 150, snr: 33, tenths: true)
+        XCTAssertNil(state.earth)
+        XCTAssertEqual(state.second ?? -9, 46, accuracy: 1)
+    }
+    func testMoscowsCarrierHasNoMinute() {
+        var state = TimeSignal.State(), found = 0
+        let c = TimeSignal(.rwm) { if case .ticking(let s) = $0 { state = s; if s.second != nil { found += 1 } } }
+        for i in 0..<15_000 { let a = 2 * .pi * 1.7 * Double(i) / 100, size = 1 + 0.4 * Float(sin(Double(i) / 300)); c.feed(size * Float(cos(a)) + 0.3 * gauss(), size * Float(sin(a)) + 0.3 * gauss()) }
+        XCTAssertEqual(found, 0); XCTAssertNil(state.earth)
+        // The programme fills the half hour.
+        XCTAssertEqual(TimeSignal.programme.first?.from, 0); XCTAssertEqual(TimeSignal.programme.last?.to, 30)
+        for (a, b) in zip(TimeSignal.programme, TimeSignal.programme.dropFirst()) { XCTAssertEqual(a.to, b.from) }
+    }
     /// Two clicks a second, each far stronger than the transmitter.
     func testClockIsReadThroughClicks() {
         var got: [Date] = []
@@ -212,7 +287,7 @@ final class DecoderTests: XCTestCase {
     func testNothingIsReadFromNoise() {
         for coded in [true, false] {
             var times = 0, most: Float = 0
-            let c = TimeSignal(coded: coded) { if case .clock = $0 { times += 1 }; if case .ticking(let s) = $0 { most = max(most, s.ticks) } }
+            let c = TimeSignal(coded ? .dcf77 : .rwm) { if case .clock = $0 { times += 1 }; if case .ticking(let s) = $0 { most = max(most, s.ticks) } }
             for i in 0..<60_000 { let a = 2 * .pi * 1.3 * Double(i) / 100; c.feed(gauss() + 0.2 * Float(cos(a)), gauss() + 0.2 * Float(sin(a))) }     // ten minutes, with a steady tone in it
             XCTAssertEqual(times, 0)
             XCTAssertLessThan(most, 6)

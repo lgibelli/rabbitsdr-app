@@ -317,9 +317,15 @@ final class Scanner {
     }
     private var calls: [Int: [String: Int]] = [:]
 
-    @discardableResult private func save(_ tap: LoopTap, waiting: Bool = true) -> [Int16] {
+    /// `parts` are the ones to keep, as sample numbers.
+    @discardableResult private func save(_ tap: LoopTap, waiting: Bool = true, only parts: [Range<Int>]? = nil) -> [Int16] {
         learn(tap, waiting: waiting)
-        let id = tap.signal.id, when = Date(), samples = tap.take()
+        let id = tap.signal.id, when = Date()
+        var samples = tap.take()
+        if let parts {
+            let pieces = parts.map { samples[$0.clamped(to: samples.indices)] }
+            samples = Array(pieces.joined(separator: [Int16](repeating: 0, count: Int(0.35 * LoopStore.rate))))
+        }
         if tap.signal.isOnlyText { return [] }
         if !tap.signal.isByHand {
             loops.append(samples, to: id) { [self] seconds in
@@ -856,8 +862,25 @@ final class Scanner {
             if blocks % 10 == 0 { search(10, [.am, .nfm]) }
             if blocks % 50 == 0, recent.count == 100 { search(100, [.usb, .lsb], looked: blocks % 100 == 0) }
             if blocks % 10 == 0 { for f in followers where f.verdict != .stay { close(f) } }
+            if blocks % 100 == 0 { findTwins() }
             // The sound of a very long one is put away in between.
             if blocks % 100 == 0 { for f in followers where f.speaks && f.tap.seconds > LoopTap.longest { keep(f); f.restart(at: Date()) } }
+        }
+
+        /// One noise or one strong transmitter on several frequencies isn't several conversations.
+        private func findTwins() {
+            guard followers.count > 1 else { return }
+            let all = followers, kinds = Twins.judge(all.map { .init(hz: $0.tap.signal.hz, snr: $0.tap.signal.snr, levels: $0.levels, copies: $0.copies) })
+            for (f, kind) in zip(all, kinds) {
+                // A picture counts for itself.
+                guard kind != .alone, !f.getsPicture, !f.hadPicture else { continue }
+                if case .copy(let k) = kind { all[k].copies += [f.tap.signal.hz] + f.copies }
+                followers.removeAll { $0 === f }
+                let s = f.tap.signal, k = scanner.key(s.hz, s.mode)
+                var c = scanner.channels[k] ?? Channel(hz: s.hz, mode: s.mode, since: Date())
+                c.ignore(now: Date(), longest: kind == .noise ? Self.longestRest(c, f.patience) : 900)
+                scanner.channels[k] = c
+            }
         }
 
         private func search(_ n: Int, _ modes: Set<Mode>, looked: Bool = false) {
@@ -876,8 +899,8 @@ final class Scanner {
         private func keep(_ f: Follower) {
             let s = f.tap.signal
             if scanner.signals[s.id] == nil { scanner.signals[s.id] = s }
-            let sound = scanner.save(f.tap)
-            scanner.archive(sound, .chatter, of: s, from: f.began, parts: f.course.parts, speech: f.detector.result.best, ear: f.tap.ear)
+            let parts = f.hadPicture ? nil : f.worthKeeping, sound = scanner.save(f.tap, only: parts)
+            scanner.archive(sound, .chatter, of: s, from: f.began.addingTimeInterval(Double(parts?.first?.lowerBound ?? 0) / LoopStore.rate), parts: f.course.parts, speech: f.detector.result.best, ear: f.tap.ear)
         }
 
         private func close(_ f: Follower) {
@@ -890,12 +913,13 @@ final class Scanner {
                 // Somebody who never pauses is left alone for a while, and longer each time.
                 if f.isEndless { c.endless += 1; c.ignore(now: now, longest: 1_800) } else { c.rest = 0; c.endless = 0 }
             } else if f.hadPicture { c.rest = 0 } else if heard.judged > 0 || f.course.openFor > 4 {
-                // A repeater that only gave its name may have a conversation the next minute.
-                c.ignore(now: now, longest: !f.patience.isHam ? 7_200 : c.lastVoice != nil || c.call != nil ? 120 : 900)
+                c.ignore(now: now, longest: Self.longestRest(c, f.patience))
             }
             scanner.channels[k] = c
         }
         func finish() { followers.forEach(close) }
+        /// A repeater that only gave its name may have a conversation the next minute, and a tower may speak up after a while of noise.
+        private static func longestRest(_ c: Channel, _ p: Patience) -> Double { c.lastVoice != nil || c.call != nil ? (p.isHam ? 120 : 600) : p.isHam ? 900 : 7_200 }
     }
 
     private func noisePerHertz(_ bin: Float, _ centre: Double) -> Float {

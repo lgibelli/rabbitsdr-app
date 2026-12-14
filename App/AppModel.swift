@@ -86,14 +86,19 @@ final class AppModel {
     private static let messagesShown = 5_000
     private var savedChannels: URL { home.appending(path: "channels.json") }
     private var savedSignals: URL { home.appending(path: "signals.json") }
+    private var savedWords: URL { home.appending(path: "words.json") }
 
     init() {
         loops = LoopStore(folder: home.appending(path: "Loops"))
         store = RecordingStore(folder: home)
         mail = MessageStore(folder: home)
         if let data = UserDefaults.standard.data(forKey: "plan"), let p = try? JSONDecoder().decode(ChatterPlan.self, from: data) { plan = p }
-        scribe.recordings = { [unowned self] in recordings.map { ($0, store.url($0)) } }
-        scribe.finished = { [unowned self] r, words in store.write(words, for: r.id) }
+        scribe.pieces = [{ [unowned self] in playing == .loop ? current.flatMap(sample).map { [$0] } ?? [] : playingRecording.map { [piece($0)] } ?? [] },
+                         { [unowned self] in recordings.map(piece) },
+                         { [unowned self] in signals.filter { $0.loop != nil }.sorted { $0.loop!.recorded > $1.loop!.recorded }.compactMap(sample) }]
+        scribe.finished = { [unowned self] p, words in
+            if let id = UUID(uuidString: p.key) { store.write(words, for: id) } else { said[String(p.key.prefix { $0 != " " })] = Said(words: words, recorded: p.recording.start) }
+        }
         scribe.start()
         if let data = try? Data(contentsOf: savedHabits), let h = try? JSONDecoder().decode(Habits.self, from: data) { habits = h }
         speaker.volume = volume
@@ -171,6 +176,7 @@ final class AppModel {
         messages = Message.adding(mail.newest(Self.messagesShown), to: []).list; picture = nil; satellite = nil; guidance = [:]; clock = nil; ticking = [:]
         project = demo ? ["OH2B": .init(at: Date().addingTimeInterval(-700), hz: 14.1e6, snr: 14, dashes: 3), "CS3B": .init(at: Date().addingTimeInterval(-690), hz: 14.1e6, snr: 9, dashes: 2), "4X6TU": .init(at: Date().addingTimeInterval(-3_100), hz: 21.15e6, snr: 6, dashes: 1), "ZS6DN": .init(at: Date().addingTimeInterval(-19_000), hz: 18.11e6, snr: 7, dashes: 2), "JA2IGY": .init(at: Date().addingTimeInterval(-260_000), hz: 14.1e6, snr: 4)] : ((try? JSONDecoder().decode([String: BeaconProject.Heard].self, from: Data(contentsOf: savedProject))) ?? [:])
         for i in signals.indices where signals[i].isOnlyText { signals[i].loop = nil }      // kept by an earlier version
+        said = demo ? [:] : ((try? JSONDecoder().decode([String: Said].self, from: Data(contentsOf: savedWords))) ?? [:])
         loops.removeAll(except: Set(signals.filter { !$0.isOnlyText }.map(\.id)))
         hf.clear()
         vhf = Strip(range: (chosen == .rtlsdr ? 48e6 : 60e6)...260e6)
@@ -248,6 +254,8 @@ final class AppModel {
 
     private func received(_ s: [Signal]) {
         signals = s.filter { !$0.isByHand }
+        let newest = signals.compactMap(\.loop?.recorded).max()
+        if newest != lastSample { lastSample = newest; scribe.wake() }
         // What was tuned to by hand may turn out to be a signal that is in the list.
         if let c = current, let fresh = s.first(where: { $0.id == c.id && (!c.isByHand || $0.hz == c.hz && $0.mode == c.mode) }) ?? (c.isByHand && playing == .live ? signals.nearest(to: c.hz, c.mode) : nil) { current = fresh }
         if Date().timeIntervalSince(lastSave) > 30 { save() }
@@ -259,6 +267,8 @@ final class AppModel {
         try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         try? data.write(to: savedSignals)
         if let data = try? JSONEncoder().encode(channels) { try? data.write(to: savedChannels) }
+        let known = Set(signals.map(\.id))
+        if let data = try? JSONEncoder().encode(said.filter { known.contains($0.key) }) { try? data.write(to: savedWords) }
     }
 
     // MARK: Listening
@@ -296,6 +306,22 @@ final class AppModel {
         playing = .loop
         applySound()
         readKeys(s)
+        scribe.wake()
+    }
+
+    /// What was said in the last minute heard of each signal.
+    private(set) var said: [String: Said] = [:]
+    @ObservationIgnored private var lastSample: Date?
+    /// Voices only. The words stay until those of a newer minute are there.
+    func words(_ s: Signal) -> String? { s.loop == nil ? nil : said[s.id]?.text }
+    func isAirport(_ s: Signal) -> Bool { s.category == .aircraft && words(s).map(Transcriber.isAirportInformation) == true }
+    private func piece(_ r: Recording) -> Scribe.Piece { .init(key: r.id.uuidString, recording: r, file: store.url(r)) }
+    /// That minute, as a recording for the transcriber.
+    private func sample(_ s: Signal) -> Scribe.Piece? {
+        guard !isDemo, let l = s.loop else { return nil }
+        let before = said[s.id].flatMap { $0.recorded == l.recorded ? $0.words : nil }
+        return .init(key: "\(s.id) \(l.recorded.timeIntervalSinceReferenceDate)",
+                     recording: Recording(kind: .visit, hz: s.hz, mode: s.mode, name: s.name, station: s.station, band: s.band, category: s.category, start: l.recorded, seconds: l.seconds, snr: s.snr, words: before), file: loops.audio(s.id))
     }
 
     // MARK: Recordings
@@ -325,7 +351,8 @@ final class AppModel {
     func saveLoop(_ s: Signal) {
         guard let loop = s.loop, savedLoop(s) == nil else { return }
         store.keep(loops.audio(s.id), as: Recording(kind: .visit, hz: s.hz, mode: s.mode, name: s.name, station: s.station, band: s.band, category: s.category,
-                                                    start: loop.recorded.addingTimeInterval(-loop.seconds), seconds: loop.seconds, snr: s.snr, text: s.text, heard: true))
+                                                    start: loop.recorded.addingTimeInterval(-loop.seconds), seconds: loop.seconds, snr: s.snr, text: s.text, heard: true,
+                                                    words: said[s.id].flatMap { $0.recorded == loop.recorded ? $0.words : nil }))
     }
     func savedLoop(_ s: Signal) -> Recording? { s.loop.flatMap { l in recordings.first { $0.saved && $0.hz == s.hz && abs($0.start.addingTimeInterval($0.seconds).timeIntervalSince(l.recorded)) < 1 } } }
     func mark(_ list: [Recording], heard: Bool) { store.mark(list, heard: heard) }
@@ -419,6 +446,7 @@ final class AppModel {
     /// Messages from around the frequency being listened to.
     func explanation(_ s: Signal) -> HowItWorks {
         let mine = s.id == current?.id
+        if isAirport(s) { return .airport }
         return .of(s, read: mine ? currentMessages.first?.kind : nil, guidance: guidance(s), picture: picture?.signal == s.id)
     }
     /// What was measured just now, or else the last time.
@@ -542,7 +570,7 @@ final class AppModel {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         return signals.filter { s in
             (category == nil || s.category == category)
-                && (q.isEmpty || s.title.lowercased().contains(q) || s.station?.lowercased().contains(q) == true || s.text?.lowercased().contains(q) == true || s.band.lowercased().contains(q) || megahertz(s.hz).contains(q))
+                && (q.isEmpty || s.title.lowercased().contains(q) || s.station?.lowercased().contains(q) == true || s.text?.lowercased().contains(q) == true || words(s)?.lowercased().contains(q) == true || s.band.lowercased().contains(q) || megahertz(s.hz).contains(q))
         }
     }
     var shown: [Signal] {

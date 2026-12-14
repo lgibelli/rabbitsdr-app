@@ -25,6 +25,8 @@ struct CraftsView: View {
                 }
             }
         }
+        // Whoever opens this page wants to see somebody. What plays goes on, though, and so does a stopped receiver's silence.
+        .onAppear { if model.watching == nil, model.playing == nil, model.canWatch(kind) { model.watch(kind) } }
         .onChange(of: kind) { chosen = nil; if model.watching != nil { model.watch(model.canWatch(kind) ? kind : nil) }; model.forgetCrafts() }
         .onChange(of: model.crafts.contains { $0.id == chosen }) { _, there in if !there { chosen = nil } }
     }

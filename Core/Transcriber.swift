@@ -11,6 +11,13 @@ struct Transcript: Codable, Equatable {
     var tried: [String] = []
 }
 
+/// What was said in the last minute heard of a signal. That minute changes, so it counts for one state of it only.
+struct Said: Codable, Equatable {
+    var words: Transcript
+    var recorded: Date
+    var text: String? { words.text.isEmpty ? nil : words.text }
+}
+
 /// Writes down speech with the recogniser that is part of macOS. The sound never leaves the Mac.
 enum Transcriber {
     /// Below this, what it wrote had little to do with what was said on real recordings of aircraft radio.
@@ -23,7 +30,7 @@ enum Transcriber {
 
     /// Which of these languages to try. Pilots and controllers speak English nearly everywhere.
     static func languages(for r: Recording, from all: [String]) -> [String] {
-        guard r.kind == .chatter || r.kind == .live, modes.contains(r.mode), ![.radio, .digital, .beacon].contains(r.category), r.seconds >= 2 else { return [] }
+        guard r.kind != .picture, modes.contains(r.mode), ![.radio, .digital, .beacon].contains(r.category), r.seconds >= 2 else { return [] }
         return r.category == .aircraft ? all.filter(isEnglish) : all
     }
     static func isEnglish(_ language: String) -> Bool { Locale(identifier: language).language.languageCode == .english }
@@ -60,6 +67,17 @@ enum Transcriber {
     static func mend(_ text: String, band: String) -> String {
         guard band.localizedCaseInsensitiveContains("marine") else { return text }
         return text.replacing(/(?i)bullshits?/) { $0.output.first == "B" ? "All ships" : "all ships" }
+    }
+
+    /// Airports repeat their weather and the runway in use all day, as a machine reads it out. It's the same few words everywhere,
+    /// so this can be told even where half of it was misheard.
+    static func isAirportInformation(_ text: String) -> Bool {
+        let t = text.lowercased()
+        func has(_ any: String...) -> Bool { any.contains(where: t.contains) }
+        guard has("information", "volmet") else { return false }
+        let weather = [has("temperature"), has("dew point", "dewpoint", "dupoint"), has("visibility", "cavok"), has("cloud", "overcast", "broken"), has("qnh", "hectopascal"), has("wind")].count { $0 }
+        let field = [has("runway"), has("transition level"), has("approach"), has("arrival", "departure")].count { $0 }
+        return weather >= 2 && weather + field >= 3
     }
 
     /// Tries the languages not tried yet and keeps the best answer.

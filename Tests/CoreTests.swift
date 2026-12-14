@@ -422,6 +422,34 @@ final class CoreTests: XCTestCase {
         }
         XCTAssertNil(RTLChips.oscillator(2_000e6))
     }
+    /// A station 25 kHz above the middle, too strong for 8 bits, appears again 75 kHz below it. Turned down, it doesn't.
+    func testStrongStationsLeaveRoomForNoCopies() {
+        func receive(_ h: Headroom, _ size: Float) -> (copy: Float, cut: Float) {
+            var re: [Float] = [], im: [Float] = [], full = 0
+            for i in 0..<65_536 {
+                let t = Double(i) / Rate.radio, a = 2 * .pi * 25_000 * t, s = size / h.makeUp * Float(1 + 0.6 * sin(2 * .pi * 800 * t))
+                func byte(_ v: Float) -> Float { let b = max(0, min(255, (127.5 + 128 * v + .random(in: -0.5...0.5)).rounded())); if b == 0 || b == 255 { full += 1 }; return (b - 127.5) / 128 * h.makeUp }
+                re.append(byte(s * Float(cos(a)))); im.append(byte(s * Float(sin(a))))
+            }
+            let p = Spectrum().power(IQ(re: re, im: im)), width = Rate.radio / Double(p.count)
+            func peak(_ hz: Double) -> Float { let k = Int((hz / width).rounded()) + p.count / 2; return 10 * log10(p[k - 8...k + 8].max()!) }
+            return (peak(-75_000) - peak(25_000), Float(full) / 131_072)
+        }
+        for size: Float in [0.8, 1.5, 3] {
+            var h = Headroom(), steps = 0
+            let before = receive(h, size)
+            XCTAssertGreaterThan(before.copy, -42); XCTAssertGreaterThan(before.cut, 0.0005)
+            while h.next(receive(h, size).cut) != h { h = h.next(receive(h, size).cut); steps += 1 }
+            XCTAssertLessThanOrEqual(steps, 5)
+            XCTAssertLessThan(receive(h, size).copy, -50)
+            XCTAssertGreaterThan(h.step, Headroom.least)
+        }
+        XCTAssertEqual(Headroom().next(0), Headroom()); XCTAssertEqual(Headroom().makeUp, 1)
+        // A click now and then changes nothing, a station does.
+        XCTAssertEqual(Headroom.lasting([0, 0.4, 0, 0.3, 0]), 0); XCTAssertEqual(Headroom.lasting([0.4]), 0)
+        XCTAssertGreaterThan(Headroom.lasting([0.01, 0.02, 0, 0.01]), 0)
+        XCTAssertEqual(Headroom(step: Headroom.least).next(0.5).step, Headroom.least)
+    }
     private final class Pretend: RadioSource {
         let title = "", coverage: [ClosedRange<Double>]
         var tuned: [Double] = []

@@ -28,12 +28,18 @@ struct Beacon: Identifiable, Equatable {
                 ("Planes there now", String(format: "https://www.flightradar24.com/%.2f,%.2f/9", latitude, longitude))].compactMap { n, u in URL(string: u).map { (n, $0) } }
     }
 
+    var mode: Mode { kind == .aircraft ? .am : .cw }
+    /// Where to look for it: where it was received, or where it is known to be.
+    func place(covered: (Double) -> Bool) -> Double? {
+        hz ?? (kind == .time ? Beacons.times.first { $0.beacon.id == id }?.hz : kind == .project ? BandPlan.landmarks.filter(\.isProject).map(\.hz) : nil)?.first(where: covered)
+    }
+
     var message: String {
         switch kind {
         case .aircraft: (hz ?? 0) > 1e8 ? "It sends its name, \(id), in Morse code, and two waves that show in which direction from it you are." : "It sends only its name, \(id), in Morse code, again and again."
         case .project: "It sends its call in Morse code, then four dashes, each with a tenth of the power of the one before."
         case .ham: "It sends in Morse code: \(text ?? id)"
-        case .time: id == "DCF77" ? "It sends the date and time, one bit a second." : id == "MSF" ? "It sends the date and time in short gaps, which the app doesn’t read." : "It ticks once a second, and sends its call in Morse code twice an hour."
+        case .time: id == "DCF77" ? "It sends the date and time, one bit a second." : id == "MSF" ? "It sends the date and time in short gaps, which the app doesn’t read." : "It sends no time of day. It ticks once a second, and sends its call in Morse code twice an hour."
         }
     }
 }

@@ -140,6 +140,16 @@ final class RecordingTests: XCTestCase {
 }
 
 final class TranscriptTests: XCTestCase {
+    /// Invented, with the kind of mistakes the recogniser makes.
+    func testAirportInformationIsToldFromConversations() {
+        for text in ["This is Bermuda information Kilo, time one two five zero, runway three zero, temperature one niner, dupoint one one, visibility one zero kilometers",
+                     "Broken, four thousand feet. Temperature two two, dew point one nine. Runway condition code six. End of information.", "Shannon Volmet, Dublin, wind two four zero, cloud few, temperature eight"] {
+            XCTAssertTrue(Transcriber.isAirportInformation(text), text)
+        }
+        for text in ["Speedbird six two alpha, information Kilo, request approach runway three zero", "Wind two four zero, ten knots, runway three zero, cleared to land", "The temperature here is five degrees, and the information on the web is wrong", ""] {
+            XCTAssertFalse(Transcriber.isAirportInformation(text), text)
+        }
+    }
     private func recording(_ c: Category, _ m: Mode = .am, _ kind: Recording.Kind = .chatter, seconds: Double = 8) -> Recording {
         Recording(kind: kind, hz: 124.35e6, mode: m, name: "Test", band: "", category: c, start: Date(), seconds: seconds, snr: 20)
     }
@@ -149,7 +159,8 @@ final class TranscriptTests: XCTestCase {
         XCTAssertEqual(Transcriber.languages(for: recording(.ham, .nfm), from: all), all)
         XCTAssertEqual(Transcriber.languages(for: recording(.radio), from: all), [])
         XCTAssertEqual(Transcriber.languages(for: recording(.ham, .cw), from: all), [])
-        XCTAssertEqual(Transcriber.languages(for: recording(.ham, .nfm, .visit), from: all), [])
+        XCTAssertEqual(Transcriber.languages(for: recording(.ham, .nfm, .visit), from: all), all)
+        XCTAssertEqual(Transcriber.languages(for: recording(.ham, .nfm, .picture), from: all), [])
         XCTAssertEqual(Transcriber.languages(for: recording(.ham, .nfm, seconds: 1), from: all), [])
     }
     func testInstalledModelsComeFirst() {
@@ -185,15 +196,15 @@ final class TranscriptTests: XCTestCase {
 final class HabitTests: XCTestCase {
     func testEachFrequencyKeepsItsOwn() throws {
         var h = Habits()
-        h.change(129.325e6, .am) { $0.filter = .off }
-        h.change(129.3257e6, .am) { $0.volume = 0.3 }                  // the same one, measured a little differently
-        h.change(129.3334e6, .am) { $0.strength = .little }            // the next channel, 8.33 kHz higher
+        h.change(124.350e6, .am) { $0.filter = .off }
+        h.change(124.3507e6, .am) { $0.volume = 0.3 }                  // the same one, measured a little differently
+        h.change(124.3584e6, .am) { $0.strength = .little }            // the next channel, 8.33 kHz higher
         XCTAssertEqual(h.all.count, 2)
-        XCTAssertEqual(h.at(129.3248e6, .am), Habit(hz: 129.325e6, mode: .am, filter: .off, volume: 0.3))
-        XCTAssertNil(h.at(129.325e6, .nfm)); XCTAssertNil(h.at(129.35e6, .am))
+        XCTAssertEqual(h.at(124.3498e6, .am), Habit(hz: 124.350e6, mode: .am, filter: .off, volume: 0.3))
+        XCTAssertNil(h.at(124.350e6, .nfm)); XCTAssertNil(h.at(124.375e6, .am))
         XCTAssertEqual(try JSONDecoder().decode(Habits.self, from: JSONEncoder().encode(h)), h)
-        h.forget(129.325e6, .am)
-        XCTAssertNil(h.at(129.325e6, .am)); XCTAssertNotNil(h.at(129.333e6, .am))
+        h.forget(124.350e6, .am)
+        XCTAssertNil(h.at(124.350e6, .am)); XCTAssertNotNil(h.at(124.358e6, .am))
     }
 }
 

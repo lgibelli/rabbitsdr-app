@@ -7,6 +7,9 @@ import Foundation
 ///
 /// Nothing is decided bit by bit. Every second only makes some times more likely than others, and that adds up over
 /// the minutes, so the time can be read long before a single minute has come through without a mistake.
+///
+/// RWM in Moscow sends no time of day, but a long pulse at every minute, and it doubles some pulses to say how far the
+/// turning of the Earth has drifted from the atomic clocks.
 final class TimeSignal: Decoder {
     /// What has been received so far, for the display. Sent once a second.
     struct State: Equatable {
@@ -20,11 +23,45 @@ final class TimeSignal: Decoder {
         var heard = 0
         /// The time at the last full minute, once it's certain.
         var time: Date?
+        /// DCF77: how much speaks for a one in each of the seconds shown. Below zero it speaks for a zero.
+        var odds: [Float] = []
+        /// DCF77: the last whole minute, or the first one while it comes in.
+        var minute: Minute?
+        /// RWM: how far the Earth is ahead of the atomic clocks, in seconds.
+        var earth: Double?
     }
+    /// What one minute said, as odds for a one, and which time that was once it's certain.
+    struct Minute: Equatable {
+        var odds: [Float?]
+        var announces: Date?
+        /// Whether it said that this is summer time.
+        var isSummer = false
+        /// What each second should have said, and what it did say. Nil is too weak to tell.
+        func bit(_ second: Int) -> (heard: Int?, right: Int?) {
+            (odds[second].flatMap { abs($0) < 1 ? nil : $0 > 0 ? 1 : 0 }, announces.flatMap { second < 59 ? TimeSignal.bits(for: Int($0.timeIntervalSince1970 / 60), isSummer: isSummer)[second] : nil })
+        }
+        /// How many of the bits that carry time and date were misheard.
+        var mistakes: Int { announces == nil ? 0 : (21...58).count { s in let b = bit(s); return odds[s] != nil && b.heard != b.right } }
+    }
+    /// A number in the code: each second that says one adds its weight. Most are followed by a check that makes the count of ones even.
+    struct Part { let name: String, from: Int, weights: [Int]; var check: Int? }
+    static let parts = [Part(name: "Minute", from: 21, weights: [1, 2, 4, 8, 10, 20, 40], check: 28), Part(name: "Hour", from: 29, weights: [1, 2, 4, 8, 10, 20], check: 35),
+                        Part(name: "Day", from: 36, weights: [1, 2, 4, 8, 10, 20]), Part(name: "Weekday", from: 42, weights: [1, 2, 4]),
+                        Part(name: "Month", from: 45, weights: [1, 2, 4, 8, 10]), Part(name: "Year", from: 50, weights: [1, 2, 4, 8, 10, 20, 40, 80], check: 58)]
+
+    enum Station {
+        case dcf77, rwm, other
+        init(hz: Double) { self = abs(hz - 77_500) < 200 ? .dcf77 : BandPlan.landmark(near: hz)?.name.hasPrefix("RWM") == true ? .rwm : .other }
+    }
+    /// What RWM sends in each half hour, by the minute.
+    static let programme: [(from: Int, to: Int, name: String)] = [(0, 8, "Steady carrier"), (8, 9, "Nothing"), (9, 10, "Its name in Morse code"), (10, 20, "A pulse every second"), (20, 30, "Ten pulses a second")]
 
     private let emit: (Decoded) -> Void
-    private let coded: Bool
-    static let rate = 100, longest = 600         // samples a second; seconds kept
+    private let station: Station
+    private var coded: Bool { station == .dcf77 }
+    static let rate = 100                        // samples a second
+    /// Seconds kept. What RWM sends changes every ten minutes.
+    private var longest: Int { coded ? 600 : 180 }
 
     /// The carrier, every 10 ms, its frequency at zero.
     private var re: [Float] = [], im: [Float] = []
@@ -34,8 +71,7 @@ final class TimeSignal: Decoder {
     /// The sample at which a minute begins, and which one. Counted from the first sample ever.
     private var minute: (at: Int, time: Date)?
 
-    /// `coded` is for DCF77. Others are only looked at.
-    init(coded: Bool = true, emit: @escaping (Decoded) -> Void) { self.coded = coded; self.emit = emit }
+    init(_ station: Station = .dcf77, emit: @escaping (Decoded) -> Void) { self.station = station; self.emit = emit }
 
     /// Ten milliseconds hold exactly seven waves of the 700 Hz that a carrier is heard as.
     private static let waves: ([Float], [Float]) = {
@@ -63,7 +99,7 @@ final class TimeSignal: Decoder {
             minute = (m.at + (late + 1) * 60 * Self.rate, m.time.addingTimeInterval(Double(late + 1) * 60))
         }
         guard now % Self.rate == 0, re.count >= 5 * Self.rate else { return }
-        if re.count > Self.longest * Self.rate { let n = 60 * Self.rate; re.removeFirst(n); im.removeFirst(n); dropped += n }
+        if re.count > longest * Self.rate { let n = 60 * Self.rate; re.removeFirst(n); im.removeFirst(n); dropped += n }
         study()
         emit(.ticking(state))
     }
@@ -81,7 +117,9 @@ final class TimeSignal: Decoder {
         for i in 0..<seconds * rate { fold[i % rate] += level[i] / Float(seconds) }
         func mean(_ from: Int) -> Float { (0..<10).reduce(Float(0)) { $0 + fold[(from + $1 + 2 * rate) % rate] } / 10 }
         let steps = (0..<rate).map { mean($0 - 10) - mean($0) }       // how much it drops at each point; the others begin with a beep
-        let begin = steps.indices.max { coded ? steps[$0] < steps[$1] : abs(steps[$0]) < abs(steps[$1]) }!
+        let begin = steps.indices.max { a, b in
+            switch station { case .dcf77: steps[a] < steps[b]; case .rwm: steps[a] > steps[b]; case .other: abs(steps[a]) < abs(steps[b]) }
+        }!
         state.ticks = abs(steps[begin]) / (max(noise, 1e-9) * (2 / Float(10 * seconds)).squareRoot())
         let certain = state.ticks > 6 && steps[begin].magnitude > 0.02, first = certain ? begin : 0
 
@@ -89,7 +127,8 @@ final class TimeSignal: Decoder {
         let count = (level.count - first) / rate
         func row(_ s: Int) -> [Float] { stride(from: 0, to: rate, by: 2).map { k in let i = first + s * rate + k; return max(0, min(1, (level[i] + level[i + 1]) / 2 / 1.25)) } }
         state.rows = (max(0, count - 60)..<count).map(row)
-        state.second = nil
+        state.second = nil; state.odds = []
+        if station == .rwm, certain { level.removeFirst(first); pulses(level, seconds: count) }
         guard coded, certain, steps[begin] > 0.25, count >= 30 else { return }
         level.removeFirst(first)
         read(level, noise: noise, seconds: count, from: dropped + first)
@@ -141,6 +180,35 @@ final class TimeSignal: Decoder {
         return (level, (vDSP.meanSquare(level) - mean * mean).squareRoot())
     }
 
+    // MARK: Long and double pulses
+
+    /// Finds the pulse of half a second that begins each minute, and in the minute after it the pulses that come twice.
+    private func pulses(_ level: [Float], seconds: Int) {
+        func mean(_ s: Int, _ from: Int, _ to: Int) -> Float { vDSP.mean(level[(s * 100 + from)..<(s * 100 + to)]) }
+        guard seconds >= 10 else { return }
+        // Away from the edges, because the second may be found some hundredths late.
+        let long = (0..<seconds).map { mean($0, 13, 45) - mean($0, 60, 95) }
+        var marks = [Float](repeating: -1, count: 60)
+        for k in 0..<60 { let all = stride(from: k, to: seconds, by: 60).map { long[$0] }; if !all.isEmpty { marks[k] = all.reduce(0, +) / Float(all.count) } }
+        let best = marks.indices.max { marks[$0] < marks[$1] }!
+        guard marks[best] > 0.35, marks[best] > 2 * marks.indices.filter({ $0 != best }).map({ marks[$0] }).max()! else { return }
+        state.second = (seconds - 1 - best + 60) % 60
+
+        // For ten minutes there are ten short pulses a second. Those say nothing.
+        guard seconds >= 60, (0..<seconds).reduce(Float(0), { $0 + mean($1, 1, 9) }) / Float(seconds) > 0.5 else { return }
+        func isDouble(_ second: Int) -> Bool? {
+            let all = stride(from: (best + second) % 60, to: seconds, by: 60).map { mean($0, 21, 29) - (mean($0, 12, 19) + mean($0, 32, 50)) / 2 }
+            return all.isEmpty ? nil : all.reduce(0, +) / Float(all.count) > 0.35
+        }
+        /// They are counted from the first one on. Gaps mean that something was misheard.
+        func count(_ r: ClosedRange<Int>) -> Int? {
+            let all = r.compactMap(isDouble), n = all.prefix { $0 }.count
+            return all.count == r.count && !all.dropFirst(n).contains(true) ? n : nil
+        }
+        guard let a = count(1...8), let b = count(9...16), let c = count(21...24), let d = count(31...34), a == 0 || b == 0, c == 0 || d == 0 else { return }
+        state.earth = Double((a - b) * 5 + c - d) / 50
+    }
+
     // MARK: From seconds to the time
 
     /// Every second gets two numbers: how much speaks for a drop at all, and for a long one. They are logarithms of odds, so they can be added.
@@ -163,6 +231,10 @@ final class TimeSignal: Decoder {
         let o = starts.indices.max { starts[$0] < starts[$1] }!
         guard starts[o] - (starts.indices.filter { $0 != o }.map { starts[$0] }.max()!) > 12 else { return }
         state.second = (seconds - 1 + o) % 60
+        state.odds = Array(long.suffix(60))
+        // The last whole minute. Without one, as much as there is of the first.
+        let whole = max(0, (seconds + o) / 60 - 1)
+        state.minute = Minute(odds: (0..<60).map { k in let s = whole * 60 + k - o; return s >= 0 && s < seconds ? long[s] : nil })
 
         // What was heard in each minute, as odds for each of its bits. Each minute announces the next one.
         let minutes = (seconds + o + 59) / 60
@@ -190,6 +262,7 @@ final class TimeSignal: Decoder {
 
         // Minute k of those heard ends at this sample, and the time it announced begins there.
         let begins = Self.century + Double(day) * 86_400 + Double(t) * 60 - (zone > 0 ? 7_200 : 3_600), now = dropped + re.count
+        state.minute!.announces = Date(timeIntervalSince1970: begins + Double(whole) * 60); state.minute!.isSummer = zone > 0
         for k in 0... {
             let at = start + ((k + 1) * 60 - o) * Self.rate
             guard at > now else { continue }
@@ -219,10 +292,13 @@ final class TimeSignal: Decoder {
         return out
     }()
 
-    /// The 59 bits sent before a minute counted since 1970, for the demo and the tests.
-    static func bits(for minute: Int) -> [Int] {
-        let date = Date(timeIntervalSince1970: Double(minute) * 60), summer = TimeZone(identifier: "Europe/Berlin")!.isDaylightSavingTime(for: date)
-        let local = minute * 60 - Int(century) + (summer ? 7_200 : 3_600), t = local / 60 % 1_440
+    /// The 59 bits sent before a minute counted since 1970. What the station says about summer time counts more than what the Mac knows.
+    /// All zero outside this century, because anybody can send anything.
+    static func bits(for minute: Int, isSummer: Bool? = nil) -> [Int] {
+        let summer = isSummer ?? TimeZone(identifier: "Europe/Berlin")!.isDaylightSavingTime(for: Date(timeIntervalSince1970: Double(minute) * 60))
+        let local = minute * 60 - Int(century) + (summer ? 7_200 : 3_600)
+        guard local >= 0, local / 86_400 < dates.count else { return [Int](repeating: 0, count: 59) }
+        let t = local / 60 % 1_440
         var b = [Int](repeating: 0, count: 21)
         b[17] = summer ? 1 : 0; b[18] = 1 - b[17]; b[20] = 1
         return b + (minutes[t % 60] + hours[t / 60] + dates[local / 86_400]).map(Int.init)

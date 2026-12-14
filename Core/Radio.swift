@@ -179,7 +179,7 @@ final class DemoSource: RadioSource {
         .init(hz: 6_070_000, mode: .am, level: -50, tone: 523), .init(hz: 7_074_000, mode: .usb, level: -70, tone: 0, data: .ft8),
         .init(hz: 7_125_000, mode: .lsb, level: -65, tone: 900, every: 20, lasts: 12), .init(hz: 9_420_000, mode: .am, level: -55, tone: 392),
         .init(hz: 14_250_000, mode: .usb, level: -68, tone: 800, every: 15, lasts: 10), .init(hz: 14_074_000, mode: .usb, level: -72, tone: 0, data: .ft8),
-        .init(hz: 14_230_000, mode: .usb, level: -70, tone: 0, data: .picture), .init(hz: 144_800_000, mode: .nfm, level: -68, tone: 0, data: .packet), .init(hz: 77_500, mode: .cw, level: -60, tone: 0, data: .clock),
+        .init(hz: 14_230_000, mode: .usb, level: -70, tone: 0, data: .picture), .init(hz: 144_800_000, mode: .nfm, level: -68, tone: 0, data: .packet), .init(hz: 77_500, mode: .cw, level: -60, tone: 0, data: .clock), .init(hz: 9_996_000, mode: .cw, level: -66, tone: 0, data: .pulses),
         .init(hz: 88_500_000, mode: .wfm, level: -48, tone: 440, name: "DEMO ONE", text: "This station is made up", about: .init(type: 1, elsewhere: [91.8e6, 95.3e6, 101.7e6])), .init(hz: 91_200_000, mode: .wfm, level: -55, tone: 587, name: "Atlas FM", text: "Still not a real station", about: .init(type: 24)),
         .init(hz: 99_800_000, mode: .wfm, level: -40, tone: 659, name: "Fake Hit", text: "Now playing: a sine wave", about: .init(type: 10, elsewhere: [89.4e6])), .init(hz: 104_400_000, mode: .wfm, level: -52, tone: 494, name: "NoRadio", about: .init(type: 9, traffic: .distantPast)),
         .init(hz: 14_030_000, mode: .cw, level: -70, tone: 0, text: "CQ CQ DE DEMO DEMO K   "),
@@ -325,7 +325,7 @@ final class DemoSource: RadioSource {
 
 /// Digital transmissions for the demo. Callsigns starting with Q belong to no country, and the positions are in the empty ocean at 0° north, 0° east.
 enum DemoData: Equatable {
-    case ft8, picture, packet, clock
+    case ft8, picture, packet, clock, pulses
     case beacon(bearing: Double)
     case teletype(Teletype.Kind)
 
@@ -350,6 +350,16 @@ enum DemoData: Equatable {
             let second = Int(utc) % 60, part = utc - utc.rounded(.down)
             let one = second < 59 && bits[second] == 1
             return (second < 59 && part < (one ? 0.2 : 0.1) ? 0.15 : 1, 0)
+        case .pulses:
+            let minute = utc.truncatingRemainder(dividingBy: 1_800) / 60, second = Int(utc) % 60, part = utc - utc.rounded(.down)
+            let on = switch minute {
+            case ..<8: true
+            case ..<9: false
+            case ..<10: Self.moscow[Int(utc * 12) % Self.moscow.count]
+            case ..<20: part < (second == 0 ? 0.5 : 0.1) || (1...3).contains(second) && (0.2..<0.3).contains(part)
+            default: part < (second == 0 ? 0.5 : 0.04) || part.truncatingRemainder(dividingBy: 0.1) < 0.02
+            }
+            return (on ? 1 : 0, 0)
         case .teletype(let kind):
             let steps = kind == .navtex ? Self.warning : Self.forecast
             return (1, (steps[Int(utc * 100) % steps.count] ? 1 : -1) * .pi * (kind == .navtex ? 170 : 450))
@@ -359,6 +369,7 @@ enum DemoData: Equatable {
         }
     }
 
+    private static let moscow = Morse.keying("RWM   ")
     private static let warning = Teletype.sending("ZCZC XA42\nTHIS IS ONLY A DEMONSTRATION.\nONE RUBBER DUCK REPORTED ADRIFT IN POSITION 00-00N 000-00E.\nSHIPS IN THE AREA ARE REQUESTED TO KEEP A STRAIGHT FACE.\nNNNN\n", as: .navtex)
     private static let forecast = Teletype.sending("ZCZC 042\nFQXX42 DEMO 010000\nTHIS IS ONLY A DEMONSTRATION.\nWIND FROM NOWHERE, FORCE 0. SEA 0 M, FLAT AS A PANCAKE.\nOUTLOOK FOR TOMORROW: MORE OF THE SAME, 1013 HPA.\nNNNN\n", as: .weather)
         + [Bool](repeating: true, count: 400)

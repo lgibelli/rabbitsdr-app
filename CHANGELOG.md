@@ -11,6 +11,13 @@
 - Keeps the names of aircraft beacons it has listened for. Before, it listened for a minute and then forgot what it had read, so most beacons stayed without a name.
 - Finds the simple aircraft beacons (NDB) on medium wave, with the Airspy HF+.
 - Counts how many of the four dashes of an international beacon get through.
+- Records conversations only where somebody really talks, and keeps only the parts with words. Before, a noise that sounded like speech for a moment was recorded for two minutes.
+- One wide noise, or one strong transmitter that spills over, is no longer taken for several conversations on different frequencies.
+- With an RTL-SDR, a very strong station no longer appears again on wrong frequencies nearby. The app now turns the receiver down where its samples overflow. This was only tried with generated signals so far.
+- Writes down what is said in the last minute heard of each signal too, not only in recorded conversations. The search finds it, and airport information (ATIS) is recognised and explained.
+- Shows how the time is read from the DCF77 clock: every bit, what it counts, and which ones were misheard. For RWM in Moscow it finds the beginning of the minute, shows what is sent when, and reads what the double pulses say about the turning of the Earth. RWM’s pulses were only tried with generated signals so far.
+- Time signals and beacons can be played and tuned to from the map. A beacon whose place nobody knows says so in the list.
+- The way to the planes is shorter: a button on the Aircraft page, and the page starts listening when you open it.
 - Links from beacons, planes and ships to sites that know more about them.
 - The map of beacons shows by colour and time how long ago each one was received, and says what it sends.
 - Identifies repeaters by the call sign they send in Morse code and their low tone (CTCSS), and shows keys pressed on a radio (DTMF).

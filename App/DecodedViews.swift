@@ -79,7 +79,7 @@ struct DecodedPanel: View {
                     }
                 }
             }
-            .frame(height: s.mode == .lrpt ? 356 : 252).frame(maxWidth: .infinity)
+            .frame(height: s.mode == .lrpt || BandPlan.landmark(near: s.hz)?.isClock == true ? 356 : 252).frame(maxWidth: .infinity)
         }
     }
 
@@ -276,10 +276,12 @@ private struct PictureView: View {
 }
 
 /// The last minute of a time signal, as it came in: one column for each second, from its beginning at the top to its end.
+/// Below it, what that means.
 private struct ClockView: View {
     @Environment(AppModel.self) private var model
     let signal: Signal
-    private var isCoded: Bool { abs(signal.hz - 77_500) < 200 }
+    private var station: TimeSignal.Station { .init(hz: signal.hz) }
+    private var isCoded: Bool { station == .dcf77 }
 
     var body: some View {
         if let t = model.ticking[signal.id], !t.state.rows.isEmpty {
@@ -292,7 +294,9 @@ private struct ClockView: View {
                 }
                 Canvas { draw(t.state, $0, $1) }
                     .accessibilityLabel("The last minute, one column for each second").accessibilityValue(title(t.state))
-                if isCoded { Canvas { name(t.state, $0, $1) }.frame(height: 16).accessibilityHidden(true) }
+                if isCoded || station == .rwm { Canvas { name(t.state, $0, $1) }.frame(height: isCoded ? 30 : 16).accessibilityHidden(true) }
+                if let m = t.state.minute, isCoded { Divider(); MinuteReading(minute: m) }
+                if station == .rwm { Divider(); Programme(earth: t.state.earth) }
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
         } else { ContentUnavailableView("Listening for the seconds", systemImage: "clock", description: Text("The first ones appear after five seconds.")) }
@@ -305,6 +309,7 @@ private struct ClockView: View {
     private func detail(_ s: TimeSignal.State) -> String {
         if s.time != nil, let c = model.clock { return abs(c.ahead) < 2 ? "This Mac agrees." : "This Mac is \(Int(abs(c.ahead))) s \(c.ahead > 0 ? "ahead" : "behind")." }
         if s.ticks <= 6 { return s.heard < 60 ? "Listening for \(s.heard) s." : "Nothing regular in \(s.heard / 60) min. It may be too weak here." }
+        if station == .rwm { return s.second == nil ? "Each column is one second. Waiting for the long pulse that begins a minute." : "The long pulse on the left begins the minute." }
         guard isCoded else { return "Each column is one second." }
         return s.second == nil ? "Looking for the start of a minute." : "The minute is found. The time follows when enough bits are certain."
     }
@@ -323,15 +328,109 @@ private struct ClockView: View {
     }
     /// What the bits mean, below the seconds that carry them.
     private func name(_ s: TimeSignal.State, _ g: GraphicsContext, _ size: CGSize) {
-        guard s.second != nil else { return }
+        guard let now = s.second else { return }
         let wide = size.width / 60
+        for (i, v) in s.odds.enumerated() {
+            let column = (now - (s.odds.count - 1 - i) + 120) % 60
+            guard column != 59 else { continue }
+            g.draw(Text(abs(v) < 1 ? "?" : v > 0 ? "1" : "0").font(.system(size: min(11, wide * 1.1)).monospaced()).foregroundStyle(v >= 1 ? .primary : .secondary), at: CGPoint(x: (CGFloat(column) + 0.45) * wide, y: 6))
+        }
         func part(_ from: Int, _ to: Int, _ text: String) {
             let x = CGFloat(from) * wide, w = CGFloat(to - from + 1) * wide
-            g.fill(Path(CGRect(x: x, y: 0, width: w - 1, height: 1)), with: .color(.secondary))
-            g.draw(Text(text).font(.caption).foregroundStyle(.secondary), at: CGPoint(x: x + w / 2, y: 9))
+            g.fill(Path(CGRect(x: x, y: size.height - 16, width: w - 1, height: 1)), with: .color(.secondary))
+            g.draw(Text(text).font(.caption).foregroundStyle(.secondary), at: CGPoint(x: x + w / 2, y: size.height - 7))
         }
-        for (from, to, text) in [(1, 14, "Weather, warnings"), (21, 28, "Minute"), (29, 35, "Hour"), (36, 41, "Day"), (42, 44, "Wkd"), (45, 49, "Month"), (50, 58, "Year")] { part(from, to, text) }
+        if !isCoded { part(1, 16, "Earth, tenths of a second"); part(21, 24, "more"); part(31, 34, "less"); return }
+        part(1, 14, "Once the weather")
+        for p in TimeSignal.parts { part(p.from, p.check ?? p.from + p.weights.count - 1, p.name == "Weekday" ? "Wkd" : p.name) }
     }
+}
+
+/// How the bits of a minute add up to a time: each one counts as much as the number above it.
+private struct MinuteReading: View {
+    let minute: TimeSignal.Minute
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ViewThatFits(in: .horizontal) { row(17); row(14); row(11); row(9) }
+            Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    private var note: String {
+        let how = "Where a second says 1, the number above it counts. The last bit of a group checks it: the ones have to be even."
+        switch minute.mistakes {
+        case 0: return how
+        case let n: return "\(n == 1 ? "One bit was" : "\(n) bits were") misheard (orange). The minutes before and after tell what \(n == 1 ? "it" : "they") should be."
+        }
+    }
+
+    private func row(_ wide: CGFloat) -> some View {
+        HStack(alignment: .top, spacing: wide * 0.7) { ForEach(TimeSignal.parts, id: \.name) { part($0, wide) } }.fixedSize()
+    }
+    private func part(_ p: TimeSignal.Part, _ wide: CGFloat) -> some View {
+        let bits = p.weights.indices.map { minute.bit(p.from + $0) }, known = bits.compactMap { $0.right ?? $0.heard }
+        let ones = zip(p.weights, bits).filter { ($0.1.right ?? $0.1.heard) == 1 }.map(\.0), sum = ones.reduce(0, +)
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(p.name).font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 0) {
+                ForEach(p.weights.indices, id: \.self) { i in cell("\(p.weights[i])", bits[i], wide) }
+                if let c = p.check { cell("✓", minute.bit(c), wide) }
+            }
+            Text(known.count < bits.count ? "…" : result(p, sum)).font(.headline).monospacedDigit()
+            Text(known.count == bits.count && ones.count > 1 ? ones.map(String.init).joined(separator: "+") : " ").font(.system(size: 9)).foregroundStyle(.secondary).monospacedDigit()
+        }
+        .accessibilityElement(children: .ignore).accessibilityLabel(p.name).accessibilityValue(known.count < bits.count ? "Not complete yet" : result(p, sum))
+    }
+    private func cell(_ weight: String, _ bit: (heard: Int?, right: Int?), _ wide: CGFloat) -> some View {
+        let shown = bit.right ?? bit.heard, isWrong = bit.right != nil && bit.heard != bit.right
+        return VStack(spacing: 0) {
+            Text(weight).font(.system(size: min(9, wide * 0.62))).foregroundStyle(.secondary)
+            Text(shown.map(String.init) ?? "·").font(.system(size: min(13, wide * 0.95), weight: shown == 1 ? .bold : .regular).monospaced())
+                .foregroundStyle(isWrong ? .orange : shown == 1 ? .primary : .secondary)
+        }
+        .frame(width: wide).background(shown == 1 ? AnyShapeStyle(Color.accentColor.opacity(0.18)) : AnyShapeStyle(.clear))
+    }
+    private func result(_ p: TimeSignal.Part, _ sum: Int) -> String {
+        var names = Calendar(identifier: .gregorian); names.locale = .current
+        switch p.name {
+        case "Weekday": return (1...7).contains(sum) ? names.shortWeekdaySymbols[sum % 7] : "?"
+        case "Month": return (1...12).contains(sum) ? names.shortMonthSymbols[sum - 1] : "?"
+        case "Year": return "20" + String(format: "%02d", sum)
+        case "Day": return "\(sum)"
+        default: return String(format: "%02d", sum)
+        }
+    }
+}
+
+/// What RWM sends when, and what its double pulses say.
+private struct Programme: View {
+    let earth: Double?
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { t in
+            let minute = t.date.timeIntervalSince1970.truncatingRemainder(dividingBy: 1_800) / 60, all = TimeSignal.programme
+            let now = all.first { minute < Double($0.to) } ?? all[0], next = all.first { $0.from == now.to } ?? all[0]
+            VStack(alignment: .leading, spacing: 6) {
+                GeometryReader { geo in
+                    ZStack(alignment: .topLeading) {
+                        HStack(spacing: 2) {
+                            ForEach(all, id: \.from) { p in
+                                Capsule().fill(p.from == now.from ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary)).frame(width: max(0, geo.size.width * Double(p.to - p.from) / 30 - 2), height: 6).help(p.name)
+                            }
+                        }
+                        Rectangle().fill(.primary).frame(width: 2, height: 10).offset(x: geo.size.width * minute / 30, y: -2)
+                    }
+                }
+                .frame(height: 8).accessibilityHidden(true)
+                Text("Now, by this Mac’s clock: \(now.name.lowercased()). In \(wait(Double(now.to) - minute)): \(next.name.lowercased()).").monospacedDigit()
+                Text(earth.map { $0 == 0 ? "No pulses come twice: the Earth and the atomic clocks agree to a fiftieth of a second." : String(format: "The double pulses say that the Earth is %.2f s %@ of the atomic clocks.", abs($0), $0 > 0 ? "ahead" : "behind") }
+                     ?? "RWM doesn’t send the time of day, only exact seconds and minutes. Double pulses after the minute say how far the Earth has drifted from the atomic clocks.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.callout)
+        }
+    }
+    private func wait(_ minutes: Double) -> String { minutes < 1 ? "\(Int(minutes * 60)) s" : "\(Int(minutes.rounded(.up))) min" }
 }
 
 private struct GuidanceView: View {

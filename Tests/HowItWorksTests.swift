@@ -7,7 +7,7 @@ final class HowItWorksTests: XCTestCase {
     func testEverySignalIsExplainedAsWhatItIs() {
         for (mhz, mode, right) in [(113.4, Mode.am, HowItWorks.vor), (117.95, .am, .vor), (108.0, .am, .vor), (108.2, .am, .vor), (110.05, .am, .vor), (112.3, .am, .vor),
                                    (108.1, .am, .landing), (108.15, .am, .landing), (110.3, .am, .landing), (111.95, .am, .landing), (109.5004, .am, .landing),
-                                   (0.36, .am, .beacon), (0.0775, .cw, .dcf77), (0.06, .cw, .clock), (9.996, .cw, .clock), (10.0, .am, .standard), (0.0234, .cw, .navy), (0.0172, .cw, .morse),
+                                   (0.36, .am, .beacon), (0.0775, .cw, .dcf77), (0.06, .cw, .clock), (9.996, .cw, .rwm), (10.0, .am, .standard), (0.0234, .cw, .navy), (0.0172, .cw, .morse),
                                    (14.074, .usb, .ft8), (14.08, .usb, .ft4), (14.23, .usb, .sstv), (14.1, .cw, .beaconProject), (14.02, .cw, .morse), (14.2, .usb, .sideband), (7.1, .lsb, .sideband),
                                    (144.8, .nfm, .packet), (145.825, .nfm, .packet), (145.5, .nfm, .narrow), (145.65, .nfm, .repeater), (438.7, .nfm, .repeater), (439.6, .nfm, .narrow), (131.725, .am, .acars), (136.975, .am, .unread), (161.975, .nfm, .ships),
                                    (0.518, .cw, .navtex), (4.583, .cw, .teletype), (0.1473, .cw, .teletype), (137.1, .lrpt, .weatherSatellite), (99.8, .wfm, .radio), (0.999, .am, .broadcast), (6.07, .am, .broadcast),
@@ -21,6 +21,15 @@ final class HowItWorksTests: XCTestCase {
             if m.isData { XCTAssertFalse([HowItWorks.narrow, .airband, .sideband, .morse].contains(h), m.name) }
             XCTAssertLessThan(h.kind.count, 60, "has to fit on one line: \(h.kind)")
         }
+    }
+    func testBeaconsCanBeTunedTo() {
+        func b(_ id: String, _ kind: Beacon.Kind, _ hz: Double? = nil) -> Beacon { Beacon(id: id, kind: kind, place: "", latitude: 0, longitude: 0, hz: hz) }
+        XCTAssertEqual(b("RWM", .time).place { $0 > 5e6 }, 9_996_000)
+        XCTAssertEqual(b("RWM", .time, 4_996_010).place { $0 > 5e6 }, 4_996_010)
+        XCTAssertNil(b("DCF77", .time).place { $0 > 500_000 })
+        XCTAssertEqual(b("OH2B", .project).place { $0 < 14.5e6 }, 14.1e6)
+        XCTAssertNil(b("XXX", .aircraft).place { _ in true })
+        XCTAssertEqual(b("XXX", .aircraft).mode, .am); XCTAssertEqual(b("RWM", .time).mode, .cw)
     }
     func testWhatWasReceivedCountsMoreThanWhatUsuallyIsThere() {
         let s = Signal(id: "t", hz: 145.5e6, mode: .nfm, name: "", band: "", category: .ham, snr: 10, firstSeen: Date(), lastSeen: Date())

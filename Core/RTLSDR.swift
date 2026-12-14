@@ -185,7 +185,14 @@ final class RTLChips {
         }
         return 0
     }
-    private func automaticGain() throws { try talking { try set(0x05, 0, 0x10); try set(0x07, 0x10, 0x10); try set(0x0c, 0x0b, 0x9f) } }
+    private func automaticGain() throws { try talking { try set(0x05, 0, 0x10); try set(0x07, 0x10, 0x10); try set(0x0c, UInt8(headroom.step), 0x9f) } }
+    /// The last amplifier is the only one that doesn't look after itself.
+    private(set) var headroom = Headroom()
+    func make(_ h: Headroom) throws {
+        guard h != headroom else { return }
+        headroom = h
+        if !isDirect { try talking { try set(0x0c, UInt8(h.step), 0x9f) } }
+    }
 
     /// Coarse filters in front of the mixer, by frequency in MHz.
     private static let bands: [(from: Double, drain: UInt8, path: UInt8, pass: UInt8)] = [
@@ -225,6 +232,21 @@ final class RTLChips {
     }
 }
 
+/// How far the RTL-SDR's last amplifier is turned up. Its samples have 8 bits, and what is too large for them gets cut off.
+/// Then a strong station appears again where it isn't: three times as far from the middle on the other side, five times as
+/// far on its own side, and so on.
+struct Headroom: Equatable {
+    static let usual = 11, least = 2
+    var step = usual
+    /// `cut` is the share of numbers within 10 ms that were as large as they can be.
+    func next(_ cut: Float) -> Headroom { cut > 0.0005 ? Headroom(step: max(Self.least, step - (cut > 0.03 ? 3 : 1))) : self }
+    /// What to go by, from the shares of the last blocks. A strong station overflows in most of them. A light switch does it
+    /// in one, and is no reason to turn anything down.
+    static func lasting(_ cuts: [Float]) -> Float { cuts.count < 4 ? 0 : cuts.sorted()[(cuts.count - 1) / 2] }
+    /// One step is 3.5 dB. This makes up for it, so that nothing looks weaker than before.
+    var makeUp: Float { pow(10, Float(Self.usual - step) * 3.5 / 20) }
+}
+
 /// An RTL-SDR receiver, for the app.
 final class RTLSource: RadioSource {
     let title = "RTL-SDR"
@@ -242,6 +264,12 @@ final class RTLSource: RadioSource {
     private var isWide = false
     private var alive = true, hz: Double?, astray = false
     private var zero: (x: Float, y: Float) = (0, 0), fresh = 0
+    /// How much was cut off in each of the last blocks, and how many blocks are still on their way from before the last change.
+    private var cuts: [Float] = [], stale = 0, makeUp: Float = 1
+    /// What was right for each frequency, and since when. Stations come and go, so now and then it tries a little more.
+    private var headrooms: [Double: (right: Headroom, since: Date)] = [:]
+    /// Short and strong bursts are no reason to miss the weak ones after them.
+    private var adapts = true
     private let filters = (FIR(lowpass(cutoff: 384_000, rate: RTLSource.rate, taps: 63), by: 3), FIR(lowpass(cutoff: 384_000, rate: RTLSource.rate, taps: 63), by: 3))
 
     init() throws {
@@ -274,13 +302,21 @@ final class RTLSource: RadioSource {
     private func receive(_ b: UnsafeBufferPointer<UInt8>) {
         guard b.count == 6 * Rate.block else { return }
         var x = [Float](repeating: 0, count: b.count / 2), y = x
-        for i in x.indices { x[i] = (Float(b[2 * i]) - 127.5) / 128; y[i] = (Float(b[2 * i + 1]) - 127.5) / 128 }
-        let wide = lock.withLock { isWide }
+        var full = 0
+        for i in x.indices {
+            let p = b[2 * i], q = b[2 * i + 1]
+            if p == 0 || p == 255 { full += 1 }
+            if q == 0 || q == 255 { full += 1 }
+            x[i] = (Float(p) - 127.5) / 128; y[i] = (Float(q) - 127.5) / 128
+        }
+        let (wide, more) = lock.withLock { (isWide, makeUp) }
+        if more != 1 { x = vDSP.multiply(more, x); y = vDSP.multiply(more, y) }
         var a = wide ? x : filters.0(x), z = wide ? y : filters.1(y)
         lock.lock()
         // The converter's zero is never exactly zero, which looks like a steady signal in the middle. It's followed so slowly that only that goes.
         let pace: Float = fresh > 0 ? 0.5 : 0.01
         fresh = max(0, fresh - 1)
+        if stale > 0 { stale -= 1 } else { cuts = (cuts + [Float(full) / Float(b.count)]).suffix(5) }
         zero.x += pace * (vDSP.mean(a) - zero.x); zero.y += pace * (vDSP.mean(z) - zero.y)
         a = vDSP.add(-zero.x, a); z = vDSP.add(-zero.y, z)
         if re.count > Int(wide ? Self.rate : Rate.radio) { re.removeAll(keepingCapacity: true); im.removeAll(keepingCapacity: true) }      // the reader stalled
@@ -289,22 +325,41 @@ final class RTLSource: RadioSource {
         lock.unlock()
     }
 
+    /// Turns the receiver down if numbers were cut off. True if something changed.
+    private func makeRoom() -> Bool {
+        guard adapts, !isWide, let hz, hz >= RTLChips.tunes.lowerBound, let chips else { return false }
+        let now = chips.headroom, next = now.next(Headroom.lasting(lock.withLock { cuts }))
+        guard next != now, (try? chips.make(next)) != nil else { return false }
+        headrooms[hz] = (next, Date())
+        lock.withLock { stale = 4; cuts = []; makeUp = next.makeUp }
+        return true
+    }
+
     func tune(_ hz: Double) { go(to: hz, wide: false) }
     func tuneToPlanes() -> Double? { go(to: ModeS.hz, wide: true); return astray ? nil : Self.rate }
-    private func go(to hz: Double, wide: Bool) {
+    private func go(to hz: Double, wide: Bool, adapts: Bool = true) {
         guard covers(hz) else { return }
-        self.hz = hz
+        self.hz = hz; self.adapts = adapts
+        var room = Headroom()
+        if adapts, !wide, hz >= RTLChips.tunes.lowerBound, let h = headrooms[hz] {
+            room = h.right
+            if Date().timeIntervalSince(h.since) > 1_200 { room.step = min(Headroom.usual, room.step + 1); headrooms[hz] = room == Headroom() ? nil : (room, Date()) }
+        }
+        try? chips?.make(room)
         astray = (try? chips?.tune(hz)) == nil && (try? chips?.tune(hz)) == nil
         // What is still on its way belongs to the old frequency, and the tuner has to find the right gain.
-        lock.lock(); isWide = wide; re.removeAll(keepingCapacity: true); im.removeAll(keepingCapacity: true); fresh = Self.settling; lock.unlock()
+        lock.lock(); isWide = wide; re.removeAll(keepingCapacity: true); im.removeAll(keepingCapacity: true); fresh = Self.settling
+        stale = 4; cuts = []; makeUp = hz < RTLChips.tunes.lowerBound ? 1 : room.makeUp; lock.unlock()
         for _ in 0..<Self.settling { if take(within: 0.5) == nil { return } }
+        for _ in 0..<4 where makeRoom() { for _ in 0..<8 { if take(within: 0.5) == nil { return } } }
     }
     static let settling = 8      // blocks of 10 ms
 
     /// 433.92 MHz is well within its range.
-    func tuneToSensors(converted: Double?) -> Bool { tune(433.92e6 + PulseCatcher.offset); return !astray }
+    func tuneToSensors(converted: Double?) -> Bool { go(to: 433.92e6 + PulseCatcher.offset, wide: false, adapts: false); return !astray }
 
     func read() -> IQ? {
+        _ = makeRoom()
         if !astray, let x = take(within: 1) { return x }
         // As with the Airspy, a loose plug shouldn't end anything.
         let limit = Date(timeIntervalSinceNow: 30)
@@ -313,7 +368,7 @@ final class RTLSource: RadioSource {
             Thread.sleep(forTimeInterval: 0.25)
             guard Self.isConnected, open() else { continue }
             astray = false
-            if let hz { go(to: hz, wide: isWide) }
+            if let hz { go(to: hz, wide: isWide, adapts: adapts) }
             if !astray, let x = take(within: 1) { return x }
         }
         lock.withLock { alive = false }
