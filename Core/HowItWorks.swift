@@ -8,6 +8,12 @@ struct HowItWorks: Equatable {
     var kind: String
     var idea: String
     var reading: String
+    /// A table after the idea, its first row the heading, and what follows it.
+    var table: [Row] = []
+    var more = ""
+    var readingTitle = "How the app reads it"
+
+    struct Row: Equatable { var what: String, value: String }
 
     /// What has been received counts more than what usually is on a frequency.
     static func of(_ s: Signal, read: Message.Kind?, guidance: Guidance?, picture: Picture?) -> HowItWorks {
@@ -320,6 +326,32 @@ struct HowItWorks: Equatable {
         idea: "All of this is in the air around your antenna at the same time, day and night. But a receiver hears only a small piece of it at once, less than a hundredth of the whole. So the diary isn’t complete. It tells what was sent while the receiver happened to be there.\n\nHow often something can be heard decides how long to wait for it. Planes send twice a second, so a few seconds are enough. A thermometer sends about once a minute, so the receiver has to stay that long. People talk whenever they like.",
         reading: "The receiver goes round: planes, voices, messages, sensors, new signals, ships, beacons, radio stations. A round takes some minutes, and most of it goes to voices. Sensors, planes and ships have every other round, because they take long and come back anyway. In the round between, their time goes to voices. When somebody talks, it stays until they have finished, however long that takes, if you left that on. Switch off what doesn’t interest you, and the others have their turn more often. Stay Here keeps it with one of them, until you press Take Turns.\n\nOnly news gets a line in the diary: a thermometer when the temperature has changed, a station on FT8 when it wasn’t heard for six hours, a plane once an hour.\n\nThe lines stay as long as your recordings. Only those about cars are gone when you quit. Planes and ships want everybody to know where they are, but nobody who drives by knows that their tyres can be heard.")
 
+    static let antenna = HowItWorks(name: "Your antenna", kind: "How long, at what angle, and where",
+        idea: "An antenna is a piece of metal in which passing waves stir a tiny current. It does that best when its length suits the wave. The usual antenna for these receivers has two arms, and each should be about a quarter of a wavelength. The wavelength in metres is 300 divided by the frequency in MHz. An arm comes out a little shorter than the exact quarter: about 7,100 divided by the frequency, in centimetres.",
+        reading: "The app can’t see your antenna, but it lets you compare. On the Aircraft page, press Stay Here and wait ten minutes. Note how many planes it hears and how far away the farthest is. Then change one thing, the length, the angle or the place, and do it again. The Strength column says by how many dB each plane stands above the noise, and 3 dB more is twice as strong.\n\nTo learn whether a signal comes from outside at all, unplug the antenna. What stays is made in the receiver or the computer.",
+        table: [Row(what: "To hear", value: "Each arm"),
+                Row(what: "Planes, 1090 MHz", value: "6.5 cm"),
+                Row(what: "Sensors, 868 MHz", value: "8 cm"),
+                Row(what: "Sensors and remotes, 433 MHz", value: "16.5 cm"),
+                Row(what: "Ships, 156 to 162 MHz", value: "45 cm"),
+                Row(what: "Radio amateurs, 145 MHz", value: "49 cm"),
+                Row(what: "Weather satellites, 137 MHz", value: "53 cm"),
+                Row(what: "Pilots, 118 to 137 MHz", value: "57 cm"),
+                Row(what: "FM radio, 88 to 108 MHz", value: "71 cm"),
+                Row(what: "CB radio, 27 MHz", value: "2.6 m")],
+        more: """
+        Within a tenth either way is close enough. For receiving, the wrong length costs less than you’d think: a few dB, which a strong signal doesn’t notice. It counts for weak ones, such as planes far away, a satellite low over the horizon or a CB station across town. No single length suits everything the app goes round, from 27 to 1090 MHz, so set it for what you care about most. Around 50 cm an arm is a good middle for pilots, ships and radio amateurs. Many kits come with a short pair of arms and a long pair: the short pair is for sensors and planes.
+
+        Stand it upright. The antennas of planes, ships, walkie-talkies, CB radios and most radio amateurs are upright too, so their waves are vertical, and an antenna turned the same way often hears them ten times stronger than one lying flat. Upright, it hears all around equally well.
+
+        Weather satellites are the exception. They pass overhead, where an upright antenna hears least. For them, lay it flat, open the arms to a V of about 120°, 53 cm each, and turn it so that it lies north and south. Never fold the arms towards each other into a narrow V: the closer they come, the more the two cancel out.
+
+        Where it stands counts more than all of this. Higher is better, at a window better than behind a wall, and outside better than in. Metal blinds, coated glass and concrete with steel in it hold a lot back. Keep it away from the computer, USB 3 ports and cables, chargers and LED lamps, which all send noise across the dial. Use a cable rather than plugging the receiver in right beside the Mac.
+
+        Short wave, below 30 MHz, wants much more: a wire of 5 to 10 metres, out of a window or along a fence, does far better than any telescopic arms.
+        """,
+        readingTitle: "What the app shows")
+
     static let reach = HowItWorks(name: "How far waves travel", kind: "Straight, along the ground, or by way of the sky",
         idea: "Above about 30 MHz a wave travels nearly straight, like light. You receive what your antenna could see if nothing were in the way. The Earth is round, so a transmitter on a mast of 100 m is below your horizon after some 50 km. A plane at cruising height can be heard over 400 km, and a satellite over thousands.\n\nBelow that, waves have two more ways. Long and medium waves follow the ground for hundreds of kilometres. Short waves go up to the ionosphere, layers high in the air that the sun has charged, and come down again far away, sometimes after several such jumps. So what you hear changes with the hour, the season and the spots on the sun. Towards noon the higher short waves go farthest. After dark it’s the lower ones, and medium wave stations from far away appear.",
         reading: "The app knows the frequency, so it knows how a signal most likely came, and sorts its pages by that. 30 MHz is a rule of thumb and not a border. CB radio at 27 MHz is mostly the neighbourhood, but on some days it’s another continent, and in some weather FM stations from several hundred kilometres away come in.\n\nWireless thermometers and tyres send with a few thousandths of a watt, from inside a house or a wheel. That ends after a hundred metres or so.\n\nPeople and computers use every kind of wave, so those pages have signals from near and far.")
@@ -330,7 +362,7 @@ struct HowItWorks: Equatable {
 
     /// Everything the app can explain, for the page where it's all together.
     static let groups: [(name: String, all: [HowItWorks])] = [
-        ("The air and the receiver", [reach, plan, finding, ownTone, unknown]),
+        ("The air and the receiver", [reach, antenna, plan, finding, ownTone, unknown]),
         ("Voices and radio stations", [radio, broadcast, dab, narrow, citizens, sideband, repeater, digitalVoice, morse]),
         ("Aircraft and ships", [planes, airband, airport, acars, vor, landing, beacon, ships, navtex]),
         ("Satellites and pictures", [orbits, weatherSatellite, sstv, weatherMap]),

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- How It Works has a page about your antenna: how long the arms should be for each band, how to stand it, where to put it, and how to compare one setup with another. It is on sdrspy.com/antenna too.
 - What the receiver takes turns between is shown and switched in the sidebar, no longer in chips at the top. A row left out says "off" with a + to take it back; pointing at one in the round shows a × to leave it out. Aircraft and Ships switch the planes or ships and the voices of pilots or sailors together, CB radio its channels, People talking the ham bands and services. The strip at the top keeps one line: Scan, Bookmarks or Live, the receiver, and how the last minutes were shared. Beacons, radio stations and People talking now have the bar that says whether the receiver comes there.
 - Planes stay in the aircraft list for an hour. Once one hasn't been heard for five minutes, it is greyed, moves to the end of the list with when it was last seen, and leaves the map unless you pick it. The counts and the nearest plane on Today are of those still around.
 - Now comes before Today in the sidebar.

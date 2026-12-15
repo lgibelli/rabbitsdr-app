@@ -240,7 +240,7 @@ struct HowItWorksPage: View {
 
     var body: some View {
         let q = model.query.trimmingCharacters(in: .whitespaces).lowercased()
-        let groups = HowItWorks.groups.map { g in (name: g.name, all: g.all.filter { h in q.isEmpty || [h.name, h.kind, h.idea, h.reading].contains { $0.lowercased().contains(q) } }) }.filter { !$0.all.isEmpty }
+        let groups = HowItWorks.groups.map { g in (name: g.name, all: g.all.filter { h in q.isEmpty || [h.name, h.kind, h.idea, h.more, h.reading].contains { $0.lowercased().contains(q) } }) }.filter { !$0.all.isEmpty }
         let shown = groups.flatMap(\.all).first { $0.name == chosen } ?? groups.first?.all.first
         if let shown {
             HStack(spacing: 0) {
