@@ -14,14 +14,16 @@ final class FaxTests: XCTestCase {
         if abs(d - 260) < 7 { return 0 }
         return (1_400..<1_600).contains(x) && (60..<140).contains(y) ? 0.5 : 1
     }
-    private func receive(_ x: [Float], joins: Bool = true) -> (maps: [Picture], previews: Int) {
-        var maps: [Picture] = [], previews = 0
+    /// How many previews come depends on how fast the Mac draws them, because one is skipped while the last is still
+    /// being drawn. Late ones are those that came after a finished map.
+    private func receive(_ x: [Float], joins: Bool = true) -> (maps: [Picture], previews: Int, late: Int) {
+        var maps: [Picture] = [], previews = 0, late = 0
         let lock = NSLock(), fax = Fax(joins: joins, title: { _ in "A test" }) { d in
-            if case .picture(let p) = d { lock.withLock { if p.progress == 1 { maps.append(p) } else { previews += 1 } } }
+            if case .picture(let p) = d { lock.withLock { if p.progress == 1 { maps.append(p) } else { previews += 1; if !maps.isEmpty { late += 1 } } } }
         }
         for i in stride(from: 0, to: x.count, by: 480) { fax.feed(Array(x[i..<min(x.count, i + 480)]), at: Date()) }
         fax.finish()
-        return (maps, previews)
+        return lock.withLock { (maps, previews, late) }
     }
     private func noisy(_ x: [Float], _ level: Float) -> [Float] {
         var random = SystemRandomNumberGenerator()
@@ -43,8 +45,8 @@ final class FaxTests: XCTestCase {
 
     func testAMapIsDrawn() throws {
         let sound = Fax.sound(lines: 200, pixel: map)
-        let (maps, previews) = receive([Float](repeating: 0, count: 48_000) + noisy(sound, 0.3))
-        XCTAssertEqual(maps.count, 1); XCTAssertGreaterThan(previews, 5)
+        let (maps, previews, late) = receive([Float](repeating: 0, count: 48_000) + noisy(sound, 0.3))
+        XCTAssertEqual(maps.count, 1); XCTAssertGreaterThan(previews, 0); XCTAssertEqual(late, 0)
         let p = try XCTUnwrap(maps.first)
         XCTAssertEqual(p.width, width); XCTAssertEqual(p.height, 200, accuracy: 2); XCTAssertEqual(p.note, "A test")
         XCTAssertGreaterThan(right(p), 0.96)
@@ -164,7 +166,7 @@ final class FaxTests: XCTestCase {
         scanner.start(); defer { scanner.stop() }
         // Opening another page in the middle of it does no harm.
         Thread.sleep(forTimeInterval: 1); scanner.share([.pictures, .sensors])
-        let end = Date(timeIntervalSinceNow: 60)
+        let end = Date(timeIntervalSinceNow: 150)       // about 15 s on an idle Mac, 80 on a busy one; the visit ends 140 s after the slot began
         while Date() < end, lock.withLock({ maps.isEmpty }) { Thread.sleep(forTimeInterval: 0.1) }
         let first = try XCTUnwrap(lock.withLock { maps.first })
         XCTAssertEqual(first.hz, 7_878_100); XCTAssertEqual(first.map.height, 140, accuracy: 3); XCTAssertGreaterThan(right(first.map), 0.9)
