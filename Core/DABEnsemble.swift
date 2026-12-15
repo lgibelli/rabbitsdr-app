@@ -134,11 +134,17 @@ final class EnsembleDecoder {
     // MARK: The programmes
 
     private func listen(_ msc: [Float]) {
-        for (sid, c) in components where c.audio == 63 {
-            guard let sub = subchannels[c.subchannel], let p = sub.protection, sub.start + sub.size <= DAB.units else { continue }
-            if streams[c.subchannel]?.matches(sub.start, sub.size, p) != true { streams[c.subchannel] = PlusStream(start: sub.start, size: sub.size, protection: p) }
-            _ = sid
+        // What the air says can be wrong, or made to be: only DAB+ subchannels a station is on, side by side within the
+        // frame, are decoded. So the work never exceeds one whole frame's worth.
+        var taken = [Bool](repeating: false, count: DAB.units), wanted: Set<Int> = []
+        for id in Set(components.values.filter { $0.audio == 63 }.map(\.subchannel)).sorted() {
+            guard let sub = subchannels[id], let p = sub.protection, sub.size > 0, sub.start + sub.size <= DAB.units,
+                  !taken[sub.start..<(sub.start + sub.size)].contains(true) else { continue }
+            for u in sub.start..<(sub.start + sub.size) { taken[u] = true }
+            wanted.insert(id)
+            if streams[id]?.matches(sub.start, sub.size, p) != true { streams[id] = PlusStream(start: sub.start, size: sub.size, protection: p) }
         }
+        streams = streams.filter { wanted.contains($0.key) }
         let all = Array(streams.values)
         msc.withUnsafeBufferPointer { p in
             DispatchQueue.concurrentPerform(iterations: all.count) { k in
