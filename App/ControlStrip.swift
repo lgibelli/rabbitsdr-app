@@ -119,40 +119,69 @@ private struct ChipView: View {
     @State private var opens = false
 
     var body: some View {
-        Button { opens.toggle() } label: {
-            VStack(alignment: .leading, spacing: 3) {
-                Capsule().fill(chip.color.opacity(chip.state == .on ? 1 : 0.3)).frame(height: 3)
-                HStack(spacing: 5) {
-                    Text(chip.name).font(.callout.weight(.medium)).foregroundStyle(chip.state == .on ? .primary : .secondary)
-                    if chip.isNow, !chip.timed {
-                        Text("now").font(.caption.weight(.semibold)).foregroundStyle(ControlStrip.now)
-                    } else if chip.isNow, let since = model.turns.since {
-                        TimelineView(.periodic(from: .now, by: 1)) { t in
-                            Text("now, \(max(0, Int(t.date.timeIntervalSince(since)))) s").font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(ControlStrip.now)
+        let on = chip.state == .on
+        VStack(alignment: .leading, spacing: 3) {
+            // Lit while it's in the round, an empty outline while it's left out.
+            Capsule().fill(on ? chip.color : .clear).overlay { if !on { Capsule().strokeBorder(chip.color, lineWidth: 1) } }.frame(height: 3)
+            HStack(alignment: .top, spacing: 4) {
+                Button { opens.toggle() } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 5) {
+                            Text(chip.name).font(.callout.weight(.medium)).strikethrough(chip.state == .cannot)
+                            if chip.isNow, !chip.timed {
+                                Text("now").font(.caption.weight(.semibold)).foregroundStyle(ControlStrip.now)
+                            } else if chip.isNow, let since = model.turns.since {
+                                TimelineView(.periodic(from: .now, by: 1)) { t in
+                                    Text("now, \(max(0, Int(t.date.timeIntervalSince(since)))) s").font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(ControlStrip.now)
+                                }
+                            }
                         }
+                        Text(chip.state == .cannot ? "needs an RTL-SDR" : chip.place).font(.caption).foregroundStyle(.secondary)
+                    }
+                    .fixedSize()
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .help("\(chip.name): what it is, and whether the receiver takes turns with it")
+                .popover(isPresented: $opens, arrowEdge: .bottom) {
+                    switch chip.kind {
+                    case .job(let j): JobCard(job: j)
+                    case .place(let p): PlaceCard(place: p)
                     }
                 }
-                Text(chip.state == .cannot ? "needs an RTL-SDR" : chip.place).font(.caption).foregroundStyle(.secondary)
-            }
-            .fixedSize()
-            .padding(.horizontal, 7).padding(.top, 5).padding(.bottom, 6)
-            .background(chip.state == .on ? AnyShapeStyle(.quaternary.opacity(0.5)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 7))
-            .overlay {
-                RoundedRectangle(cornerRadius: 7).strokeBorder(chip.isNow ? AnyShapeStyle(ControlStrip.now) : AnyShapeStyle(.quaternary), lineWidth: chip.isNow ? 2 : chip.state == .on ? 0 : 1)
-            }
-            .opacity(waits && !chip.isNow ? 0.5 : 1)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .help("\(chip.name): what it is, and whether the receiver takes turns with it")
-        .popover(isPresented: $opens, arrowEdge: .bottom) {
-            switch chip.kind {
-            case .job(let j): JobCard(job: j)
-            case .place(let p): PlaceCard(place: p)
+                .accessibilityLabel(chip.name)
+                .accessibilityValue([chip.place, on ? "in the round" : chip.state == .off ? "left out" : "needs an RTL-SDR", chip.isNow ? "now" : ""].filter { !$0.isEmpty }.joined(separator: ", "))
+                if let flip {
+                    Button(action: flip) {
+                        Image(systemName: on ? "xmark" : "plus").font(.system(size: 8, weight: .bold))
+                            .frame(width: 16, height: 16)
+                            .foregroundStyle(on ? AnyShapeStyle(.secondary) : AnyShapeStyle(.white))
+                            .background(on ? AnyShapeStyle(.quaternary) : AnyShapeStyle(chip.color), in: .circle)
+                            .contentShape(.circle)
+                    }
+                    .buttonStyle(.plain)
+                    .help(on ? "Leave \(chip.name) out, so the others come round more often" : "Take turns with \(chip.name) again")
+                    .accessibilityLabel(on ? "Leave out \(chip.name)" : "Take turns with \(chip.name)")
+                }
             }
         }
-        .accessibilityLabel(chip.name)
-        .accessibilityValue([chip.place, chip.state == .on ? "in the round" : chip.state == .off ? "left out" : "needs an RTL-SDR", chip.isNow ? "now" : ""].filter { !$0.isEmpty }.joined(separator: ", "))
+        .fixedSize()
+        .padding(.horizontal, 6).padding(.top, 5).padding(.bottom, 6)
+        .background(on ? AnyShapeStyle(.quaternary.opacity(0.5)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 7))
+        .overlay {
+            if chip.isNow { RoundedRectangle(cornerRadius: 7).strokeBorder(ControlStrip.now, lineWidth: 2) }
+            else if !on { RoundedRectangle(cornerRadius: 7).strokeBorder(.secondary.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [3, 2])) }
+        }
+        .opacity(waits && !chip.isNow ? 0.5 : 1)
+    }
+
+    /// A job can be switched while its receiver can hear it; a place while voices are on.
+    private var flip: (() -> Void)? {
+        guard chip.state != .cannot else { return nil }
+        switch chip.kind {
+        case .job(let j): return model.canHear(j) ? { model.turn(j, on: !model.isOn(j)) } : nil
+        case .place(let p): return model.isOn(.voices) ? { if model.plan.places.contains(p) { model.plan.places.remove(p) } else { model.plan.places.insert(p) } } : nil
+        }
     }
 }
 
@@ -183,8 +212,8 @@ private struct BandChips: View {
 
     private func row(_ title: some View, @ViewBuilder _ chips: () -> some View) -> some View {
         HStack(alignment: .top, spacing: 8) {
-            title.frame(width: 70, alignment: .leading)
-            Flow(spacing: 5) { chips() }
+            title.frame(width: 64, alignment: .leading)
+            Flow(spacing: 4) { chips() }
         }
     }
 
@@ -198,7 +227,7 @@ private struct BandChips: View {
                 Button("Record Conversations") { model.chooseRecording(true) }.controlSize(.small).help("The receiver records whoever talks in these places. You can switch it off in Settings.")
             }
         }
-        .padding(.leading, 78)
+        .padding(.leading, 72)
     }
 
     /// The place of the conversation it's listening for now, if any.

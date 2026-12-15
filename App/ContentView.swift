@@ -135,8 +135,8 @@ private struct Sidebar: View {
         @Bindable var model = model
         let counts = model.counts, here = model.doing.flatMap(Self.page)
         List(selection: $model.page) {
-            Label("Today", systemImage: "sun.max").tag(AppModel.Page.today)
             Label("Now", systemImage: "book.pages").tag(AppModel.Page.now)
+            Label("Today", systemImage: "sun.max").tag(AppModel.Page.today)
             ForEach(Distance.allCases, id: \.self) { r in
                 Section { ForEach(Subject.all(r)) { row($0, counts, here) } } header: { HStack(spacing: 5) { Text(r.title); Text(r.hint).fontWeight(.regular).foregroundStyle(.tertiary) } }
             }
