@@ -348,6 +348,7 @@ final class RTLSource: RadioSource {
 
     func tune(_ hz: Double) { go(to: hz, wide: false) }
     func tuneToPlanes() -> Double? { go(to: ModeS.hz, wide: true); return astray ? nil : Self.rate }
+    func tuneWide(_ hz: Double) -> Double? { guard covers(hz) else { return nil }; go(to: hz, wide: true); return astray ? nil : Self.rate }
     private func go(to hz: Double, wide: Bool, adapts: Bool = true) {
         guard covers(hz) else { return }
         self.hz = hz; self.adapts = adapts

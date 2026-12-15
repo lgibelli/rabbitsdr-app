@@ -18,6 +18,7 @@ struct DetailView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     words(s, r)
+                    stations(s)
                     if DecodedView.suits(s, model) { part("What it says") { DecodedView(signal: s) } }
                     repeater(s, r)
                     part("Where it is on the dial") { BandStrip(signal: s) }
@@ -81,7 +82,7 @@ struct DetailView: View {
                 Text(text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 Text("Written down by the Mac, so expect mistakes.").font(.callout).foregroundStyle(.secondary)
             }
-        } else if let text = s.text, !text.isEmpty, !DecodedView.suits(s, model), !isRepeater(s, r) {
+        } else if let text = s.text, !text.isEmpty, s.ensemble == nil, !DecodedView.suits(s, model), !isRepeater(s, r) {
             part(s.mode == .wfm ? "What it sends as text" : "What was read") {
                 Text(s.mode == .cw ? text : text.onOneLine).font(s.mode == .cw ? .body.monospaced() : .body).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
@@ -89,6 +90,36 @@ struct DetailView: View {
         if s.mode == .wfm, let about = s.about, let line = about.line(at: Date()) {
             let urgent = [.alarm, .traffic].contains(about.current(at: Date()))
             Text(line).foregroundStyle(urgent ? .primary : .secondary).fontWeight(urgent ? .semibold : .regular).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    // MARK: Digital radio
+
+    @ViewBuilder private func stations(_ s: Signal) -> some View {
+        if s.band == Detector.dabBand {
+            part("Its stations") {
+                if let e = s.ensemble, !e.stations.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(e.stations) { station in
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                    Text(station.name ?? "Name not read yet").fontWeight(.semibold).foregroundStyle(station.name == nil ? .secondary : .primary)
+                                    Text([station.plus.map { $0 ? "DAB+" : "DAB" }, station.kbps.map { "\($0) kbit/s" }].compactMap { $0 }.joined(separator: ", "))
+                                        .font(.callout).foregroundStyle(.secondary)
+                                }
+                                if let playing = station.nowPlaying { Text(playing).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
+                            }
+                        }
+                    }
+                    Text((s.said.map { "Read at \(clock($0)). " } ?? "") + "What a station says is playing is its own text; not all send one, and the old DAB ones aren’t read. The sound can’t be played.")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text(model.receiver == .rtlsdr
+                         ? "Not read yet. When the receiver takes its turn at radio stations, it stays with one block for up to 25 seconds and reads the names, every quarter of an hour at most."
+                         : "The Airspy HF+ takes in 0.77 MHz at once, too little for a block of 1.5 MHz, so it can’t read the names here. An RTL-SDR can.")
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
         }
     }
 

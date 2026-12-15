@@ -38,6 +38,8 @@ struct Signal: Identifiable, Codable, Equatable {
     var names: [String: Int]?
     /// FM only: kind of programme, traffic news, other frequencies.
     var about: StationInfo?
+    /// DAB only: the name of the block, and its stations.
+    var ensemble: Ensemble?
     /// Aircraft navigation only: where the receiver is, as seen from there, when it was measured last.
     var guidance: Guidance?
     /// When that was.
@@ -362,6 +364,7 @@ struct Detector {
         return out.filter { d in !out.contains { $0.mode != .cw && $0.snr > d.snr + 20 && abs($0.hz - d.hz) < 1_500 } }
     }
 
+    static let dabBand = "DAB digital radio"
     /// DAB fills 1.536 MHz evenly, so its level alone looks like a raised noise floor. What gives a
     /// block away is the narrow empty gap that separates it from the next one.
     private func dab() -> [Detection] {
@@ -373,7 +376,7 @@ struct Detector {
                 return dB(mean(inside, width: 60_000) / mean(gap, width: 80_000))
             }.max()
             guard let contrast, contrast > 5 else { return nil }
-            return Detection(hz: block.hz, mode: .none, name: "DAB block \(block.name)", band: "DAB digital radio",
+            return Detection(hz: block.hz, mode: .none, name: "DAB block \(block.name)", band: Self.dabBand,
                              category: .radio, snr: contrast, bare: false, tolerance: 100_000)
         }
     }

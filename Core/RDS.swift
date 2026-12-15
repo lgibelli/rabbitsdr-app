@@ -251,6 +251,8 @@ final class RDS {
 
     /// The character set of RDS: ASCII, with its own upper half.
     private static let upper = Array("áàéèíìóòúùÑÇŞβ¡Ĳâäêëîïôöûüñçşǧıĳªα©‰Ǧěňőπ€£$←↑→↓º¹²³±İńűµ¿÷°¼½¾§ÁÀÉÈÍÌÓÒÚÙŘČŠŽÐĿÂÄÊËÎÏÔÖÛÜřčšžđŀÃÅÆŒŷÝÕØÞŊŔĆŚŹŦðãåæœŵýõøþŋŕćśźŧ")
+    /// DAB shares the upper half from 0xA0.
+    static func latin(_ bytes: [UInt8]) -> String? { string(bytes) }
     private static func string(_ bytes: [UInt8]) -> String? {
         let s = String(bytes.map { b -> Character in
             b >= 0x80 ? (Int(b) - 0x80 < upper.count ? upper[Int(b) - 0x80] : " ") : b >= 0x20 && b < 0x7F ? Character(UnicodeScalar(b)) : " "

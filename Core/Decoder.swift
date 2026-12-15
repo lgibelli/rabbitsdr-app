@@ -112,6 +112,8 @@ enum Decoded {
     case ticking(TimeSignal.State)
     /// Its strength, ten times a second.
     case beat(ClockCheck.Beat)
+    /// The names in a DAB block, and what its stations say is playing.
+    case ensemble(Ensemble)
 }
 
 /// Turns one kind of transmission into something readable. Fed with every 10 ms block of a signal.

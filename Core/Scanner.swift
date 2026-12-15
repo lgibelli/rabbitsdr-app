@@ -208,7 +208,7 @@ final class Scanner {
         if isOn(.messages), !digitalVisit() { return false }
         if isOn(.voices), !lookAtRepeaters() { return false }
         if isOn(.beacons) { guard satelliteLook(), beaconTurn(), !isOn(.voices) || lookAtRepeaters() else { return false } }
-        if isOn(.stations), !recordNext() { return false }
+        if isOn(.stations) { guard recordNext(), dabVisit() else { return false } }
         return true
     }
 
@@ -352,6 +352,11 @@ final class Scanner {
         case .beacon(let call, let h):
             s.text = "\(call), \(BeaconProject.stations.first { $0.call == call }?.country ?? "")"
             s.snr = h.snr
+        case .ensemble(let e):
+            s.ensemble = e
+            if let name = e.name { s.station = name }
+            let names = e.stations.compactMap(\.name)
+            if !names.isEmpty { s.text = "\(names.count) \(names.count == 1 ? "station" : "stations"): " + names.joined(separator: ", ") }
         }
         guard !s.isByHand else { if byHand?.hz == s.hz { byHand = s }; return }
         s.lastSeen = Date()
@@ -488,6 +493,34 @@ final class Scanner {
             // Unidentified hum is worth a look by the decoders, but not a recording of its own.
             if ![.other, .cb].contains(s.category) || s.station != nil { archive(sound, .visit, of: s, from: start) }
         }
+        return true
+    }
+
+    // MARK: Digital radio
+
+    static let dabNames = "DAB station names"
+    private var ensembleRead: [Double: Date] = [:]
+    /// Reads the names in one DAB block a round, and what its stations say is playing; each block again after a quarter
+    /// of an hour. Only a receiver wide enough for a whole block can. It stays until all of it is in, 25 s at most.
+    private func dabVisit() -> Bool {
+        let now = Date()
+        let due = signals.values.filter { $0.band == Detector.dabBand && now.timeIntervalSince(ensembleRead[$0.hz] ?? .distantPast) > 900 }
+        guard !interrupted, !digitalOnly, let block = due.max(by: { $0.snr < $1.snr }), let rate = source.tuneWide(block.hz) else { return true }
+        ensembleRead[block.hz] = now
+        callbacks.activity(.decoding(block.hz, Self.dabNames), nil)
+        let demodulator = DABDemodulator(rate: rate), decoder = EnsembleDecoder()
+        while !interrupted {
+            guard let x = source.read() else { return false }
+            for f in demodulator.feed(x) { decoder.take(f) }
+            let t = Date().timeIntervalSince(now), e = decoder.ensemble
+            if t > 5, decoder.goodBlocks == 0 { break }
+            let complete = !e.stations.isEmpty && e.stations.allSatisfy { $0.name != nil && ($0.plus != true || $0.nowPlaying != nil) }
+            if t > 25 || (t > 6 && complete) { break }
+        }
+        guard decoder.goodBlocks > 0 else { return true }
+        take(.ensemble(decoder.ensemble), from: block)
+        callbacks.decoded(signals[block.id] ?? block, .ensemble(decoder.ensemble))
+        publish()
         return true
     }
 

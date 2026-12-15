@@ -19,6 +19,9 @@ protocol RadioSource: AnyObject {
     /// Tunes to 1090 MHz, where aircraft send pulses of half a microsecond. From then on `read` delivers as many samples
     /// a second as this says, until `tune` is called again. Nil if it can't be reached.
     func tuneToPlanes() -> Double?
+    /// Tunes to the middle of a DAB block. From then on `read` delivers everything, as many samples a second as this
+    /// says, until `tune` is called again. Nil if this receiver is too narrow for a block of 1.5 MHz, or can't reach it.
+    func tuneWide(_ hz: Double) -> Double?
     /// Stops the receiver from turning itself up and down, until it's tuned again. What `read` delivers stays as large as
     /// it was, so that strengths can be compared. False if this receiver can't do that.
     func turn(to reach: Reach) -> Bool
@@ -32,6 +35,7 @@ extension RadioSource {
     func interrupt() {}
     func tuneToGadgets(_ band: GadgetBand) -> Bool { band == .mhz433 && tuneToSensors(converted: nil) }
     func tuneToPlanes() -> Double? { nil }
+    func tuneWide(_ hz: Double) -> Double? { nil }
     func turn(to reach: Reach) -> Bool { false }
     var crystal: Double? { nil }
     func covers(_ hz: Double) -> Bool { coverage.contains { $0.contains(hz) } }

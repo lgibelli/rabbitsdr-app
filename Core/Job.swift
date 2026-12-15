@@ -22,6 +22,7 @@ enum Job: String, CaseIterable, Identifiable {
     static func of(_ a: Scanner.Activity) -> Job? {
         switch a {
         case .turn(let j): j
+        case .decoding(_, Scanner.dabNames): .stations
         case .decoding(_, let what): ["FT8", "WSPR", "APRS", "ACARS", "what somebody types", "safety messages for ships", "the weather service’s teletype"].contains(what) ? .messages : what.contains("satellite") || what == "a weather map" ? .pictures : .beacons
         case .patrolling, .following: .voices
         case .sweeping: .sweep

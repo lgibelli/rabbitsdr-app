@@ -564,7 +564,8 @@ final class AppModel {
         picked = s; pickedID = nil
         if s.loop == nil { listen(s) } else if playing == .loop, current?.id == s.id { stopPlaying() } else { playLoop(s) }
     }
-    func canOpen(_ s: Signal) -> Bool { s.loop != nil || s.playable && running }
+    /// A DAB block opens to show its stations, though it can't be played.
+    func canOpen(_ s: Signal) -> Bool { s.loop != nil || s.playable && running || s.band == Detector.dabBand }
 
     func playLoop(_ s: Signal) {
         let again = repeatsIn(Subject.of(s))
@@ -802,7 +803,7 @@ final class AppModel {
             }
         case .guidance(let g): guidance[s.id] = g
         case .clock(let t): clock = (t, Date().timeIntervalSince(t)); tell { [place] in $0.heardClock(t, s, from: place, at: Date()) }
-        case .navy: break
+        case .navy, .ensemble: break        // what a DAB block carries comes with the signal
         case .ticking(let t): ticking[s.id] = (t, Date())
         case .beat(let b): strip.add(b, of: s.id)
         case .beacon(let call, let h): project[call] = h; tell { [place] in $0.heard(call, h, from: place, at: Date()) }; if !isDemo { try? JSONEncoder().encode(project).write(to: savedProject, options: .atomic) }

@@ -479,7 +479,8 @@ struct SignalRow: View {
             .buttonStyle(.plain).disabled(!model.canOpen(s))
             .accessibilityLabel("\(s.loop.map { "\(replays ? "Stop" : "Play") \(length($0.seconds)) recorded of" } ?? "Tune in to") \(megahertz(s.hz)), \(mark?.name ?? s.station ?? s.name), " + (s.isAway ? "not received lately" : "\(Int(s.snr)) dB, heard \(ago(s.lastSeen))"))
             .help(s.loop.map { "Play the last \(length($0.seconds)) heard. They may come from several visits, the latest at \(clock($0.recorded))." }
-                  ?? (s.playable ? "Nothing recorded here, so a click tunes in" : "DAB blocks are 1.5 MHz wide; this receiver hears 0.77 MHz at once"))
+                  ?? (s.playable ? "Nothing recorded here, so a click tunes in" : s.ensemble != nil ? "Show its stations and what they say is playing. DAB can’t be played."
+                      : model.receiver == .rtlsdr ? "Its stations are read when the receiver comes by. DAB can’t be played." : "DAB blocks are 1.5 MHz wide; this receiver hears 0.77 MHz at once"))
             Group {
                 if live { Button("Stop", systemImage: "stop.fill") { model.stopPlaying() }.help("Stop listening here") }
                 else if s.playable { Button("Tune In", systemImage: "antenna.radiowaves.left.and.right") { model.listen(s) }.disabled(!model.running).help("Go to this frequency and listen live") }
