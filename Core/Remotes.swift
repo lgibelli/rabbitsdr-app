@@ -34,25 +34,28 @@ struct Press: Equatable {
 /// A remote control heard in this run of the app. Its code isn't here, only what kind it is.
 struct Remote: Identifiable {
     let id: String, name: String, press: Press
-    var hz: Double, snr: Float, presses: [Date], lastSeen: Date
-    /// A, B, … Z, then AA, AB, …
+    var hz: Double, snr: Float, presses: Int, lastSeen: Date
+    /// A, B, … Z, then AA, AB, … ZZ, then AAA, and so on without end.
     static func letter(_ n: Int) -> String {
-        let a = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
-        return n < 26 ? String(a[n]) : String(a[n / 26 - 1]) + String(a[n % 26])
+        var n = max(0, n) + 1, s = ""
+        while n > 0 { n -= 1; s = String(Character(UnicodeScalar(UInt8(65 + n % 26)))) + s; n /= 26 }
+        return s
     }
 }
 
 /// The remotes heard in this run of the app. Nothing of it is kept.
 struct RemoteLog {
     private(set) var all: [Remote] = []
-    private var lone: (key: String, time: Date)?
+    private var lone: (key: String, time: Date)?, named = 0
+    /// Somebody sending many different codes mustn't fill the memory: the remote heard longest ago goes first.
+    static let most = 50
 
     /// The remote that was pressed, or nil while a code that came once waits for a second copy. While a button is held,
     /// the code goes out again and again, also in several bursts: those within two seconds are one press.
     mutating func add(_ p: Press, _ b: Burst) -> Remote? {
         let key = "\(p.kind) \(p.bits) \(p.print) \(Int(b.centre))"
         if let i = all.firstIndex(where: { $0.id == key }) {
-            if b.time.timeIntervalSince(all[i].lastSeen) > 2 { all[i].presses.append(b.time) }
+            if b.time.timeIntervalSince(all[i].lastSeen) > 2 { all[i].presses += 1 }
             all[i].lastSeen = b.time; all[i].snr = b.snr; all[i].hz = b.hz
             return all[i]
         }
@@ -61,7 +64,9 @@ struct RemoteLog {
             lone = (key, b.time)
             guard let before, before.key == key, b.time.timeIntervalSince(before.time) < 1 else { return nil }
         }
-        all.append(Remote(id: key, name: "Remote " + Remote.letter(all.count), press: p, hz: b.hz, snr: b.snr, presses: [b.time], lastSeen: b.time))
+        if all.count >= Self.most, let i = all.indices.min(by: { all[$0].lastSeen < all[$1].lastSeen }) { all.remove(at: i) }
+        all.append(Remote(id: key, name: "Remote " + Remote.letter(named), press: p, hz: b.hz, snr: b.snr, presses: 1, lastSeen: b.time))
+        named += 1
         return all.last
     }
 }

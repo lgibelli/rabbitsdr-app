@@ -29,11 +29,24 @@ final class RemotesTests: XCTestCase {
         func burst(_ s: Double, centre: Double = GadgetBand.mhz315.rawValue) -> Burst { Burst(pulses: [], time: start + s, snr: 20, offset: 0, centre: centre) }
         XCTAssertNil(log.add(presses[0], burst(0)))
         XCTAssertEqual(log.add(presses[1], burst(0.06))?.name, "Remote A")
-        XCTAssertEqual(log.add(presses[2], burst(0.12))?.presses.count, 1)
-        XCTAssertEqual(log.add(presses[0], burst(30))?.presses.count, 2)
+        XCTAssertEqual(log.add(presses[2], burst(0.12))?.presses, 1)
+        XCTAssertEqual(log.add(presses[0], burst(30))?.presses, 2)
         // The same code at another frequency is another remote, and a lone copy of it isn't one yet.
         XCTAssertNil(log.add(presses[0], burst(31, centre: GadgetBand.mhz433.rawValue)))
         XCTAssertEqual(log.all.count, 1)
+    }
+
+    func testManyRemotesNeitherRunOutOfNamesNorFillTheMemory() {
+        XCTAssertEqual([0, 25, 26, 27, 701, 702].map(Remote.letter), ["A", "Z", "AA", "AB", "ZZ", "AAA"])
+        var log = RemoteLog()
+        let start = Date()
+        for k in 0..<2_000 {
+            let p = Press(kind: .fixed, bits: 24, chip: "", print: k, copies: 3)
+            XCTAssertNotNil(log.add(p, Burst(pulses: [], time: start + Double(k), snr: 20, offset: 0)))
+        }
+        XCTAssertEqual(log.all.count, RemoteLog.most)
+        XCTAssertEqual(log.all.last?.name, "Remote " + Remote.letter(1_999))
+        XCTAssertEqual(log.all.first?.name, "Remote " + Remote.letter(2_000 - RemoteLog.most))
     }
 
     func testTheButtonsOfOneRemoteAreOneRemote() throws {

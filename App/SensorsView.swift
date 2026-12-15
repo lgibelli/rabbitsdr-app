@@ -147,7 +147,7 @@ private struct RemoteRow: View {
             }
             Spacer()
             Text("\(Int(remote.snr)) dB").monospacedDigit()
-            Text(remote.presses.count == 1 ? "once" : "\(remote.presses.count) times").foregroundStyle(.secondary).frame(width: 70, alignment: .trailing)
+            Text(remote.presses == 1 ? "once" : "\(remote.presses) times").foregroundStyle(.secondary).frame(width: 70, alignment: .trailing)
             Since(date: remote.lastSeen) { Text(ago(remote.lastSeen)) }.foregroundStyle(.secondary).frame(width: 92, alignment: .trailing)
         }
         .padding(.vertical, 8)
