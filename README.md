@@ -143,4 +143,8 @@ Sensors of the Nexus, Rubicson, Prologue, GT-WT-02, inFactory, LaCrosse TX141 (a
 
 SDRSpy is under the [Apache License 2.0](LICENSE). It includes [libairspyhf](https://github.com/airspy/airspyhf), under the BSD 3-Clause License, the decoder of [ft8_lib](https://github.com/kgoba/ft8_lib), under the MIT License, and the neural network [DPDFNet](https://github.com/ceva-ip/DPDFNet), under the Apache License 2.0; see [THIRD-PARTY.txt](THIRD-PARTY.txt).
 
-What you may listen to, record or share depends on the law where you are.
+SDRSpy is made by Luca Gibelli, [IU1AMD](https://www.qrz.com/db/IU1AMD). 73!
+
+## The law
+
+The law about listening differs from country to country. In many places anyone may listen to broadcasts, radio amateurs and weather services, but not to every conversation, and some countries forbid recording or passing on what wasn’t meant for the public. SDRSpy records and writes down conversations by itself; you can switch that off in the receiver’s plan. Please check what applies where you are. The app says so once, at the first start.

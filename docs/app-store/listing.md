@@ -57,7 +57,9 @@ Apple's search doesn't read it, but Google does, and people decide by it. So it 
 > • A Mac with Apple silicon.
 > No receiver yet? Choose Receiver, Open Demo, to try every page with made-up stations.
 >
-> SDRSpy is free and open source, under the Apache License 2.0. It is an independent project, not made or endorsed by Airspy or the makers of RTL-SDR receivers.
+> SDRSpy is free and open source, under the Apache License 2.0. It is an independent project, not made or endorsed by Airspy or the makers of RTL-SDR receivers. Made by Luca Gibelli, IU1AMD.
+>
+> The law about listening differs from country to country. In many places anyone may listen to broadcasts, radio amateurs and weather services, but not to every conversation, and some countries forbid recording or passing on what wasn’t meant for the public. Please check what applies where you are.
 >
 > Some radio services may not be listened to or recorded everywhere. Please check the rules of your country.
 

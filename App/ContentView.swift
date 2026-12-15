@@ -4,6 +4,8 @@ struct ContentView: View {
     @Environment(AppModel.self) private var model
     @State private var frequency = ""
 
+    @AppStorage("toldAboutTheLaw") private var told = false
+
     var body: some View {
         @Bindable var model = model
         NavigationSplitView {
@@ -42,6 +44,7 @@ struct ContentView: View {
             }
             .searchable(text: $model.query, prompt: "Name, band or frequency")
         }
+        .sheet(isPresented: Binding { !told } set: { if !$0 { told = true } }) { LawNotice { told = true } }
     }
 
     @ViewBuilder private var page: some View {
@@ -85,6 +88,23 @@ struct ContentView: View {
             if case .stopped(let why) = model.activity, !why.isEmpty { Text(why) }
             Text("It starts by itself and needs about two minutes to look at everything it can receive.")
         } actions: { Button("Try the demo") { model.start(demo: true) } }
+    }
+}
+
+/// Once, at the first start: what may be received is up to the law of each country, and the app records by itself.
+private struct LawNotice: View {
+    let done: () -> Void
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Before you listen").font(.title2.weight(.semibold))
+            Text("The law about listening differs from country to country. In many places anyone may listen to broadcasts, radio amateurs and weather services, but not to every conversation, and some countries forbid recording or passing on what wasn’t meant for the public.")
+            Text("SDRSpy records and writes down conversations by itself. You can switch that off in the receiver’s plan, which opens from the status at the top of the window.")
+            Text("Please check what applies where you are.")
+            HStack { Spacer(); Button("OK", action: done).keyboardShortcut(.defaultAction) }.padding(.top, 4)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(24).frame(width: 440)
+        .interactiveDismissDisabled()
     }
 }
 

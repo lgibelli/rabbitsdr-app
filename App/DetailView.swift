@@ -51,8 +51,8 @@ struct DetailView: View {
                 Text(megahertz(s.hz)).font(.title.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7).textSelection(.enabled)
                 BookmarkButton(signal: s).font(.title3)
                 Spacer(minLength: 4)
-                if let r { ShareLink(item: model.file(r)) { Label("Share", systemImage: "square.and.arrow.up") }.labelStyle(.iconOnly).buttonStyle(.borderless) }
-                else if s.loop != nil, !s.isByHand { ShareLink(item: model.loopFile(s)) { Label("Share", systemImage: "square.and.arrow.up") }.labelStyle(.iconOnly).buttonStyle(.borderless) }
+                if let r { ShareLink(item: model.file(r)) { Label("Share", systemImage: "square.and.arrow.up") }.labelStyle(.iconOnly).buttonStyle(.borderless).help("Share the recording. Many countries forbid passing on conversations that weren’t meant for the public, so check the law where you are.") }
+                else if s.loop != nil, !s.isByHand { ShareLink(item: model.loopFile(s)) { Label("Share", systemImage: "square.and.arrow.up") }.labelStyle(.iconOnly).buttonStyle(.borderless).help("Share the recording. Many countries forbid passing on conversations that weren’t meant for the public, so check the law where you are.") }
                 Button("Close", systemImage: "xmark") { model.pick(nil) }.labelStyle(.iconOnly).buttonStyle(.borderless).help("Close this column. What plays stops.")
             }
             Text(name(s, r)).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
