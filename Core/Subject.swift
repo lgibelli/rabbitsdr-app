@@ -23,7 +23,7 @@ enum Subject: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .sensors: "Sensors nearby"
+        case .sensors: "Sensors and remotes"
         case .localRadio: "Local radio"
         case .cb: "CB radio"
         case .aircraft: "Aircraft"

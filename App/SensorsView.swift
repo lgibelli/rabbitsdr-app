@@ -25,7 +25,7 @@ struct SensorsView: View {
             converter
             if model.sensors.isEmpty, model.strangers.isEmpty, model.cars.isEmpty, model.remotes.isEmpty {
                 ContentUnavailableView(model.listeningForSensors ? "Waiting for a transmission" : "Nothing heard yet", systemImage: "thermometer.medium",
-                                       description: Text("Most thermometers send every 30 to 60 seconds. Some tyres send every minute or two, others only while the car moves."))
+                                       description: Text("Most thermometers send every 30 to 60 seconds. Some tyres send every minute or two, others only while the car moves. Remotes send only while somebody presses a button."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else { list }
         }

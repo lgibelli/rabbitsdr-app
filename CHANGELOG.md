@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Remote controls of gates, garages and alarms, and doorbell buttons, appear under Sensors nearby: whether each sends a fixed or a rolling code, and how often it was pressed. The app never shows or keeps the code. Besides 433.92 MHz it now also listens at 868.3 MHz, used in Europe, and 315 MHz, used in America and Japan. A format it doesn't know shows its bits only once they have changed.
+- Remote controls of gates, garages and alarms, and doorbell buttons, appear under Sensors and remotes, as Sensors nearby is now called: whether each sends a fixed or a rolling code, and how often it was pressed. The app never shows or keeps the code. Besides 433.92 MHz it now also listens at 868.3 MHz, used in Europe, and 315 MHz, used in America and Japan. A format it doesn't know shows its bits only once they have changed.
 - The demo no longer loses the start of a transmission that begins exactly at the start of a block of samples.
 - A click on a message whose stations didn't say where they are no longer empties the messages map. The map keeps every station and says why those two aren't on it.
 - At the first start, a note that the law about listening differs from country to country, and that the app records conversations by itself. The About box names who made SDRSpy.
