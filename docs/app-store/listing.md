@@ -22,7 +22,7 @@ The name carries "SDR Radio Scanner" because people search for those words; the 
 
 Can be changed at any time without a new version.
 
-> Plug in a radio receiver and SDRSpy finds what is on the air around you: thermometers, planes, ships, satellites, radio amateurs, weather maps. In plain words. (159)
+> The radio that tunes itself. Plug in a receiver, and SDRSpy finds what’s on the air around you: thermometers, planes, ships, satellites, radio amateurs, weather maps. (166)
 
 ## Description (4000)
 
