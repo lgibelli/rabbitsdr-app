@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Under the dial of a navigation beacon, two bars move with the beam: the flash of the north signal, and how strong the beacon is at you. The delay between them is your direction.
 - The card of a plane can show its type, registration, owner, route and a photo, from adsbdb.com, adsb.lol and Planespotters.net, each named beside what it said. It is off until you ask, looks up only the plane you open, and keeps the answers for an hour.
 - The card of a radio amateur on the messages map, and a right-click on a message, lead to QRZ.com and PSK Reporter.
 - A click on a message no longer hides all the others. It shows its station on the map, whose card has Only Its Messages for when that is wanted.

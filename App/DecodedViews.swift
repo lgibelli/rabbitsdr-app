@@ -553,6 +553,7 @@ private struct GuidanceView: View {
             VStack(alignment: .leading, spacing: 10) {
                 VStack(spacing: 4) {
                     CompassView(degrees: degrees).frame(width: 224, height: 224)
+                    BeamLevels(degrees: degrees).frame(maxWidth: 300).padding(.top, 2)
                     Text("\(Int((Beam.turn * 30).rounded())) times slower than in reality").font(.caption).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity)
@@ -655,6 +656,40 @@ private struct CompassView: View {
             g.fill(circle(you, 7 + 9 * heard), with: .color(color.opacity(0.3 * heard)))
             g.fill(circle(you, 7), with: .color(color))
             g.draw(Text("You").font(.callout.weight(.semibold)), at: CGPoint(x: you.x + cos(a) * 24, y: you.y + sin(a) * 18))
+        }
+    }
+}
+
+/// What reaches the receiver at this moment of the turn, moving with the dial: the flash of the north signal, and how strong
+/// the beacon is in the receiver's direction. The time from one to the other is the bearing.
+private struct BeamLevels: View {
+    @Environment(\.accessibilityReduceMotion) private var isStill
+    let degrees: Double
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            TimelineView(.animation(minimumInterval: 1 / 30, paused: isStill)) { t in
+                let beam = isStill ? degrees : Beam.points(at: t.date.timeIntervalSinceReferenceDate)
+                VStack(alignment: .leading, spacing: 5) {
+                    row("North signal", Beam.flash(beam: beam).map { 1 - $0 } ?? 0, .secondary)
+                    row("Strength at you", Beam.strength(towards: degrees, beam: beam), Category.beacon.color)
+                }
+            }
+            Text("The north signal flashes as the beam passes north. The beacon is strongest at you \(Int(degrees.rounded()) % 360)° of the turn later, when the beam points at you: that delay is your direction.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("The beacon is strongest at you \(Int(degrees.rounded()) % 360)° after the north signal")
+    }
+    private func row(_ name: String, _ level: Double, _ color: Color) -> some View {
+        HStack(spacing: 8) {
+            Text(name).font(.caption).foregroundStyle(.secondary).frame(width: 92, alignment: .leading)
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.quaternary)
+                    Capsule().fill(color).frame(width: max(0, g.size.width * min(1, level)))
+                }
+            }
+            .frame(height: 8)
         }
     }
 }
