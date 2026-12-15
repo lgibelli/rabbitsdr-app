@@ -35,6 +35,21 @@ final class AppModel {
     var subject: Subject? { if case .subject(let s) = page { s } else { nil } }
 
     /// What the receiver is doing, in one line.
+    /// Whether the receiver scans by itself or somebody listens live. "Listening" is only ever said of the second.
+    var mode: ReceiverMode {
+        if !running { return .off }
+        if playing == .live, let c = current { return .live("\(megahertz(c.hz)) \(c.mode.title)") }
+        return paused ? .paused : .scanning
+    }
+    /// What goes beside `mode`.
+    var modeDetail: String {
+        switch mode {
+        case .live: "\(current.map { $0.isByHand || $0.title.isEmpty ? "Tuned by hand" : $0.title } ?? "Tuned by hand"). Scanning goes on when you stop."
+        case .paused: "Resume lets the receiver go on"
+        default: status
+        }
+    }
+
     var status: String {
         func mhz(_ hz: Double) -> String { hz < 1e6 ? megahertz((hz / 100).rounded() * 100) : "\(String(format: "%.1f", hz / 1e6)) MHz" }
         switch activity {
@@ -42,13 +57,13 @@ final class AppModel {
             if let p = firstSweep { return "First look around: \(Int(p * 100)) %, at \(mhz(hz))" }
             return "Looking for new signals at \(mhz(hz))"
         case .recording(let hz, let n): return "Recording \(n) \(n == 1 ? "signal" : "signals") near \(mhz(hz))"
-        case .patrolling(let hz): return plan.onlyMarks ? "Going round your bookmarks, at \(mhz(hz))" : "Listening for voices at \(mhz(hz))"
+        case .patrolling(let hz): return plan.onlyMarks ? "Going round your bookmarks, at \(mhz(hz))" : "Scanning for voices at \(mhz(hz))"
         case .following(let hz, let n): return "Recording \(n == 1 ? "a conversation" : "\(n) conversations") near \(mhz(hz))"
         case .decoding(let hz, let what): return "Reading \(what) at \(mhz(hz))"
         case .listening(let hz): return "You’re listening live at \(mhz(hz))"
-        case .sensors, .turn(.sensors): return "Listening for thermometers, tyres and remote controls"
-        case .crafts(.planes), .turn(.planes): return "Listening for planes at 1090 MHz"
-        case .crafts(.ships), .turn: return "Listening for ships at 162 MHz"
+        case .sensors, .turn(.sensors): return "Waiting for thermometers, tyres and remote controls"
+        case .crafts(.planes), .turn(.planes): return "Receiving planes at 1090 MHz"
+        case .crafts(.ships), .turn: return "Receiving ships at 162 MHz"
         case .idle: return "Waiting for the next turn"
         case .paused: return "Paused"
         case .stopped: return "The receiver is off"

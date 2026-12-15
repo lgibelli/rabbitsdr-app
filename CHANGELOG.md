@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The top of the window shows at a glance whether the receiver scans by itself, in a green moving badge, or you listen live, in a red one with the frequency, beside a Back to Scanning button. Only listening live is called listening: the scanner scans for voices, waits for sensors and receives planes and ships.
 - Conversations are recorded and written down only if you choose it. The first-start notice asks, with Listen Without Recording as the default, and the choice can be changed in Settings or the receiver’s plan. Until it is made, the receiver keeps no sound of a signal where people may talk, whatever starts it: not from the patrol, not from the 12-second visits, not from listening live. Broadcasts, beacons, messages and pictures are kept as before.
 - Remote controls of gates, garages and alarms, and doorbell buttons, appear under Sensors and remotes, as Sensors nearby is now called: whether each sends a fixed or a rolling code, and how often it was pressed. The app never shows or keeps the code. Besides 433.92 MHz it now also listens at 868.3 MHz, used in Europe, and 315 MHz, used in America and Japan. A format it doesn't know shows its bits only once they have changed.
 - The demo no longer loses the start of a transmission that begins exactly at the start of a block of samples.

@@ -32,6 +32,12 @@ struct ContentView: View {
                         }
                         .help("Type a frequency in MHz and press Return. The \(model.receiver.rawValue) hears " + model.receiver.coverage.map { String(format: "%g to %g", $0.lowerBound / 1e6, $0.upperBound / 1e6) }.joined(separator: " and ") + " MHz.")
                 }
+                if case .live = model.mode {
+                    ToolbarItem(placement: .navigation) {
+                        Button("Back to Scanning", systemImage: "antenna.radiowaves.left.and.right") { model.stopPlaying() }
+                            .buttonStyle(.borderedProminent).help("Stop listening live. The receiver goes on scanning by itself.")
+                    }
+                }
                 ToolbarItem {
                     if model.running {
                         Button(model.paused ? "Resume" : "Pause", systemImage: model.paused ? "play.fill" : "pause.fill") { model.togglePause() }.help(model.paused ? "Let the receiver go on" : "Let the receiver rest")
@@ -118,12 +124,12 @@ private struct StatusButton: View {
         @Bindable var model = model
         Button { model.showsPlan.toggle() } label: {
             HStack(spacing: 8) {
-                Circle().fill(!model.running ? AnyShapeStyle(.secondary) : model.paused ? AnyShapeStyle(.yellow) : AnyShapeStyle(.green)).frame(width: 8, height: 8)
-                Text(model.status).lineLimit(1).monospacedDigit().frame(width: 330, alignment: .leading)
+                ReceiverModeBadge(mode: model.mode)
+                Text(model.modeDetail).lineLimit(1).monospacedDigit().frame(width: 320, alignment: .leading)
             }
             .padding(.horizontal, 6)
         }
-        .help("What the receiver does, and what it takes turns between").accessibilityLabel("The receiver: \(model.status)")
+        .help("What the receiver does, and what it takes turns between").accessibilityLabel("The receiver: \(model.modeDetail)")
         .popover(isPresented: $model.showsPlan, arrowEdge: .bottom) { PlanView().frame(width: 380, height: 640) }
     }
 }
