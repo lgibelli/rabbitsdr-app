@@ -180,6 +180,11 @@ struct ChatterPlan: Codable, Equatable {
     var blocked: [Blocked] = []
     /// Constant transmissions the user wants anyway.
     var wanted: [Double] = []
+    /// Listens only at the bookmarks, like the memory scan of a scanner, and nowhere else.
+    var onlyMarks = false
+    /// The bookmarked frequencies where people talk. The app keeps them in step with the bookmarks, so they aren't saved here.
+    var marks: [Double] = []
+    enum CodingKeys: String, CodingKey { case isOn, places, staysUntilOver, blocked, wanted, onlyMarks }
 
     static let width = 4_000.0
     func blocks(_ hz: Double) -> Bool { blocked.contains { abs($0.hz - hz) < Self.width } }
@@ -196,19 +201,28 @@ struct ChatterPlan: Codable, Equatable {
         default: band.category == .ham && band.mode != .cw || band.name == "2 m satellites" ? .ham : nil
         }
     }
+    /// The modes people talk in.
+    static func talks(_ m: Mode) -> Bool { m == .am || m == .nfm || m == .usb || m == .lsb }
     func covers(_ d: Detection) -> Bool {
-        guard d.mode == .am || d.mode == .nfm || d.mode == .usb || d.mode == .lsb, let band = BandPlan.band(at: d.hz), let p = Self.place(band), places.contains(p) else { return false }
+        guard Self.talks(d.mode) else { return false }
+        if onlyMarks { return marks.contains { abs($0 - d.hz) < Self.width } && !blocks(d.hz) }
+        guard let band = BandPlan.band(at: d.hz), let p = Self.place(band), places.contains(p) else { return false }
         if let mark = BandPlan.landmark(near: d.hz), mark.isData, !mark.name.contains("SSTV") { return false }
         return !blocks(d.hz)
     }
     /// Where the repeaters are. Both sides of a conversation can be heard there, from far away and with little effort.
     func repeaters(among all: [Double]) -> [Double] {
-        guard places.contains(.ham) else { return [] }
+        guard places.contains(.ham), !onlyMarks else { return [] }
         let bands = BandPlan.bands.filter(\.isRepeaters)
         return all.filter { w in bands.contains { $0.range.upperBound > w - Detector.usable && $0.range.lowerBound < w + Detector.usable } }
     }
     /// Receiver windows that hold any of it.
     func windows(among all: [Double] = Scanner.windows) -> [Double] {
+        if onlyMarks {
+            // Each bookmark from the window nearest to it, so that none is looked at twice.
+            let near = Set(marks.compactMap { m in all.filter { abs($0 - m) < Detector.usable }.min { abs($0 - m) < abs($1 - m) } })
+            return all.filter(near.contains)
+        }
         let bands = BandPlan.bands.filter { b in Self.place(b).map(places.contains) == true }
         return all.filter { w in bands.contains { $0.range.upperBound > w - Detector.usable && $0.range.lowerBound < w + Detector.usable } }
     }
@@ -224,6 +238,7 @@ extension ChatterPlan {
         staysUntilOver = try c.decodeIfPresent(Bool.self, forKey: .staysUntilOver) ?? staysUntilOver
         blocked = try c.decodeIfPresent([Blocked].self, forKey: .blocked) ?? blocked
         wanted = try c.decodeIfPresent([Double].self, forKey: .wanted) ?? wanted
+        onlyMarks = try c.decodeIfPresent(Bool.self, forKey: .onlyMarks) ?? onlyMarks
     }
 }
 

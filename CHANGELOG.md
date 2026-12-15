@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Scan Bookmarks, on the Bookmarks page: the receiver goes round your bookmarks where people talk and records whoever does, like the memory scan of a scanner. Under Where to Listen, the voices can also be kept to the bookmarks while the receiver takes turns.
+- A click on what the receiver does, at the top of the window, opens its plan as a panel, on every page. Now shows the diary alone, over the whole width.
 - A new icon: three rings of distance around your antenna, with something on each, as in the sidebar: close by, in line of sight, over the horizon.
 - Ready for the Mac App Store: the privacy manifest Apple asks for, and the store's texts in docs/app-store.
 - Tells by itself whether CB radio is in AM or FM. Most of Europe talks in FM there, some countries in AM, and nothing on the air says which. The app listens both ways at once and keeps what the signal shows: in AM the voice moves its strength, in FM its frequency. From then on that channel is recorded and tuned in that way. Before, it always took FM, and AM sounded like noise. Only tried with generated signals so far.

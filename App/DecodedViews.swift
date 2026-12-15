@@ -137,7 +137,7 @@ struct SatellitePictures: View {
     var body: some View {
         let past = model.images.filter { $0.category == .satellite }, now = model.picture?.signal == model.satellite?.signal ? model.incoming : nil
         if now != nil || !past.isEmpty { ImageGrid(past: past, now: now) } else {
-            ContentUnavailableView("No pictures yet", systemImage: "cloud.sun.rain", description: Text(model.watchesSatellites ? "The app takes one by itself when a weather satellite passes high enough. An antenna outdoors with a free view of the sky helps most." : "Receiving weather pictures is switched off in the receiver’s plan, under Now."))
+            ContentUnavailableView("No pictures yet", systemImage: "cloud.sun.rain", description: Text(model.watchesSatellites ? "The app takes one by itself when a weather satellite passes high enough. An antenna outdoors with a free view of the sky helps most." : "Receiving weather pictures is switched off in the receiver’s plan."))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
@@ -167,7 +167,7 @@ struct ImagesPage: View {
         let next = model.passes(after: Date()).first { $0.rises > Date() }
         let amateurs = "Amateurs send pictures to each other by short wave, mostly on 14.230 MHz and during the day. Each takes one or two minutes. "
         // Satellites and weather maps come only while the receiver takes turns with them.
-        guard model.watchesSatellites else { return amateurs + "Satellites and pictures are left out under Now, so the app doesn’t wait for weather satellites or weather maps." }
+        guard model.watchesSatellites else { return amateurs + "Satellites and pictures are left out of the receiver’s plan, so the app doesn’t wait for weather satellites or weather maps." }
         return amateurs
             + (next.map { "A weather satellite sends a picture of what it flies over, and the next one passes from \($0.begins) to \(moment($0.sets)). " } ?? "Weather satellites send a picture of what they fly over, a few times a day. ")
             + (model.watchesMaps && WeatherMaps.timetable != nil ? "The app watches for both, and four times a day it receives a weather map that the German weather service sends to ships." : "The app watches for both.")

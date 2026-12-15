@@ -186,10 +186,14 @@ struct PlacesMenu: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Toggle("Record whenever somebody talks", isOn: $model.plan.isOn)
                     Divider()
+                    Toggle("Only at my bookmarks", isOn: $model.plan.onlyMarks).disabled(model.marks.isEmpty && !model.plan.onlyMarks)
                     ForEach(ChatterPlan.Place.allCases) { p in
                         Toggle(p.rawValue, isOn: Binding(get: { model.plan.places.contains(p) }, set: { if $0 { model.plan.places.insert(p) } else { model.plan.places.remove(p) } }))
                     }
-                    Text("The receiver hears 0.6 MHz at a time. The fewer places you choose, the less it misses.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .disabled(model.plan.onlyMarks)
+                    Text(model.plan.onlyMarks ? "It goes round the bookmarks where people talk, in AM, FM or SSB, and nowhere else."
+                         : model.marks.isEmpty ? "The receiver hears 0.6 MHz at a time. The fewer places you choose, the less it misses. Bookmark frequencies where people talk to listen only there."
+                         : "The receiver hears 0.6 MHz at a time. The fewer places you choose, the less it misses.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Divider()
                     Toggle("Stay until a conversation is over", isOn: $model.plan.staysUntilOver)
                     Text("It waits half a minute or more for an answer on the ham bands, some seconds elsewhere, and records everything, however long it takes. Meanwhile nothing else is received. Switched off, it moves on after a short silence, and after three minutes at the latest.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

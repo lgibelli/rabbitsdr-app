@@ -116,6 +116,29 @@ final class RecordingTests: XCTestCase {
         XCTAssertTrue(plan.windows().allSatisfy { w in BandPlan.bands.contains { ChatterPlan.place($0) == .ham && $0.range.upperBound > w - Detector.usable && $0.range.lowerBound < w + Detector.usable } })
     }
 
+    func testOnlyBookmarksAreScannedWhenAsked() throws {
+        func d(_ hz: Double, _ mode: Mode) -> Detection { Detection(hz: hz, mode: mode, name: "", band: "", category: .other, snr: 20, bare: false, tolerance: 1_000) }
+        var plan = ChatterPlan()
+        plan.marks = [27_185_000, 124_350_000, 124_450_000]
+        XCTAssertTrue(plan.covers(d(124_375_000, .am)), "the bookmarks don't matter until asked")
+        plan.onlyMarks = true
+        XCTAssertTrue(plan.covers(d(124_351_000, .am)))
+        XCTAssertFalse(plan.covers(d(124_375_000, .am)), "between two bookmarks")
+        XCTAssertFalse(plan.covers(d(124_350_000, .wfm)), "nobody talks in that mode")
+        plan.places = []
+        XCTAssertTrue(plan.covers(d(27_185_000, .nfm)), "whatever the places")
+        // One window for each bookmark, the nearest, and no repeaters on top of them.
+        let windows = plan.windows()
+        XCTAssertEqual(windows.count, 2)
+        for m in plan.marks { XCTAssertEqual(windows.filter { abs($0 - m) < Detector.usable }.count, 1) }
+        XCTAssertEqual(plan.repeaters(among: Scanner.windows), [])
+        // The choice is saved, the bookmarks themselves are not.
+        let saved = try JSONDecoder().decode(ChatterPlan.self, from: JSONEncoder().encode(plan))
+        XCTAssertTrue(saved.onlyMarks)
+        XCTAssertEqual(saved.marks, [])
+        XCTAssertFalse(try JSONDecoder().decode(ChatterPlan.self, from: Data("{}".utf8)).onlyMarks)
+    }
+
     // MARK: Voice filter
 
     private func filtered(_ x: [Float], _ strength: VoiceFilter.Strength) -> [Float] {

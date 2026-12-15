@@ -185,11 +185,42 @@ struct BookmarksPage: View {
         VStack(spacing: 0) {
             PageHeader("Bookmarks", "The frequencies you marked. They are also listed first on their own page.")
             Divider()
+            ScanBar()
             if model.bookmarked(.all).isEmpty {
                 ContentUnavailableView(model.query.isEmpty ? "No bookmarks yet" : "Nothing found", systemImage: "bookmark", description: Text("Click the bookmark next to a signal to keep its frequency here, with a name of your own if you like."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else { SignalList(choice: .all, onlyMarked: true) }
         }
+    }
+}
+
+/// Whether the receiver goes round the bookmarks alone, like the memory scan of a scanner, and how to start or stop that.
+private struct ScanBar: View {
+    @Environment(AppModel.self) private var model
+    var body: some View {
+        if model.running, !model.bookmarks.all.isEmpty {
+            let n = model.marks.count { model.receiver.covers($0) }, scanning = model.scansMarks
+            HStack(spacing: 10) {
+                Circle().fill(scanning ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary.opacity(0.6))).frame(width: 8, height: 8).accessibilityHidden(true)
+                Text(text(n, scanning)).fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                if scanning { Button("Stop Scanning") { model.stopScanningMarks() }.help("The receiver takes turns between its jobs again, and listens for voices everywhere") } else {
+                    if model.plan.onlyMarks { Button("Listen Everywhere") { model.plan.onlyMarks = false }.help("Listen for voices in all the places chosen under Where to Listen") }
+                    if n > 0 { Button("Scan Bookmarks") { model.scanMarks() }.help("Listen only at these frequencies, record whoever talks, and receive nothing else") }
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 8)
+            .background(scanning ? AnyShapeStyle(.green.opacity(0.14)) : AnyShapeStyle(.quaternary.opacity(0.4)))
+            Divider()
+        }
+    }
+    private func text(_ n: Int, _ scanning: Bool) -> String {
+        if n == 0 { return "Bookmark frequencies where people talk, in AM, FM or SSB, and the receiver can go round them alone, like the memory of a scanner." }
+        let these = n == 1 ? "the bookmark" : "the \(n) bookmarks"
+        if scanning { return "The receiver goes round \(these) where people talk, and records whoever does. Nothing else is received." }
+        if model.plan.onlyMarks { return "Between its other jobs, the receiver listens for voices only at \(these) where people talk." }
+        let all = model.bookmarks.all.count
+        return (n == all ? (n == 1 ? "This bookmark is" : "These \(n) bookmarks are") : "\(n) of these \(all) bookmarks \(n == 1 ? "is" : "are")") + " where people talk. The receiver can go round them alone, like the memory of a scanner."
     }
 }
 

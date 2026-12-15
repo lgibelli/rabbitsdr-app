@@ -88,11 +88,12 @@ struct ContentView: View {
     }
 }
 
-/// What the receiver does, on every page. A click shows all about it.
+/// What the receiver does, on every page. A click opens its plan below it, without leaving the page.
 private struct StatusButton: View {
     @Environment(AppModel.self) private var model
     var body: some View {
-        Button { model.page = .now } label: {
+        @Bindable var model = model
+        Button { model.showsPlan.toggle() } label: {
             HStack(spacing: 8) {
                 Circle().fill(!model.running ? AnyShapeStyle(.secondary) : model.paused ? AnyShapeStyle(.yellow) : AnyShapeStyle(.green)).frame(width: 8, height: 8)
                 Text(model.status).lineLimit(1).monospacedDigit().frame(width: 330, alignment: .leading)
@@ -100,6 +101,7 @@ private struct StatusButton: View {
             .padding(.horizontal, 6)
         }
         .help("What the receiver does, and what it takes turns between").accessibilityLabel("The receiver: \(model.status)")
+        .popover(isPresented: $model.showsPlan, arrowEdge: .bottom) { PlanView().frame(width: 380, height: 640) }
     }
 }
 
@@ -312,7 +314,7 @@ struct SignalList: View {
                     } else if choice.subject == .satellites, model.firstSweep == nil {
                         ContentUnavailableView("No satellite above you right now", systemImage: "cloud.sun.rain",
                                                description: Text(model.watchesSatellites ? "Weather satellites pass a few times a day, for about ten minutes. The app watches for them and keeps their pictures."
-                                                                                         : "Receiving weather pictures is switched off in the receiver’s plan, under Now."))
+                                                                                         : "Receiving weather pictures is switched off in the receiver’s plan."))
                     } else {
                         ContentUnavailableView(model.firstSweep == nil ? "Nothing here right now" : "Still looking", systemImage: "waveform.slash",
                                                description: Text(model.firstSweep == nil ? "Many signals come and go. The receiver keeps checking." : "Signals appear here as they are found."))
@@ -488,7 +490,7 @@ struct SignalRow: View {
                 let gone = Date().timeIntervalSince(s.lastSeen) > 1_800, comes = model.running && !model.paused && model.isOn(.stations)
                 Text(gone || !comes ? "Not recorded" : "No recording yet").font(.caption).foregroundStyle(.tertiary)
                     .help(gone ? "It was seen while searching, but was gone before the receiver came back to record it."
-                          : !comes ? "It was seen while searching. The receiver is off or paused, or Radio stations are left out under Now, so it doesn’t come back to record it."
+                          : !comes ? "It was seen while searching. The receiver is off or paused, or Radio stations are left out of the receiver’s plan, so it doesn’t come back to record it."
                           : "It was seen while searching. The receiver will come back to record it, strong signals first.")
             }
         }

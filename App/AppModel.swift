@@ -29,6 +29,8 @@ final class AppModel {
     var pickedRecording: Recording? { pickedID.flatMap { id in recordings.first { $0.id == id } } }
     func pick(_ s: Signal?) { if s == nil, playing != nil { stopPlaying() }; picked = s; pickedID = nil }
 
+    /// The receiver's plan, which opens below the status at the top of the window.
+    var showsPlan = false
     var page: Page? = .today { didSet { if page != oldValue { sought = nil; goal = nil; if playing == nil { pick(nil) }; arrangeAgain() } } }
     var subject: Subject? { if case .subject(let s) = page { s } else { nil } }
 
@@ -40,7 +42,7 @@ final class AppModel {
             if let p = firstSweep { return "First look around: \(Int(p * 100)) %, at \(mhz(hz))" }
             return "Looking for new signals at \(mhz(hz))"
         case .recording(let hz, let n): return "Recording \(n) \(n == 1 ? "signal" : "signals") near \(mhz(hz))"
-        case .patrolling(let hz): return "Listening for voices at \(mhz(hz))"
+        case .patrolling(let hz): return plan.onlyMarks ? "Going round your bookmarks, at \(mhz(hz))" : "Listening for voices at \(mhz(hz))"
         case .following(let hz, let n): return "Recording \(n == 1 ? "a conversation" : "\(n) conversations") near \(mhz(hz))"
         case .decoding(let hz, let what): return "Reading \(what) at \(mhz(hz))"
         case .listening(let hz): return "You’re listening live at \(mhz(hz))"
@@ -995,7 +997,15 @@ final class AppModel {
 
     // MARK: Bookmarks
 
-    private(set) var bookmarks = Bookmarks()
+    private(set) var bookmarks = Bookmarks() {
+        didSet { if marks != plan.marks { plan.marks = marks; if marks.isEmpty, plan.onlyMarks { stopScanningMarks() } } }
+    }
+    /// The bookmarks where people talk, which the receiver can listen to alone.
+    var marks: [Double] { bookmarks.all.filter { ChatterPlan.talks($0.mode) }.map(\.hz).sorted() }
+    /// Like the memory scan of a scanner: the receiver goes round the bookmarks where people talk, and does nothing else.
+    var scansMarks: Bool { plan.onlyMarks && stay == .voices }
+    func scanMarks() { plan.isOn = true; plan.onlyMarks = true; stay(with: .voices) }
+    func stopScanningMarks() { plan.onlyMarks = false; if stay == .voices { takeTurns() } }
     private var savedBookmarks: URL { home.appending(path: "bookmarks.json") }
     /// Those made in the demo are gone with it.
     private func loadBookmarks() { bookmarks = isDemo ? Bookmarks() : (try? JSONDecoder().decode(Bookmarks.self, from: Data(contentsOf: savedBookmarks))) ?? Bookmarks() }

@@ -1,14 +1,8 @@
 import SwiftUI
 
-/// What is on the air as it happens, and beside it what the receiver does, all in one place.
+/// What is on the air as it happens. What the receiver does opens from the status at the top of the window.
 struct NowPage: View {
-    var body: some View {
-        HStack(spacing: 0) {
-            DiaryView().frame(maxWidth: .infinity)
-            Divider()
-            PlanView().frame(width: 350)
-        }
-    }
+    var body: some View { DiaryView().frame(maxWidth: .infinity) }
 }
 
 /// The receiver's plan: what it does right now, what it takes turns between, and where to stop it.
@@ -122,6 +116,7 @@ private struct JobRow: View {
     private func text(_ can: Bool, _ on: Bool) -> String {
         if !can { return "The Airspy HF+ stops at 260 MHz. This needs an RTL-SDR." }
         if !on { return job == .voices ? "Conversations aren’t recorded." : "Left out, so the others have their turn more often." }
+        if job == .voices, model.plan.onlyMarks { return "Records when somebody talks, only at your bookmarks" }
         if job == .pictures {
             let pass = model.nextPass.map { $0.rises <= Date() ? "A satellite is passing until \(moment($0.sets))." : "The next satellite passes at \($0.begins)." }
             let map = model.watchesMaps ? WeatherMaps.next(after: Date()).map { "The next weather map comes at \(moment($0))." } : nil

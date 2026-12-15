@@ -9,9 +9,9 @@ struct SettingsView: View {
         Form {
             Section("Receiver") {
                 HStack {
-                    Text("What it records, and what it takes turns between, is under Now, in the receiver’s plan.").font(.callout).foregroundStyle(.secondary)
+                    Text("What it records, and what it takes turns between, is in the receiver’s plan. Click what the receiver does, at the top of the window.").font(.callout).foregroundStyle(.secondary)
                     Spacer()
-                    Button("Show the Plan") { model.page = .now; NSApp.windows.first { $0.title.hasPrefix("SDRSpy") }?.makeKeyAndOrderFront(nil) }
+                    Button("Show the Plan") { NSApp.windows.first { $0.title.hasPrefix("SDRSpy") }?.makeKeyAndOrderFront(nil); model.showsPlan = true }
                 }
             }
             Section("Recordings") {
@@ -31,7 +31,7 @@ struct SettingsView: View {
             }
             Section("Weather maps") {
                 Toggle("Receive the newest map four times a day", isOn: $model.watchesMaps)
-                Text("The German weather service sends maps to ships by short-wave fax. The app takes the one with highs, lows and fronts over the North Atlantic and Europe, at \(WeatherMaps.mainTimes.map { $0.formatted(date: .omitted, time: .shortened) }.formatted()). Each takes twenty minutes, and nothing else is received meanwhile. While you use the receiver for something else, or a page keeps it, the map has to wait. It comes only if Satellites and pictures are switched on under Now.").font(.callout).foregroundStyle(.secondary)
+                Text("The German weather service sends maps to ships by short-wave fax. The app takes the one with highs, lows and fronts over the North Atlantic and Europe, at \(WeatherMaps.mainTimes.map { $0.formatted(date: .omitted, time: .shortened) }.formatted()). Each takes twenty minutes, and nothing else is received meanwhile. While you use the receiver for something else, or a page keeps it, the map has to wait. It comes only if Satellites and pictures are switched on in the receiver’s plan.").font(.callout).foregroundStyle(.secondary)
             }
             Section("Fresh lists") {
                 Toggle("Get them once a day", isOn: $model.getsLists)

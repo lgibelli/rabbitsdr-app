@@ -74,7 +74,7 @@ Names come from the band plan for Europe (ITU Region 1), so they say what a freq
 - It can follow conversations only within 600 kHz at a time, so while it listens in one place it misses the others.
 - DAB blocks are shown on the map but can't be played, because they are wider than this receiver can hear at once. Amateur television is too wide for the same reason.
 - VDL2 and digital voice (DMR, D-STAR and others) are not decoded.
-- While a weather satellite passes, up to a quarter of an hour, nothing else is received. You can switch this off in the receiver's plan, under Now. The app doesn't look for satellites while you listen to a frequency, to the sensors, or to planes and ships.
+- While a weather satellite passes, up to a quarter of an hour, nothing else is received. You can switch this off in the receiver's plan, which opens from the status at the top of the window. The app doesn't look for satellites while you listen to a frequency, to the sensors, or to planes and ships.
 - The newest weather map for the North Atlantic and Europe is received four times a day, for twenty minutes each. Nothing else comes in meanwhile, and a satellite that rises in the middle is missed. This has its own switch in Settings.
 - Keep the antenna away from the Mac's power adapter. With an antenna touching the adapter of a MacBook Air M5, there were 10 dB of noise on the satellites' frequency whenever the Mac had little to do. It was gone when the antenna was moved. Work for one processor core silenced it too, so with the Airspy the app keeps one core busy during a pass.
 
