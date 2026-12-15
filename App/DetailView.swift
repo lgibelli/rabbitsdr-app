@@ -262,7 +262,7 @@ private struct SoundView: View {
         if let r = recording { return "Recorded at \(r.start.formatted(date: Calendar.current.isDateInToday(r.start) ? .omitted : .abbreviated, time: .standard)), \(length(r.seconds)), \(Int(r.snr)) dB above the noise" }
         if let l = s.loop { return "The last \(length(l.seconds)) heard, until \(clock(l.recorded)), \(ago(l.recorded)). \(Int(s.snr)) dB above the noise." }
         if s.isAway { return "Not received lately. The bookmark stays." }
-        return "Last heard \(ago(s.lastSeen)), \(Int(s.snr)) dB above the noise. " + (s.isFMRadio ? "FM stations play all day, so they aren’t recorded. Tune In plays it live." : s.playable ? "There is no recording of it yet." : "It’s too wide for this receiver to play.")
+        return "Last heard \(ago(s.lastSeen)), \(Int(s.snr)) dB above the noise. " + (s.isFMRadio ? "FM stations play all day, so they aren’t recorded. Tune In plays it live." : s.playable ? "There is no recording of it yet." : s.band == Detector.dabBand ? "DAB can’t be played." : "It’s too wide for this receiver to play.")
     }
 }
 

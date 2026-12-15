@@ -352,6 +352,10 @@ final class Scanner {
         case .beacon(let call, let h):
             s.text = "\(call), \(BeaconProject.stations.first { $0.call == call }?.country ?? "")"
             s.snr = h.snr
+        case .ensemble(let e) where e.name == nil && e.stations.isEmpty:
+            // Not heard just now, only looked for.
+            if s.ensemble == nil, signals[s.id] != nil { s.text = "Too weak to read the names of its stations"; signals[s.id] = s }
+            return
         case .ensemble(let e):
             s.ensemble = e
             if let name = e.name { s.station = name }
@@ -517,8 +521,8 @@ final class Scanner {
             let complete = !e.stations.isEmpty && e.stations.allSatisfy { $0.name != nil && ($0.plus != true || $0.nowPlaying != nil) }
             if t > 25 || (t > 6 && complete) { break }
         }
-        guard decoder.goodBlocks > 0 else { return true }
-        take(.ensemble(decoder.ensemble), from: block)
+        // Nothing read says so, unless something was read before.
+        take(.ensemble(decoder.goodBlocks > 0 ? decoder.ensemble : Ensemble()), from: block)
         callbacks.decoded(signals[block.id] ?? block, .ensemble(decoder.ensemble))
         publish()
         return true

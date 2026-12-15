@@ -512,11 +512,13 @@ struct SignalRow: View {
         if model.isAirport(s) { name = "\(s.title), airport information" }
         else if let t = s.station {
             if s.mode == .wfm { name = t }
+            else if s.band == Detector.dabBand { name = "\(s.name): \(t)" }
             else if s.name.components(separatedBy: ", ").contains(t) { name = s.name }
             else { name = "\(s.name), identifies as \(t)" + (isLost ? ", place unknown" : "") }
         }
         else if s.own == true { name = s.title }
         else if s.bare { name = "\(s.title): carrier only, probably interference" }
+        else if s.band == Detector.dabBand { name = "\(s.title), digital radio" + (model.receiver == .rtlsdr ? "" : ", too wide for this receiver") }
         else if !s.playable { name = "\(s.title), too wide for this receiver to play" }
         else { name = s.mode == .wfm ? s.name : "\(s.title), \(s.modeTitle)" }
         return (given.map { "\($0), " } ?? "") + name
