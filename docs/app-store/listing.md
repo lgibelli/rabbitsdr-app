@@ -7,7 +7,7 @@ What to type into App Store Connect, field by field. The limits are Apple's; the
 | Field | Value |
 | --- | --- |
 | Name (30) | SDRSpy: SDR Radio Scanner (25) |
-| Subtitle (30) | Planes, ships, ham & shortwave (30) |
+| Subtitle (30) | Planes, ships, satellites, ham (30) |
 | Primary category | Utilities |
 | Secondary category | Education |
 | Price | Free |
@@ -60,12 +60,10 @@ Apple's search doesn't read it, but Google does, and people decide by it. So it 
 > SDRSpy is free and open source, under the Apache License 2.0. It is an independent project, not made or endorsed by Airspy or the makers of RTL-SDR receivers. Made by Luca Gibelli, IU1AMD.
 >
 > The law about listening differs from country to country. In many places anyone may listen to broadcasts, radio amateurs and weather services, but not to every conversation, and some countries forbid recording or passing on what wasn’t meant for the public. Please check what applies where you are.
->
-> Some radio services may not be listened to or recorded everywhere. Please check the rules of your country.
 
 ## Keywords (100)
 
-    amateur,rtl,adsb,ais,flight,tracker,satellite,weather,morse,code,ft8,receiver,decoder,atc,airband,cb (100)
+    amateur,rtl,adsb,ais,flight,tracker,shortwave,weather,morse,code,ft8,receiver,decoder,atc,airband,cb (100)
 
 ## How these words were chosen
 
@@ -81,7 +79,7 @@ What people look for, and where SDRSpy now shows up:
 | flight tracker, plane tracker, adsb | keywords, subtitle |
 | ship tracker, ais | subtitle, keywords |
 | atc radio, airband radio, cb radio | keywords |
-| satellite tracker, weather satellite | keywords |
+| satellite tracker, weather satellite | subtitle, keywords |
 | morse code decoder, ft8 decoder | keywords |
 
 Left out on purpose:
@@ -116,7 +114,7 @@ Data not collected. OpenStreetMap, which serves the map pictures, sees the Mac's
 
 ## Notes for App Review
 
-> The app needs an Airspy HF+ or RTL-SDR radio receiver connected by USB. Without one, choose Receiver, Open Demo, to see every function with made-up stations. The demo needs no network and no account.
+> The app needs an Airspy HF+ or RTL-SDR radio receiver connected by USB. Without one, choose Receiver, Open Demo, to see every function with made-up stations. The demo needs no network and no account. At the first start, a note says that the law about listening differs from country to country; OK closes it, and it doesn't come back.
 >
 > The USB entitlement is for the receiver. The network entitlement is for map pictures from OpenStreetMap, for lists of satellite orbits and beacons from sdrspy.com, or, when that doesn't answer, orbits from celestrak.org, and, when the user turns it on, for the type, route and photo of a plane from adsbdb.com, adsb.lol and Planespotters.net.
 
