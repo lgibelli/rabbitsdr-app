@@ -122,7 +122,7 @@ Data not collected. OpenStreetMap, which serves the map pictures, sees the Mac's
 
 2880 × 1800 pixels, from the demo only: real reception shows where the person lives. Each has one line on top in Archivo, on the icon's night sky:
 
-1. Today. "Everything on the air, in plain words."
+1. Today. "The radio that tunes itself."
 2. Now, the diary. "It tells you what happens, as it happens."
 3. Aircraft, on the map. "Planes around you, from your own antenna."
 4. Satellites, on the globe. "Satellites, and when they pass over you."
