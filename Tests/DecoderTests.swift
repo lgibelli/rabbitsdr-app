@@ -2,7 +2,20 @@ import XCTest
 
 /// Reads made-up transmissions of every digital kind, with noise added.
 final class DecoderTests: XCTestCase {
-    private func gauss() -> Float { (-2 * log(Float.random(in: 1e-9...1))).squareRoot() * cos(2 * .pi * Float.random(in: 0...1)) }
+    private struct Dice: RandomNumberGenerator {      // SplitMix64
+        var seed: UInt64
+        mutating func next() -> UInt64 {
+            seed &+= 0x9E37_79B9_7F4A_7C15
+            var z = seed
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            return z ^ (z >> 31)
+        }
+    }
+    /// The same noise on every run, so that a test passes always or never, and not now and then by chance.
+    private var dice = Dice(seed: 1)
+    override func setUp() { dice = Dice(seed: 1) }
+    private func gauss() -> Float { (-2 * log(Float.random(in: 1e-9...1, using: &dice))).squareRoot() * cos(2 * .pi * Float.random(in: 0...1, using: &dice)) }
 
     // MARK: FT8 and FT4
 
@@ -178,7 +191,7 @@ final class DecoderTests: XCTestCase {
             let utc = start + Double(i) / 100 + 0.001, second = Int(utc) % 60, part = utc - utc.rounded(.down)
             let low = second < 59 && part < (TimeSignal.bits(for: Int(utc / 60) + 1)[second] == 1 ? 0.2 : 0.1)
             let angle = 2 * .pi * hz * Double(i) / 100 + 1, size: Float = low ? 0.15 : 1
-            if clicks, .random(in: 0..<50) == 0 { c.feed(.random(in: -60...60), .random(in: -60...60)); continue }
+            if clicks, Int.random(in: 0..<50, using: &dice) == 0 { c.feed(.random(in: -60...60, using: &dice), .random(in: -60...60, using: &dice)); continue }
             c.feed(size * Float(cos(angle)) + sigma * gauss(), size * Float(sin(angle)) + sigma * gauss())
         }
     }
@@ -318,7 +331,7 @@ final class DecoderTests: XCTestCase {
         }
         var phase = 0.0, bit = 1.0
         XCTAssertTrue(answers { i in
-            if i % 240 == 0 { bit = Bool.random() ? 1 : -1 }
+            if i % 240 == 0 { bit = Bool.random(using: &dice) ? 1 : -1 }
             phase += 2 * .pi * (700 + 50 * bit) / 48_000
             return Float(sin(phase)) + 2 * self.gauss()       // 0 dB within the 500 Hz that matter would be 5
         })
