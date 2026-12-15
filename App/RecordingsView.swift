@@ -61,7 +61,7 @@ struct PeoplePage: View {
             } second: {
                 PlacesMenu()
                 // Like new mail: start with the oldest not heard yet and go on from there.
-                Button(new == 0 ? "Play All" : "Play New", systemImage: "play.fill") { if let first { model.play(first) } }.buttonStyle(.borderedProminent).disabled(first == nil).help("Play one after another, oldest first")
+                Button(new == 0 ? "Play All" : "Play New", systemImage: "play.fill") { if let first { model.play(first, all: true) } }.buttonStyle(.borderedProminent).disabled(first == nil).help("Play one after another, oldest first")
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
             Divider()
@@ -146,7 +146,7 @@ struct RecordingsView: View {
                     if !list.isEmpty { Text("\(list.count) \(list.count == 1 ? "recording" : "recordings"), \(unheard == 0 ? "all heard" : "\(unheard) not heard yet")").foregroundStyle(.secondary) }
                     if waiting > 0 { Waiting(new: waiting) }
                     if inLibrary { Button("Show in Finder") { model.showLibrary() } }
-                    Button(new == nil ? "Play All" : "Play New", systemImage: "play.fill") { if let first = new ?? sounds.last { model.play(first) } }.disabled(sounds.isEmpty).help("Play one after another, oldest first")
+                    Button(new == nil ? "Play All" : "Play New", systemImage: "play.fill") { if let first = new ?? sounds.last { model.play(first, all: true) } }.disabled(sounds.isEmpty).help("Play one after another, oldest first")
                 }
             }
             Divider()

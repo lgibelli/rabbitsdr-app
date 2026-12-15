@@ -135,7 +135,7 @@ struct TodayPage: View {
         let all = model.recordings.filter { $0.kind == .chatter && !model.isHidden($0.hz) }, new = all.count { !$0.heard }, last = all.first
         return Tile(.people, big: !model.isOn(.voices) && all.isEmpty ? "Left out" : new > 0 ? "\(new) new \(new == 1 ? "conversation" : "conversations")" : plural(all.count, "conversation", "conversations"),
                     text: last.map { "The latest \($0.start > Calendar.current.startOfDay(for: Date()) ? "at" : "on") \(clock($0.start)) on \(megahertz($0.hz))" + ($0.words.map(\.text).flatMap { $0.isEmpty ? nil : ": “\($0.onOneLine.prefix(90))\($0.count > 90 ? "…" : "")”" } ?? ".") } ?? (model.isOn(.voices) ? "The app records when somebody talks. Voices come and go." : "Conversations aren’t recorded.")) {
-            if !model.isOn(.voices) { include(.voices) } else if let first = all.last(where: { !$0.heard }) { Button("Play New", systemImage: "play.fill") { model.distance = nil; go(.people); model.play(first) } }
+            if !model.isOn(.voices) { include(.voices) } else if let first = all.last(where: { !$0.heard }) { Button("Play New", systemImage: "play.fill") { model.distance = nil; go(.people); model.play(first, all: true) } }
         } open: { go(.people) }
     }
     private var data: some View {

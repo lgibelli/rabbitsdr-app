@@ -631,7 +631,7 @@ struct LoopView: View {
     }
     private var repeats: some View {
         @Bindable var model = model
-        return Toggle("Repeat", systemImage: "repeat", isOn: $model.repeats).help(model.playing == .loop ? "Play it again and again" : "When off, the next recording follows")
+        return Toggle("Repeat", systemImage: "repeat", isOn: $model.repeats).help(model.playing == .loop ? "Play it again and again" : model.playsAll ? "When off, the next recording follows" : "Play it again at its end")
     }
     private func place(_ seconds: Double) -> String { String(format: "%d:%02d", Int(seconds) / 60, Int(seconds) % 60) }
 }

@@ -114,8 +114,10 @@ final class AppModel {
     /// The general settings for the sound. A frequency can have its own, see `habits`.
     var filtering = VoiceFilter.Use(rawValue: UserDefaults.standard.string(forKey: "filtering") ?? "") ?? .automatic { didSet { UserDefaults.standard.set(filtering.rawValue, forKey: "filtering"); applySound() } }
     var filterStrength = VoiceFilter.Strength(rawValue: UserDefaults.standard.string(forKey: "filterStrength") ?? "") ?? .most { didSet { UserDefaults.standard.set(filterStrength.rawValue, forKey: "filterStrength"); applySound() } }
-    /// Off means: go on with the next recording. Loops of the last minute start with it on.
+    /// Plays the recording again at its end. Loops of the last minute start with it on.
     var repeats = true { didSet { speaker.repeats = repeats } }
+    /// Started with Play All or Play New: at the end of a recording, the next one follows.
+    private(set) var playsAll = false
 
     private(set) var sensors: [Sensor] = []
     /// Cars whose tyres were heard within the last hour. Never saved.
@@ -124,7 +126,12 @@ final class AppModel {
     /// Where a converter between antenna and receiver puts 433.92 MHz, in MHz.
     var converted = UserDefaults.standard.double(forKey: "converted") { didSet { UserDefaults.standard.set(converted, forKey: "converted"); if applied == .sensors { applied = nil }; settle() } }
     var query = "" { didSet { if query != oldValue { arrangeAgain() } } }
-    var sort = Sort.strength { didSet { arrangeAgain() } }
+    /// Last heard until somebody picks another, which is then kept.
+    var sort = remembered("sort", Sort.recent) { didSet { UserDefaults.standard.set("\(sort)", forKey: "sort"); arrangeAgain() } }
+    /// The choice stored under `key`, by the name of its case, so that renaming what a menu shows doesn't lose it.
+    private static func remembered<T: CaseIterable>(_ key: String, _ usual: T) -> T {
+        UserDefaults.standard.string(forKey: key).flatMap { saved in T.allCases.first { "\($0)" == saved } } ?? usual
+    }
     var volume = UserDefaults.standard.object(forKey: "volume") == nil ? 0.8 : UserDefaults.standard.float(forKey: "volume") {
         didSet { UserDefaults.standard.set(volume, forKey: "volume"); applySound() }
     }
@@ -159,7 +166,8 @@ final class AppModel {
         scribe.start()
         loadHabits()
         speaker.volume = volume
-        speaker.finished = { [unowned self] in MainActor.assumeIsolated { self.playNext() } }
+        // Only what was clicked plays, unless it was Play All or Play New.
+        speaker.finished = { [unowned self] in MainActor.assumeIsolated { if self.playsAll { self.playNext() } else { self.stopPlaying() } } }
         Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in MainActor.assumeIsolated { if !self.cars.isEmpty { Car.forget(&self.cars) }; self.forgetCrafts(); self.planPasses() } }
         Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { _ in MainActor.assumeIsolated { self.store.tidy(); self.mail.tidy(); self.updateLists(); self.expectSatellites() } }
         loadBookmarks()
@@ -476,6 +484,7 @@ final class AppModel {
     func playLoop(_ s: Signal) {
         repeats = true
         guard s.loop != nil, speaker.play(loops.audio(s.id), repeats: true) else { return }
+        playsAll = false
         keepStill { $0.signals.contains(s.id) || $0.bookmarks.contains(s.id) }
         scanner?.stopListening()     // the receiver goes on exploring while a recording plays
         pickedID = nil
@@ -508,8 +517,9 @@ final class AppModel {
     var playingRecording: Recording? { if case .recording(let id) = playing { recordings.first { $0.id == id } } else { nil } }
     func file(_ r: Recording) -> URL { store.url(r) }
 
-    func play(_ r: Recording, repeats again: Bool = false) {
+    func play(_ r: Recording, repeats again: Bool = false, all: Bool = false) {
         guard r.kind != .picture, speaker.play(store.url(r), repeats: again) else { return }
+        playsAll = all
         // Earlier recordings of a signal can be played from the list of signals, which then stays too.
         keepStill { $0.recordings.contains(r.id) || recordings(on: page).isEmpty }
         scanner?.stopListening()
@@ -524,12 +534,12 @@ final class AppModel {
         readKeys(current!)
         readClock(current!, recorded: r.start)
     }
-    /// After one recording comes the one received next.
+    /// The recording received after this one, or before it with -1, for the buttons beside the player.
     func playNext(_ step: Int = 1) {
         guard let r = playingRecording else { return stopPlaying() }
         let list = (page == .library ? library : page == .recordings ? everything : conversations).filter { $0.kind != .picture }
         guard let i = list.firstIndex(where: { $0.id == r.id }), list.indices.contains(i - step) else { return stopPlaying() }
-        play(list[i - step])
+        play(list[i - step], all: playsAll)
     }
     /// The last minute changes all the time; this keeps it as it is now.
     func saveLoop(_ s: Signal) {
@@ -593,7 +603,7 @@ final class AppModel {
         case .frequency: return list.sorted { $0.hz < $1.hz }
         }
     }
-    var usageOrder = Usage.Order.times
+    var usageOrder = remembered("usageOrder", Usage.Order.recent) { didSet { UserDefaults.standard.set("\(usageOrder)", forKey: "usageOrder") } }
     var everything: [Recording] { matching(recordings) }
     var library: [Recording] { matching(recordings.filter(\.saved)) }
     func all(_ p: Page) -> [Recording] { recordings(on: p) }
@@ -732,6 +742,7 @@ final class AppModel {
     func stopPlaying() {
         scanner?.stopListening()
         speaker.stop()
+        playsAll = false
         playing = nil
         current = nil
     }
