@@ -120,10 +120,12 @@ Data not collected. OpenStreetMap, which serves the map pictures, sees the Mac's
 
 ## Screenshots
 
-2880 × 1800 pixels, from the demo only: real reception shows where the person lives. Planned, each with one line on top in the brand's type:
+2880 × 1800 pixels, from the demo only: real reception shows where the person lives. Each has one line on top in Archivo, on the icon's night sky:
 
 1. Today. "Everything on the air, in plain words."
 2. Now, the diary. "It tells you what happens, as it happens."
-3. Planes on the map. "Planes and ships around you."
-4. Satellites on the globe. "Satellites, and when they come over."
-5. A signal with How it works open. "Every signal explained."
+3. Aircraft, on the map. "Planes around you, from your own antenna."
+4. Satellites, on the globe. "Satellites, and when they pass over you."
+5. A D-STAR repeater, with How it works. "Every signal explained, down to who is talking."
+
+They are kept outside the repository, because together they weigh 9 MB. To make them again: run the demo hidden at 1440 × 900 points without its orange bar, take each page from the window server at twice the size, and put it under its line.
