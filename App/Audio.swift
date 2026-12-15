@@ -66,12 +66,13 @@ final class Speaker {
         startEngine()
     }
 
+    /// False if the file can't be played. Then whatever played goes on.
     func play(_ url: URL, repeats: Bool) -> Bool {
-        stop()
         guard let file = try? AVAudioFile(forReading: url), file.length > 0, let b = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
               (try? file.read(into: b)) != nil, let p = b.floatChannelData?[0] else { return false }
         let n = Int(b.frameLength) / Self.step * Self.step
         guard file.processingFormat.sampleRate * 2 == Rate.audio, n > 0 else { return false }
+        stop()
         let samples = Array(UnsafeBufferPointer(start: p, count: n))
         outline = Outline.of(samples); seconds = Double(n) / Self.rate; sound = samples
         lock.withLock { track = Track(samples: samples, repeats: repeats) }

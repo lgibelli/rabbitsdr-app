@@ -27,9 +27,10 @@ struct ContentView: View {
                 ToolbarItem {
                     TextField("Tune to MHz", text: $frequency).frame(width: 110).textFieldStyle(.roundedBorder)
                         .onSubmit {
-                            if let mhz = Double(frequency.replacingOccurrences(of: ",", with: ".")) { model.listen(hz: mhz * 1e6); frequency = "" }
+                            // What can't be tuned stays, so it can be corrected.
+                            if let mhz = Double(frequency.replacingOccurrences(of: ",", with: ".")), model.canListen(hz: mhz * 1e6) { model.listen(hz: mhz * 1e6); frequency = "" } else { NSSound.beep() }
                         }
-                        .help("Type a frequency between 0.009 and 31 or 60 and 260 MHz and press Return")
+                        .help("Type a frequency in MHz and press Return. The \(model.receiver.rawValue) hears " + model.receiver.coverage.map { String(format: "%g to %g", $0.lowerBound / 1e6, $0.upperBound / 1e6) }.joined(separator: " and ") + " MHz.")
                 }
                 ToolbarItem {
                     if model.running {
@@ -50,6 +51,11 @@ struct ContentView: View {
         case .library, .recordings: RecordingsView(page: model.page!)
         case .subject(.people) where !model.recordings.isEmpty: PeoplePage()
         case .now where model.running || !model.diary.isEmpty: NowPage()
+        // What was kept can be seen without a receiver.
+        case .bookmarks where !model.bookmarks.all.isEmpty: BookmarksPage()
+        case .subject(.images) where !model.images.isEmpty: SubjectPage(subject: .images)
+        case .subject(.data) where !model.messages.isEmpty: SubjectPage(subject: .data)
+        case .subject(.satellites): SubjectPage(subject: .satellites)
         case _ where !model.running && model.signals.isEmpty: welcome
         case .now: NowPage()
         case .subject(let s): SubjectPage(subject: s)
@@ -290,8 +296,9 @@ struct SignalList: View {
         let marked = model.bookmarked(choice), shown = onlyMarked ? marked : model.shown(choice), others = onlyMarked ? [] : marked.isEmpty ? shown : shown.filter { model.bookmarks.at($0) == nil }
         VStack(spacing: 0) {
             ViewThatFits(in: .horizontal) {
-                HStack { counts(shown.count); Spacer(minLength: 24); controls }
-                VStack(spacing: 6) { HStack { counts(shown.count); Spacer() }; HStack { Spacer(); controls } }
+                // Bookmarks not received lately are lines as well.
+                HStack { counts(marked.count + others.count); Spacer(minLength: 24); controls }
+                VStack(spacing: 6) { HStack { counts(marked.count + others.count); Spacer() }; HStack { Spacer(); controls } }
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
             if shown.isEmpty, marked.isEmpty {
@@ -478,9 +485,11 @@ struct SignalRow: View {
                 Text("Live only").font(.caption).foregroundStyle(.tertiary).help("FM stations play all day, so they aren’t recorded. Tune In plays one live.")
             } else if s.playable, !s.bare, !s.category.isData, s.mode != .lrpt {
                 // Finding a signal takes a fifth of a second, recording it a visit of its own.
-                let gone = Date().timeIntervalSince(s.lastSeen) > 1_800
-                Text(gone ? "Not recorded" : "No recording yet").font(.caption).foregroundStyle(.tertiary)
-                    .help(gone ? "It was seen while searching, but was gone before the receiver came back to record it." : "It was seen while searching. The receiver will come back to record it, strong signals first.")
+                let gone = Date().timeIntervalSince(s.lastSeen) > 1_800, comes = model.running && !model.paused && model.isOn(.stations)
+                Text(gone || !comes ? "Not recorded" : "No recording yet").font(.caption).foregroundStyle(.tertiary)
+                    .help(gone ? "It was seen while searching, but was gone before the receiver came back to record it."
+                          : !comes ? "It was seen while searching. The receiver is off or paused, or Radio stations are left out under Now, so it doesn’t come back to record it."
+                          : "It was seen while searching. The receiver will come back to record it, strong signals first.")
             }
         }
     }

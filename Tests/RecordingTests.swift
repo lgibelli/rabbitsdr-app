@@ -32,6 +32,23 @@ final class RecordingTests: XCTestCase {
         XCTAssertEqual(again.first?.heard, true)
     }
 
+    /// A file the list never learned of, after a crash for example, goes when the others of its age do, and not before.
+    func testLeftoverFilesGoWithTheirAge() throws {
+        let store = RecordingStore(folder: folder)
+        store.days = 2
+        let r = recording(60)
+        store.add(r, samples: sound)
+        store.wait()
+        let recordings = folder.appending(path: "Recordings"), young = recordings.appending(path: "\(UUID().uuidString).m4a"), old = recordings.appending(path: "\(UUID().uuidString).m4a")
+        for f in [young, old] { try Data([1, 2, 3]).write(to: f) }
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-3 * 86_400)], ofItemAtPath: old.path)
+        store.tidy()
+        store.wait()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: young.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: old.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.url(r).path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: recordings.appending(path: "recordings.json").path))
+    }
     func testAFinishedFileCanGoStraightToTheLibrary() {
         let store = RecordingStore(folder: folder)
         let r = recording(10)

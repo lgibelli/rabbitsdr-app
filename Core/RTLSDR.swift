@@ -407,8 +407,9 @@ final class RTLSource: RadioSource {
         re.removeFirst(n); im.removeFirst(n)
         return out
     }
+    func interrupt() { lock.lock(); alive = false; lock.signal(); lock.unlock() }
     func close() {
-        lock.lock(); alive = false; lock.signal(); lock.unlock()
+        interrupt()
         shut()
     }
 }

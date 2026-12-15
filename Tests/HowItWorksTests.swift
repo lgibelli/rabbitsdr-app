@@ -15,6 +15,14 @@ final class HowItWorksTests: XCTestCase {
             XCTAssertEqual(of(mhz, mode).name, right.name, "\(mhz) MHz")
         }
     }
+    /// The page How it works shows only what is in the groups, so each explanation has to be in one, once.
+    func testEveryExplanationIsOnThePageHowItWorks() throws {
+        let source = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "Core/HowItWorks.swift"), encoding: .utf8)
+        let written = source.matches(of: /static let \w+ = HowItWorks\(name: "([^"]+)"/).map { String($0.1) }, shown = HowItWorks.groups.flatMap(\.all).map(\.name)
+        XCTAssertGreaterThan(written.count, 40)
+        XCTAssertEqual(Set(written).subtracting(shown), [], "not on the page")
+        XCTAssertEqual(shown.count, Set(shown).count, "on the page twice")
+    }
     func testAllFrequenciesWithAUseHaveAnExplanationThatFits() {
         for m in BandPlan.landmarks {
             let h = HowItWorks.of(Signal(id: "t", hz: m.hz, mode: m.mode, name: m.name, band: "", category: m.category, snr: 10, firstSeen: Date(), lastSeen: Date()))

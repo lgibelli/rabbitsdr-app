@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Fixes after a review of the whole app:
+  - With a receiver plugged in that another program holds, the app no longer restarts every two seconds. It tries again when something is plugged in or out, or after half a minute.
+  - Frequencies you block or want in the demo stay in the demo, and so do the volume and the filters. The real receiver no longer skips them.
+  - Never Record Conversations Here also applies to the conversation going on at that moment, to station visits and to the neighbours of a station you listen to.
+  - A page that keeps the receiver for itself (planes, ships, messages) no longer does so while its job is switched off. It says so and offers Take Turns With.
+  - Stopping the receiver, or losing it, no longer stops a recording that plays. Stay Here is kept when the receiver starts again.
+  - Quitting saves the signals, the transcripts and a volume you just changed, and waits for a recording still being written.
+  - An RTL-SDR next to an Airspy no longer gives up for good after one failed tuning, and comes back when it is plugged in again. Stop works at once while a receiver that went away is being waited for.
+  - A full disk no longer makes saving a recording wait for ever. Pieces of recordings that were never finished are removed.
+  - Orbits that come straight from CelesTrak, when sdrspy.com doesn’t answer, are checked like those from sdrspy.com. A list that can’t be fetched is asked for again the next day, not every hour.
+  - What a visit read, a teletype message for example, is no longer lost when the next sweep finds the same signal.
+  - Tune In on a famous station uses its own mode, upper sideband for example, instead of AM.
+  - Bookmarks, pictures, messages and satellites can be seen without a receiver. The pages Not identified and the weather fax have explanations under How it works.
+  - The Tune to field keeps what you typed when it can’t go there, and its help gives the range of the receiver you use.
 - No longer records FM stations, neither on its rounds nor while you listen: they play all day, and Tune In has them live. The receiver goes to a new one only to read its name.
 - Recognises digital voice on the ham bands: DMR, D-STAR and Yaesu System Fusion. Each sends a fixed pattern at fixed moments, and the app checks that it keeps its rhythm. For DMR it also tells a repeater from radios talking to each other and reads the colour code, and for D-STAR the repeater’s call sign, who speaks and their text. The voices themselves can’t be played, and aren’t kept as conversations. Tried with generated signals, not on the air yet.
 - Recognises repeaters that never send their call sign where the app listens: after each turn their carrier stays on for a moment, waiting for an answer, while a radio stops at once. Three such turns are enough.

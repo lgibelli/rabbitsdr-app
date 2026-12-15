@@ -165,9 +165,12 @@ struct ImagesPage: View {
 
     private var expected: String {
         let next = model.passes(after: Date()).first { $0.rises > Date() }
-        return "Amateurs send pictures to each other by short wave, mostly on 14.230 MHz and during the day. Each takes one or two minutes. "
+        let amateurs = "Amateurs send pictures to each other by short wave, mostly on 14.230 MHz and during the day. Each takes one or two minutes. "
+        // Satellites and weather maps come only while the receiver takes turns with them.
+        guard model.watchesSatellites else { return amateurs + "Satellites and pictures are left out under Now, so the app doesn’t wait for weather satellites or weather maps." }
+        return amateurs
             + (next.map { "A weather satellite sends a picture of what it flies over, and the next one passes from \($0.begins) to \(moment($0.sets)). " } ?? "Weather satellites send a picture of what they fly over, a few times a day. ")
-            + "The app watches for both, and four times a day it receives a weather map that the German weather service sends to ships."
+            + (model.watchesMaps && WeatherMaps.timetable != nil ? "The app watches for both, and four times a day it receives a weather map that the German weather service sends to ships." : "The app watches for both.")
     }
 }
 

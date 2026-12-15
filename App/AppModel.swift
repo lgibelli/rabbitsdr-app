@@ -72,7 +72,9 @@ final class AppModel {
 
     private(set) var recordings: [Recording] = [] { didSet { recorded = Set(recordings.map(Self.id)) } }
     private(set) var channels: [Channel] = []
-    var plan = ChatterPlan() { didSet { if plan != oldValue { UserDefaults.standard.set(try? JSONEncoder().encode(plan), forKey: "plan"); scanner?.follow(plan); settle() } } }
+    /// In the demo it changes only for the demo: its frequencies are made up.
+    var plan = ChatterPlan() { didSet { if plan != oldValue { if !isDemo { UserDefaults.standard.set(try? JSONEncoder().encode(plan), forKey: "plan") }; scanner?.follow(plan); settle() } } }
+    private static var savedPlan: ChatterPlan { UserDefaults.standard.data(forKey: "plan").flatMap { try? JSONDecoder().decode(ChatterPlan.self, from: $0) } ?? ChatterPlan() }
     /// Days until recordings outside the library are deleted.
     /// Nil means never asked, and that means yes.
     var watchesSatellites = UserDefaults.standard.object(forKey: "satellites") as? Bool ?? true { didSet { UserDefaults.standard.set(watchesSatellites, forKey: "satellites"); scanner?.watchSatellites(watchesSatellites); settle(); planPasses() } }
@@ -115,7 +117,7 @@ final class AppModel {
         loops = LoopStore(folder: home.appending(path: "Loops"))
         store = RecordingStore(folder: home)
         mail = MessageStore(folder: home)
-        if let data = UserDefaults.standard.data(forKey: "plan"), let p = try? JSONDecoder().decode(ChatterPlan.self, from: data) { plan = p }
+        plan = Self.savedPlan
         scribe.pieces = [{ [unowned self] in playing == .loop ? current.flatMap(sample).map { [$0] } ?? [] : playingRecording.map { [piece($0)] } ?? [] },
                          { [unowned self] in recordings.map(piece) },
                          { [unowned self] in signals.filter { $0.loop != nil }.sorted { $0.loop!.recorded > $1.loop!.recorded }.compactMap(sample) }]
@@ -123,7 +125,7 @@ final class AppModel {
             if let id = UUID(uuidString: p.key) { store.write(words, for: id) } else { said[String(p.key.prefix { $0 != " " })] = Said(words: words, recorded: p.recording.start) }
         }
         scribe.start()
-        if let data = try? Data(contentsOf: savedHabits), let h = try? JSONDecoder().decode(Habits.self, from: data) { habits = h }
+        loadHabits()
         speaker.volume = volume
         speaker.finished = { [unowned self] in MainActor.assumeIsolated { self.playNext() } }
         Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in MainActor.assumeIsolated { if !self.cars.isEmpty { Car.forget(&self.cars) }; self.forgetCrafts(); self.planPasses() } }
@@ -136,8 +138,11 @@ final class AppModel {
         watchForReceiver()
         _ = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.saveDiary()
-                self?.diaryStore.flush()
+                guard let self else { return }
+                self.save()
+                self.diaryStore.flush()
+                self.writeHabits()
+                self.store.wait()
             }
         }
         #if DEBUG
@@ -182,6 +187,8 @@ final class AppModel {
     private var askedForLists = Date.distantPast
     private static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
 
+    /// When each list was asked for, also if nothing usable came.
+    @ObservationIgnored private var askedFor: [FreshList: Date] = [:]
     /// Once a day is enough.
     private func updateLists() {
         guard getsLists, !isDemo, Date().timeIntervalSince(askedForLists) > 3_600 else { return }
@@ -189,7 +196,8 @@ final class AppModel {
         for list in FreshList.allCases {
             guard let saved = list.saved else { continue }
             let last = (try? FileManager.default.attributesOfItem(atPath: saved.path))?[.modificationDate] as? Date ?? .distantPast
-            guard Date().timeIntervalSince(last) > 86_400 else { continue }
+            guard Date().timeIntervalSince(max(last, askedFor[list] ?? .distantPast)) > 86_400 else { continue }
+            askedFor[list] = Date()
             load(list.address) { data in
                 if let data, list.isSound(data) { self.keep(data, as: list) }
                 // Straight from the source, if our own site doesn't have them.
@@ -213,12 +221,12 @@ final class AppModel {
         case .beacons: break        // from the next start on
         }
     }
-    /// The source has the orbits in two parts.
+    /// The source has the orbits in two parts. Together with what was there, they have to pass the same check as a whole list.
     private func keep(_ part: Data, addingTo list: FreshList) {
         guard let new = try? JSONSerialization.jsonObject(with: part) as? [[String: Any]], !new.isEmpty else { return }
         let number = { (o: [String: Any]) in o["NORAD_CAT_ID"] as? Int }, known = Set(new.compactMap(number))
         let old = list.saved.flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] } ?? []
-        if let all = try? JSONSerialization.data(withJSONObject: new + old.filter { number($0).map { !known.contains($0) } ?? false }) { keep(all, as: list) }
+        if let all = try? JSONSerialization.data(withJSONObject: new + old.filter { number($0).map { !known.contains($0) } ?? false }), list.isSound(all) { keep(all, as: list) }
     }
 
     // MARK: Receiver
@@ -226,9 +234,11 @@ final class AppModel {
     func start(demo: Bool = false) {
         stop()
         stoppedByUser = false
-        let chosen = demo ? nil : Receiver.choose(preferredReceiver)
+        let chosen = demo ? nil : Receiver.choose(preferredReceiver), switches = demo != isDemo
         store.wait()
         isDemo = demo
+        // The demo begins with the real plan and habits, and what it changes goes away with it.
+        if switches { plan = Self.savedPlan; loadHabits(); stay = nil; pick(nil) }
         receiver = chosen ?? .airspy
         loops = LoopStore(folder: demo ? URL.temporaryDirectory.appending(path: "DemoLoops") : home.appending(path: "Loops"))
         let place = demo ? URL.temporaryDirectory.appending(path: "Demo") : home
@@ -255,7 +265,7 @@ final class AppModel {
         hf.clear()
         vhf = Strip(range: (chosen == .rtlsdr ? 48e6 : 60e6)...260e6)
         uhf = chosen == .rtlsdr ? Strip(range: 430e6...450e6) : nil
-        sensors = []; strangers = []; cars = []; crafts = []; watched = nil; hunt = nil; applied = nil; stay = nil; turns = TurnLog(); pick(nil)
+        sensors = []; strangers = []; cars = []; crafts = []; watched = nil; hunt = nil; applied = nil; turns = TurnLog()
         session += 1
         let id = session, speaker = speaker
         // Everything from the scanner's thread is handed to the main thread, and ignored once a newer session began.
@@ -267,8 +277,11 @@ final class AppModel {
         let source: RadioSource
         do { source = demo ? DemoSource() : try chosen?.open() ?? { throw RadioError.notFound }() } catch {
             activity = .stopped(error.localizedDescription)
+            let connected = Receiver.connected
+            failed = (connected, Date(), failed.map { $0.connected == connected ? $0.times + 1 : 1 } ?? 1)
             return
         }
+        failed = nil
         scanner = Scanner(source: source, loops: loops, recordings: store, known: signals, channels: channels, plan: plan, callbacks: .init(
             activity: { a, p in main { self.activity = a; self.firstSweep = p; if case .stopped = a { self.ended() } } },
             signals: { s in main { self.received(s) } },
@@ -288,7 +301,7 @@ final class AppModel {
         scanner?.watchSatellites(watchesSatellites)
         readOrbits()
         // Configure both receivers before the first sweep.
-        if chosen == .airspy, RTLSource.isConnected, let second = try? RTLSource() { sensorWatch = SensorWatch(second, burst: { b in main { self.received(b) } }, tyre: { t in main { self.received(t) } }, crafts: { c in main { self.received(c) } }) }
+        openSecond()
         settle()
         scanner?.start()
     }
@@ -301,7 +314,8 @@ final class AppModel {
     var hasSensorReceiver: Bool { sensorWatch != nil }
 
     func stop() {
-        stopPlaying()
+        // A recording needs no receiver, so it plays on.
+        if playing == .live { stopPlaying() }
         scanner?.stop()
         scanner = nil
         sensorWatch?.stop(); sensorWatch = nil
@@ -310,13 +324,37 @@ final class AppModel {
         save()
     }
 
-    private func ended() { speaker.stop(); playing = nil; current = nil; scanner = nil; sensorWatch?.stop(); sensorWatch = nil; running = false; save() }
+    private func ended() { if playing == .live { speaker.stop(); playing = nil; current = nil }; scanner = nil; sensorWatch?.stop(); sensorWatch = nil; running = false; save() }
 
-    /// Starts by itself when a receiver is plugged in while nothing is running.
+    /// The receivers plugged in when opening failed last, when, and how often in a row. Right after a restart the old thread
+    /// may still hold it for a moment. After that another program may, so it's tried again only when something was plugged
+    /// in or out, or after a while.
+    @ObservationIgnored private var failed: (connected: [Receiver], at: Date, times: Int)?
+    @ObservationIgnored private var secondTried = Date.distantPast
+    /// Starts by itself when a receiver is plugged in while nothing is running, and takes a second one back when it returns.
     private func watchForReceiver() {
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
-            MainActor.assumeIsolated { if !self.running, !self.stoppedByUser, !Receiver.connected.isEmpty { self.start() } }
+            MainActor.assumeIsolated {
+                let connected = Receiver.connected
+                if !self.running, !self.stoppedByUser, !connected.isEmpty, self.failed.map({ $0.connected != connected || Date().timeIntervalSince($0.at) > ($0.times < 3 ? 1 : 30) }) ?? true { self.start() }
+                if self.wantsSecond, Date().timeIntervalSince(self.secondTried) > 10, self.openSecond() { self.settle() }
+            }
         }
+    }
+    /// An RTL-SDR beside an Airspy takes what only it can hear. When it's unplugged, the Airspy does without it until it's back.
+    private var wantsSecond: Bool { running && !isDemo && receiver == .airspy && sensorWatch == nil }
+    /// True if it has one now.
+    @discardableResult private func openSecond() -> Bool {
+        guard wantsSecond else { return false }
+        secondTried = Date()
+        guard RTLSource.isConnected, let second = try? RTLSource() else { return false }
+        let id = session
+        func main(_ work: @escaping @MainActor () -> Void) { DispatchQueue.main.async { if id == self.session { work() } } }
+        var watch: SensorWatch?
+        watch = SensorWatch(second, burst: { b in main { self.received(b) } }, tyre: { t in main { self.received(t) } }, crafts: { c in main { self.received(c) } },
+                            ended: { main { if let w = watch, self.sensorWatch === w { self.sensorWatch = nil; self.watched = nil; self.settle() } } })
+        sensorWatch = watch
+        return true
     }
     /// Set by the Stop button, so the receiver isn't started again behind the user's back.
     private var stoppedByUser = false
@@ -357,10 +395,10 @@ final class AppModel {
         saveDiary()
         guard !isDemo, !signals.isEmpty, let data = try? JSONEncoder().encode(signals) else { return }
         try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-        try? data.write(to: savedSignals)
-        if let data = try? JSONEncoder().encode(channels) { try? data.write(to: savedChannels) }
+        try? data.write(to: savedSignals, options: .atomic)
+        if let data = try? JSONEncoder().encode(channels) { try? data.write(to: savedChannels, options: .atomic) }
         let known = Set(signals.map(\.id))
-        if let data = try? JSONEncoder().encode(said.filter { known.contains($0.key) }) { try? data.write(to: savedWords) }
+        if let data = try? JSONEncoder().encode(said.filter { known.contains($0.key) }) { try? data.write(to: savedWords, options: .atomic) }
     }
 
     // MARK: Listening
@@ -381,6 +419,8 @@ final class AppModel {
         keepStill { $0.signals.contains(s.id) || $0.bookmarks.contains(s.id) }
     }
 
+    /// Whether typing this frequency goes anywhere.
+    func canListen(hz: Double) -> Bool { running && receiver.covers(hz) && BandPlan.usualMode(at: hz) != .none }
     func listen(hz: Double, mode: Mode? = nil) {
         guard receiver.covers(hz) else { return }
         let band = BandPlan.band(at: hz), mode = mode ?? BandPlan.usualMode(at: hz)
@@ -603,10 +643,17 @@ final class AppModel {
     private func saveHabits() {
         guard !isDemo, !habitsAreDue else { return }
         habitsAreDue = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [self] in
-            habitsAreDue = false
-            try? JSONEncoder().encode(habits).write(to: savedHabits, options: .atomic)
-        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [self] in writeHabits() }
+    }
+    private func writeHabits() {
+        guard habitsAreDue, !isDemo else { return }
+        habitsAreDue = false
+        try? JSONEncoder().encode(habits).write(to: savedHabits, options: .atomic)
+    }
+    /// The demo has habits of its own, which go with it.
+    private func loadHabits() {
+        habitsAreDue = false
+        habits = isDemo ? Habits() : (try? Data(contentsOf: savedHabits)).flatMap { try? JSONDecoder().decode(Habits.self, from: $0) } ?? Habits()
     }
 
     // MARK: Decoded
@@ -764,6 +811,8 @@ final class AppModel {
     @ObservationIgnored private var watchingSince: (traffic: Craft.Traffic, at: Date)?
     private func forgetCrafts() {
         let now = Date(), w = watching
+        // The diary keeps its lines as long as the recordings, and so long the planes and ships it names can be shown.
+        known = known.filter { now.timeIntervalSince($0.value.lastSeen) < Double(keepDays) * 86_400 }
         if w != watchingSince?.traffic { watchingSince = w.map { ($0, now) } }
         let stays = crafts.filter { x in
             let t: Craft.Traffic = x.kind == .plane ? .planes : .ships
@@ -865,7 +914,8 @@ final class AppModel {
     /// What the receiver stays with. Nil means that it takes turns.
     var focus: Job? {
         if hunt != nil, visiting == .sensors { return .sensors }
-        return (stay ?? visiting.flatMap { keeps.contains($0) ? $0 : nil }).flatMap { canHear($0) ? $0 : nil }
+        // A page keeps the receiver only for a job that is switched on. Stay Here is asked for, so it counts anyway.
+        return (stay ?? visiting.flatMap { keeps.contains($0) && isOn($0) ? $0 : nil }).flatMap { canHear($0) ? $0 : nil }
     }
     func stay(with j: Job) {
         if visiting == j { stay = nil; keeps.insert(j) } else { stay = j }
@@ -888,7 +938,8 @@ final class AppModel {
         var jobs = Set(Job.allCases.filter { isOn($0) && canHear($0) }), alone = listensAlone
         if let sensorWatch {
             // A second receiver takes over what only it can hear, and whatever somebody wants to watch.
-            watched = alone == .planes ? .planes : alone == .ships ? .ships : nil
+            // Without sensors it listens for planes all the time, which is a watch as well.
+            watched = alone == .planes || alone == nil && !jobs.contains(.sensors) && jobs.contains(.planes) ? .planes : alone == .ships ? .ships : nil
             if let watched { sensorWatch.assign(.crafts(watched)) }
             else if alone == .sensors { sensorWatch.assign(.sensors, hunt: homing()) }
             else { sensorWatch.assign(.sharing(sensors: jobs.contains(.sensors), planes: jobs.contains(.planes))) }

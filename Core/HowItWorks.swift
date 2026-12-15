@@ -324,12 +324,16 @@ struct HowItWorks: Equatable {
         idea: "Above about 30 MHz a wave travels nearly straight, like light. You receive what your antenna could see if nothing were in the way. The Earth is round, so a transmitter on a mast of 100 m is below your horizon after some 50 km. A plane at cruising height can be heard over 400 km, and a satellite over thousands.\n\nBelow that, waves have two more ways. Long and medium waves follow the ground for hundreds of kilometres. Short waves go up to the ionosphere, layers high in the air that the sun has charged, and come down again far away, sometimes after several such jumps. So what you hear changes with the hour, the season and the spots on the sun. Towards noon the higher short waves go farthest. After dark it’s the lower ones, and medium wave stations from far away appear.",
         reading: "The app knows the frequency, so it knows how a signal most likely came, and sorts its pages by that. 30 MHz is a rule of thumb and not a border. CB radio at 27 MHz is mostly the neighbourhood, but on some days it’s another continent, and in some weather FM stations from several hundred kilometres away come in.\n\nWireless thermometers and tyres send with a few thousandths of a watt, from inside a house or a wheel. That ends after a hundred metres or so.\n\nPeople and computers use every kind of wave, so those pages have signals from near and far.")
 
+    static let unknown = HowItWorks(name: "Signals nobody can name", kind: "Mostly interference from the house",
+        idea: "Not everything on the dial is a transmitter. Chargers, LED lamps, computers, power supplies and solar inverters switch current on and off thousands of times a second, and each switch sends out a little radio wave. Many of them land where no service is planned, as a steady tone, a buzz or a wide hiss that comes and goes with the device.",
+        reading: "The app knows what each part of the dial is used for. A signal where no single use is planned, with no sound or data it can read, ends up here. Switch off a device in the house and see whether one goes away. Now and then it is a real transmitter, at a place the band plan doesn’t name.")
+
     /// Everything the app can explain, for the page where it's all together.
     static let groups: [(name: String, all: [HowItWorks])] = [
-        ("The air and the receiver", [reach, plan, finding, ownTone]),
+        ("The air and the receiver", [reach, plan, finding, ownTone, unknown]),
         ("Voices and radio stations", [radio, broadcast, dab, narrow, citizens, sideband, repeater, digitalVoice, morse]),
         ("Aircraft and ships", [planes, airband, airport, acars, vor, landing, beacon, ships, navtex]),
-        ("Satellites and pictures", [orbits, weatherSatellite, sstv]),
+        ("Satellites and pictures", [orbits, weatherSatellite, sstv, weatherMap]),
         ("Messages and data", [ft8, ft4, wspr, psk31, rtty, packet, teletype, navy, unread]),
         ("Beacons and clocks", [dcf77, rwm, clock, standard, beaconProject]),
         ("Around the house", [thermometer, tyre]),

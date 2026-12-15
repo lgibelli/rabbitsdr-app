@@ -28,7 +28,8 @@ struct TodayPage: View {
                 .padding(20)
             }
         }
-        .task(id: model.messages.first?.id) { await count() }
+        // The last hour moves on also when nothing new comes.
+        .task(id: model.messages.first?.id) { while !Task.isCancelled { await count(); try? await Task.sleep(for: .seconds(60)) } }
     }
 
     private func group(_ name: String, _ reach: Distance?, _ text: String, @ViewBuilder tiles: () -> some View) -> some View {
@@ -124,7 +125,7 @@ struct TodayPage: View {
         let next = on == nil ? model.famous.compactMap { f in f.next(after: now).map { (f, $0) } }.min { $0.1.starts < $1.1.starts } : nil
         return Tile(nil, "Famous signals", symbol: "star", color: .yellow, big: on != nil ? "On the air now" : next.map { "Next at \($0.1.starts.formatted(.dateTime.hour().minute()))" } ?? "Well known",
                     text: on.map { "\($0.0.name): \($0.1.what)" } ?? next.map { "\($0.0.name): \($0.1.slot.what)" } ?? "Transmissions worth looking for, and the stories behind them.") {
-            if let on { Button("Tune In, \(megahertz(on.2))", systemImage: "antenna.radiowaves.left.and.right") { model.listen(hz: on.2, mode: .am) }.disabled(!model.running) }
+            if let on { Button("Tune In, \(megahertz(on.2))", systemImage: "antenna.radiowaves.left.and.right") { model.listen(hz: on.2, mode: on.1.mode) }.disabled(!model.running) }
         } open: { model.page = .famous }
     }
 

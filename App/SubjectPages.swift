@@ -77,7 +77,7 @@ struct SubjectPage: View {
         case .cb: list("Radio for everybody, without an exam, on 40 channels around 27 MHz. Mostly the neighbourhood and passing trucks. Conversations are under People talking too.", .citizens)
         case .localRadio: list("The stations on the towers around you, on FM and DAB. FM stations say their name and often what they play.", .radio)
         case .worldRadio: list("Long, medium and short wave, from the next country to other continents. More of them come in after dark.", .broadcast)
-        case .unknown: list("Signals at places with no single use, so the app can’t say what they are. Many come from chargers and lamps in the house.", nil)
+        case .unknown: list("Signals at places with no single use, so the app can’t say what they are. Many come from chargers and lamps in the house.", .unknown)
         }
     }
     private func list(_ text: String, _ about: HowItWorks?) -> some View {

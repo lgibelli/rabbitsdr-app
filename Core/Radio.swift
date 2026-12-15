@@ -22,9 +22,12 @@ protocol RadioSource: AnyObject {
     func turn(to reach: Reach) -> Bool
     /// The frequency of the crystal it runs on. It hears multiples of it as steady tones, whatever the antenna does.
     var crystal: Double? { get }
+    /// From another thread: whoever reads gives up waiting for a receiver that went away, so that Stop works at once.
+    func interrupt()
 }
 
 extension RadioSource {
+    func interrupt() {}
     func tuneToPlanes() -> Double? { nil }
     func turn(to reach: Reach) -> Bool { false }
     var crystal: Double? { nil }
@@ -159,8 +162,9 @@ final class AirspySource: RadioSource {
         return out
     }
 
+    func interrupt() { lock.lock(); alive = false; lock.signal(); lock.unlock() }
     func close() {
-        lock.lock(); alive = false; lock.signal(); lock.unlock()
+        interrupt()
         if let device { airspyhf_stop(device); airspyhf_close(device) }
         device = nil
     }

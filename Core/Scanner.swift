@@ -111,7 +111,7 @@ final class Scanner {
         lock.withLock { wantsCrafts = crafts; if crafts != nil { target = nil; wantsSensors = false }; targetChanged = true }
     }
     func pause(_ on: Bool) { lock.withLock { isPaused = on; targetChanged = true; lock.signal() } }
-    func stop() { lock.withLock { isStopped = true; lock.signal() } }
+    func stop() { lock.withLock { isStopped = true; lock.signal() }; source.interrupt() }
 
     private var interrupted: Bool { lock.withLock { isStopped || isPaused || scheduleChanged || wantsSensors || wantsCrafts != nil || target != nil } }
 
@@ -254,8 +254,9 @@ final class Scanner {
     }
 
     private func note(_ d: Detection) {
-        let now = Date()
-        if let old = signals.values.filter({ $0.band == d.band && abs($0.hz - d.hz) <= d.tolerance }).min(by: { abs($0.hz - d.hz) < abs($1.hz - d.hz) }) {
+        let now = Date(), id = "\(Int((d.hz / 100).rounded()))-\(d.mode.rawValue)"
+        // A signal found on a visit may have been given another band's name. It's the same one, with what was read from it.
+        if let old = signals[id] ?? signals.values.filter({ $0.band == d.band && abs($0.hz - d.hz) <= d.tolerance }).min(by: { abs($0.hz - d.hz) < abs($1.hz - d.hz) }) {
             var s = old
             s.snr = d.snr; s.lastSeen = now; s.times += 1
             // Once it has been read, it's somebody.
@@ -264,7 +265,6 @@ final class Scanner {
             if s.station == nil, !s.bare || old.bare == d.bare || d.own { s.category = d.category; s.name = d.name; s.mode = d.mode }
             signals[s.id] = s
         } else {
-            let id = "\(Int((d.hz / 100).rounded()))-\(d.mode.rawValue)"
             signals[id] = Signal(id: id, hz: d.hz, mode: d.mode, name: d.name, band: d.band, category: d.category,
                                  snr: d.snr, firstSeen: now, lastSeen: now, bare: d.bare, own: d.own ? true : nil)
         }
@@ -409,7 +409,8 @@ final class Scanner {
             let pieces = parts.map { samples[$0.clamped(to: samples.indices)] }
             samples = Array(pieces.joined(separator: [Int16](repeating: 0, count: Int(0.35 * LoopStore.rate))))
         }
-        if tap.signal.isOnlyText || tap.signal.isFMRadio { return [] }
+        // Where somebody asked never to record, also the conversation that was going on then isn't kept.
+        if tap.signal.isOnlyText || tap.signal.isFMRadio || currentPlan.blocks(tap.signal.hz) { return [] }
         if !tap.signal.isByHand {
             // What a beacon sends is its name. A visit in which that was lost doesn't replace one where it came through.
             let name = tap.name, old = signals[id]?.loop, length = Double(samples.count) / LoopStore.rate
@@ -424,7 +425,7 @@ final class Scanner {
     /// Keeps a stretch of sound as a recording of its own.
     private func archive(_ samples: [Int16], _ kind: Recording.Kind, of signal: Signal, from start: Date, parts: Int = 1, speech: Float? = nil, ear: RepeaterEar? = nil) {
         let s = signals[signal.id] ?? (signal.isByHand ? byHand : nil) ?? signal, seconds = Double(samples.count) / LoopStore.rate
-        guard seconds >= 1, !s.isFMRadio else { return }
+        guard seconds >= 1, !s.isFMRadio, !currentPlan.blocks(s.hz) else { return }
         // What was listened to live counts as heard.
         recordings?.add(Recording(kind: kind, hz: s.hz, mode: s.mode, name: s.name.isEmpty ? BandPlan.band(at: s.hz)?.name ?? "Between bands" : s.name, station: s.station, band: s.band,
                                   category: s.category, start: start, seconds: seconds, snr: signal.snr, parts: parts, speech: speech, text: s.text, heard: kind == .live, tone: ear?.tone, keys: ear?.takeKeys()), samples: samples)
@@ -438,7 +439,7 @@ final class Scanner {
     private func audible() -> [Double: [Signal]] {
         let plan = currentPlan
         func elsewhere(_ s: Signal) -> Bool { plan.isOn && BandPlan.band(at: s.hz).flatMap(ChatterPlan.place).map(plan.places.contains) == true }
-        return Dictionary(grouping: signals.values.filter { worthRecording($0) && !elsewhere($0) && !$0.category.isData && !$0.isOnlyText && visits.wants($0) }) { s in
+        return Dictionary(grouping: signals.values.filter { worthRecording($0) && !elsewhere($0) && !$0.category.isData && !$0.isOnlyText && visits.wants($0) && !plan.blocks($0.hz) }) { s in
             windows.min { abs($0 - s.hz) < abs($1 - s.hz) }!
         }
     }
@@ -1101,7 +1102,11 @@ final class Scanner {
 
     private func watchSensors() -> Bool {
         let (hz, one) = lock.withLock { (converted, one) }
-        guard source.tuneToSensors(converted: hz) else { lock.withLock { wantsSensors = false }; return true }
+        guard source.tuneToSensors(converted: hz) else {
+            // An RTL-SDR hears 433.92 MHz by itself, so its failure was the tuning, which the next read mends. An Airspy needs a converter.
+            if source.covers(433.92e6) { return source.read() != nil }
+            lock.withLock { wantsSensors = false }; return true
+        }
         callbacks.activity(.sensors, nil)
         return PulseCatcher.listen(source, for: one, until: { lock.withLock { targetChanged || isPaused || isStopped } }, burst: callbacks.burst, tyre: callbacks.tyre)
     }

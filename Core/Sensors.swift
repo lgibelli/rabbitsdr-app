@@ -117,10 +117,13 @@ final class SensorWatch {
     private var assignment = Assignment.idle
     private var hunt: Homing?
     private var stopped = false, paused = false
+    private let source: RadioSource
 
-    init(_ source: RadioSource, burst: @escaping (Burst) -> Void, tyre: @escaping (TyreCatcher.Heard) -> Void, crafts: @escaping ([Craft]) -> Void) {
+    /// `ended` comes once the receiver is gone or stopped, on this receiver's own thread.
+    init(_ source: RadioSource, burst: @escaping (Burst) -> Void, tyre: @escaping (TyreCatcher.Heard) -> Void, crafts: @escaping ([Craft]) -> Void, ended: @escaping () -> Void = {}) {
+        self.source = source
         let t = Thread { [self] in
-            defer { source.close() }
+            defer { source.close(); ended() }
             var planesNext = false
             while true {
                 condition.lock()
@@ -150,7 +153,8 @@ final class SensorWatch {
                     // If tuning failed, keep the assignment but avoid a tight retry loop.
                     if !over() { Thread.sleep(forTimeInterval: 0.25) }
                 } else {
-                    guard source.tuneToSensors(converted: nil) else { return }
+                    // A tuning that failed is mended by the next read, which opens the stick again. Only a receiver that is gone ends this.
+                    guard source.tuneToSensors(converted: nil) || source.read() != nil else { return }
                     guard PulseCatcher.listen(source, for: one, until: over, burst: burst, tyre: tyre) else { return }
                 }
             }
@@ -167,7 +171,7 @@ final class SensorWatch {
         }
     }
     func pause(_ on: Bool) { condition.withLock { paused = on; condition.signal() } }
-    func stop() { condition.withLock { stopped = true; condition.signal() } }
+    func stop() { condition.withLock { stopped = true; condition.signal() }; source.interrupt() }
 }
 
 /// What a sensor says.

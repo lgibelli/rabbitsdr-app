@@ -118,7 +118,7 @@ final class RecordingStore {
 
     func add(_ r: Recording, samples: [Int16]) {
         queue.async { [self] in
-            do { try Self.write(samples, to: url(r), r) } catch { NSLog("Could not save a recording: \(error.localizedDescription)"); return }
+            do { try Self.write(samples, to: url(r), r) } catch { try? FileManager.default.removeItem(at: url(r)); NSLog("Could not save a recording: \(error.localizedDescription)"); return }
             insert(r)
         }
     }
@@ -126,7 +126,7 @@ final class RecordingStore {
         queue.async { [self] in
             guard let image = p.image, let out = CGImageDestinationCreateWithURL(url(r) as CFURL, UTType.png.identifier as CFString, 1, nil) else { return }
             CGImageDestinationAddImage(out, image, [kCGImagePropertyPNGDictionary: [kCGImagePropertyPNGTitle: Self.title(r), kCGImagePropertyPNGDescription: r.text ?? ""]] as CFDictionary)
-            if CGImageDestinationFinalize(out) { insert(r) }
+            if CGImageDestinationFinalize(out) { insert(r) } else { try? FileManager.default.removeItem(at: url(r)) }
         }
     }
     /// Puts a copy of a finished sound file straight into the library.
@@ -163,6 +163,13 @@ final class RecordingStore {
                 return seen[key]! > Self.perSignal
             }
             remove(old)
+            // Sound and pictures that never got into the list, because writing failed or the app ended first, go when the others of their age do.
+            let listed = Set(recordings.filter { !$0.saved }.map(\.file))
+            for f in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+            where ["m4a", "png"].contains(f.pathExtension) && !listed.contains(f.lastPathComponent)
+                && ((try? f.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? now) < limit {
+                try? FileManager.default.removeItem(at: f)
+            }
         }
     }
     func delete(_ gone: [Recording]) { queue.async { [self] in remove(gone) } }
@@ -265,7 +272,11 @@ final class RecordingStore {
             var sample: CMSampleBuffer?
             CMAudioSampleBufferCreateReadyWithPacketDescriptions(allocator: nil, dataBuffer: block, formatDescription: format, sampleCount: part.count,
                                                                  presentationTimeStamp: CMTime(value: CMTimeValue(start), timescale: CMTimeScale(rate)), packetDescriptions: nil, sampleBufferOut: &sample)
-            while !input.isReadyForMoreMediaData { Thread.sleep(forTimeInterval: 0.002) }
+            // A writer that failed, on a full disk for example, is never ready again.
+            while !input.isReadyForMoreMediaData {
+                guard writer.status == .writing else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
+                Thread.sleep(forTimeInterval: 0.002)
+            }
             guard let sample, input.append(sample) else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
         }
         input.markAsFinished()
