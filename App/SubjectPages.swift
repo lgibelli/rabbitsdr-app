@@ -84,6 +84,7 @@ struct SubjectPage: View {
         VStack(spacing: 0) {
             PageHeader(subject.title, text, about: about)
             Divider()
+            if subject == .localRadio || subject == .worldRadio { ReceiverBar(job: .stations) }
             SignalsView(Choice(subject: subject))
         }
     }

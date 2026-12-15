@@ -3,6 +3,21 @@ import XCTest
 final class SubjectTests: XCTestCase {
     private func subject(_ mhz: Double, _ c: Category? = nil) -> Subject { Subject.of(c ?? BandPlan.landmark(near: mhz * 1e6)?.category ?? BandPlan.band(at: mhz * 1e6)?.category ?? .other, mhz * 1e6) }
 
+    /// The sidebar is where jobs and places are switched on and off. Each has exactly one row, apart from radio stations,
+    /// which are local and from far away, and voices, which are the places together.
+    func testEveryJobAndPlaceCanBeSwitchedInTheSidebar() {
+        let rows = Subject.allCases.compactMap(\.turnable) + [.sweep]
+        for j in Job.allCases where j != .voices {
+            XCTAssertEqual(rows.count { $0.jobs.contains(j) }, j == .stations ? 2 : 1, j.rawValue)
+        }
+        for p in ChatterPlan.Place.allCases {
+            XCTAssertEqual(rows.count { $0.places.contains(p) }, 1, p.rawValue)
+            XCTAssertEqual(Subject.of(p).turnable?.places.contains(p), true, p.rawValue)
+        }
+        XCTAssertEqual(Subject.of(.airband), .aircraft)
+        XCTAssertEqual(Subject.of(.marine), .ships)
+    }
+
     func testEverySignalHasOnePage() {
         for (mhz, s) in [(98.5, Subject.localRadio), (227.36, .localRadio), (0.198, .worldRadio), (1.215, .worldRadio), (9.6, .worldRadio),
                          (121.5, .aircraft), (131.725, .aircraft), (113.0, .aircraft), (0.35, .aircraft), (5.6, .aircraft), (243, .aircraft),

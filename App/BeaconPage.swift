@@ -17,6 +17,7 @@ struct BeaconPage: View {
             if !isForAircraft {
                 PageHeader(Subject.beacons.title, "Stations that only say who they are, so that others can tell how far waves get today, and clocks that send the exact time.", about: .beaconProject)
                 Divider()
+                ReceiverBar(job: .beacons)
             }
             HStack {
                 Text(summary(all)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

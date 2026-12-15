@@ -70,6 +70,35 @@ enum Subject: String, CaseIterable, Identifiable {
     }
 }
 
+/// What one row of the sidebar switches on and off: jobs of the receiver, and places where it listens for voices. Somebody
+/// who doesn't care about aircraft wants neither the planes nor the pilots.
+struct Turnable: Equatable {
+    var jobs: [Job] = [], places: [ChatterPlan.Place] = []
+    var isEmpty: Bool { jobs.isEmpty && places.isEmpty }
+    /// A look at everything, which belongs to All signals.
+    static let sweep = Turnable(jobs: [.sweep])
+}
+
+extension Subject {
+    /// Pictures come from satellites and from people, so they have no switch of their own.
+    var turnable: Turnable? {
+        switch self {
+        case .sensors: Turnable(jobs: [.sensors])
+        case .localRadio, .worldRadio: Turnable(jobs: [.stations])
+        case .cb: Turnable(places: [.cb])
+        case .aircraft: Turnable(jobs: [.planes], places: [.airband, .military, .shortwave])
+        case .ships: Turnable(jobs: [.ships], places: [.marine])
+        case .satellites: Turnable(jobs: [.pictures])
+        case .beacons: Turnable(jobs: [.beacons])
+        case .people: Turnable(places: [.ham, .services])
+        case .data: Turnable(jobs: [.messages])
+        case .images, .unknown: nil
+        }
+    }
+    /// Where people talk, by the page they are on.
+    static func of(_ p: ChatterPlan.Place) -> Subject { allCases.first { $0.turnable?.places.contains(p) == true } ?? .people }
+}
+
 /// Which signals a page shows: those of a subject, or all, and perhaps only the beacons among them or only the rest.
 struct Choice: Equatable {
     var subject: Subject?

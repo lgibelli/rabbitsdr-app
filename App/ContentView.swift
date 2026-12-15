@@ -7,7 +7,7 @@ struct ContentView: View {
     var body: some View {
         @Bindable var model = model
         NavigationSplitView {
-            Sidebar().navigationSplitViewColumnWidth(min: 215, ideal: 235)
+            Sidebar().navigationSplitViewColumnWidth(min: 225, ideal: 245)
         } detail: {
             VStack(spacing: 0) {
                 ControlStrip()
@@ -114,7 +114,7 @@ private struct LawNotice: View {
 }
 
 /// What the receiver does, on every page. A click opens its plan below it, without leaving the page.
-/// What the receiver does right now. What it takes turns between is in the strip below.
+/// What the receiver does right now. What it takes turns between is lit in the sidebar.
 private struct StatusLine: View {
     @Environment(AppModel.self) private var model
     var body: some View {
@@ -130,10 +130,12 @@ private struct StatusLine: View {
 /// The pages, by subject, and the subjects by how far their waves come.
 private struct Sidebar: View {
     @Environment(AppModel.self) private var model
+    /// A row of only voices, while recording them hasn't been chosen.
+    @State private var asksToRecord: (name: String, turnable: Turnable)?
 
     var body: some View {
         @Bindable var model = model
-        let counts = model.counts, here = model.doing.flatMap(Self.page)
+        let counts = model.counts, here = model.subjectNow
         List(selection: $model.page) {
             Label("Now", systemImage: "book.pages").tag(AppModel.Page.now)
             Label("Today", systemImage: "sun.max").tag(AppModel.Page.today)
@@ -142,7 +144,8 @@ private struct Sidebar: View {
             }
             Section("Near and far") {
                 ForEach(Subject.all(nil)) { row($0, counts, here) }
-                Label("All signals", systemImage: "dot.radiowaves.left.and.right").tag(AppModel.Page.everything)
+                TurnRow(title: "All signals", symbol: "dot.radiowaves.left.and.right", color: .accentColor, turnable: .sweep, isHere: model.doing == .sweep, badge: nil) { asksToRecord = ($0, $1) }
+                    .tag(AppModel.Page.everything)
             }
             Section("Kept") {
                 Label("Bookmarks", systemImage: "bookmark").tag(AppModel.Page.bookmarks)
@@ -154,45 +157,77 @@ private struct Sidebar: View {
                 Label("How it works", systemImage: "book").tag(AppModel.Page.howItWorks)
             }
         }
-    }
-
-    /// Where the receiver is now stands out. Sweeps and recordings happen everywhere.
-    private static func page(_ j: Job) -> Subject? {
-        switch j {
-        case .sensors: .sensors
-        case .planes: .aircraft
-        case .ships: .ships
-        case .messages: .data
-        case .voices: .people
-        case .beacons: .beacons
-        case .pictures: .satellites
-        case .sweep, .stations: nil
+        .confirmationDialog("Listening for voices records whoever talks", isPresented: Binding { asksToRecord != nil } set: { if !$0 { asksToRecord = nil } }, presenting: asksToRecord) { a in
+            Button("Record Conversations") { model.chooseRecording(true); model.flip(a.turnable) }
+        } message: { a in
+            Text("You chose to listen without recording. Taking turns with \(a.name) needs recording to be on, from now on, until you switch it off in Settings.")
         }
     }
 
     private func row(_ s: Subject, _ counts: [Subject: Int], _ here: Subject?) -> some View {
-        Label {
-            HStack(spacing: 6) {
-                Text(s.title)
-                if s == here { Circle().fill(.green).frame(width: 6, height: 6).help("The receiver is here right now").accessibilityLabel("The receiver is here right now") }
-            }
-        } icon: { Image(systemName: s.symbol).foregroundStyle(s.color) }
-        .badge(badge(s, counts)).tag(AppModel.Page.subject(s))
+        TurnRow(title: s.title, symbol: s.symbol, color: s.color, turnable: s.turnable, isHere: s == here, badge: badge(s, counts)) { asksToRecord = ($0, $1) }
+            .tag(AppModel.Page.subject(s))
     }
-    private func badge(_ s: Subject, _ counts: [Subject: Int]) -> Text? {
-        func number(_ n: Int) -> Text? { n == 0 ? nil : Text("\(n)") }
-        func off(_ j: Job) -> Text? { model.canHear(j) && !model.isOn(j) && model.focus != j ? Text("off") : nil }
+    private func badge(_ s: Subject, _ counts: [Subject: Int]) -> String? {
+        func number(_ n: Int) -> String? { n == 0 ? nil : "\(n)" }
         switch s {
-        case .sensors: return off(.sensors) ?? number(model.sensors.count + model.cars.count)
+        case .sensors: return number(model.sensors.count + model.cars.count)
         case .aircraft: return number(model.canHear(.planes) && model.isOn(.planes) ? model.inSight(.planes).count : counts[s] ?? 0)
-        case .ships: return off(.ships) ?? number(model.crafts(.ships).count)
-        case .satellites: return off(.pictures) ?? model.nextPass.map { Text($0.rises <= Date() ? "now" : moment($0.rises)) }
-        case .people: let new = model.newConversations; return new > 0 ? Text("\(new) new") : off(.voices)
-        case .data: return off(.messages) ?? number(model.messages.count)
+        case .ships: return number(model.crafts(.ships).count)
+        case .satellites: return model.nextPass.map { $0.rises <= Date() ? "now" : moment($0.rises) }
+        case .people: let new = model.newConversations; return new > 0 ? "\(new) new" : nil
+        case .data: return number(model.messages.count)
         case .images: return number(model.images.count)
         default: return number(counts[s] ?? 0)
         }
     }
+}
+
+/// A row of the sidebar: its page, whether the receiver is there right now, and whether it takes turns with it. What is left
+/// out says so, with a + to take it back. What is in the round shows a × when the pointer is on it.
+private struct TurnRow: View {
+    @Environment(AppModel.self) private var model
+    let title: String, symbol: String, color: Color
+    let turnable: Turnable?
+    let isHere: Bool
+    let badge: String?
+    /// Recording has to be chosen first.
+    let asks: (String, Turnable) -> Void
+    @State private var hovers = false
+
+    var body: some View {
+        let state = turnable.map(model.state)
+        Label {
+            HStack(spacing: 6) {
+                Text(title)
+                if isHere { Circle().fill(.green).frame(width: 6, height: 6).help("The receiver is here right now").accessibilityLabel("The receiver is here right now") }
+                Spacer(minLength: 4)
+                if let turnable, state == .off {
+                    HStack(spacing: 3) { Text("off").foregroundStyle(.secondary); key(turnable, on: false) }.fixedSize()
+                } else if let turnable, state == .on, hovers {
+                    key(turnable, on: true)
+                } else if let badge {
+                    Text(badge).foregroundStyle(.secondary).monospacedDigit()
+                }
+            }
+        } icon: { Image(systemName: symbol).foregroundStyle(color) }
+        .onHover { hovers = $0 }
+        .contextMenu {
+            if let turnable, let state, state != .cannot {
+                Button(state == .on ? "Leave Out" : "Take Turns With It") { flip(turnable) }
+            }
+        }
+        .accessibilityAction(named: state == .on ? "Leave out" : "Take turns with it") { if let turnable, state != .cannot { flip(turnable) } }
+    }
+
+    private func key(_ t: Turnable, on: Bool) -> some View {
+        Button { flip(t) } label: { Image(systemName: on ? "xmark.circle.fill" : "plus.circle.fill").imageScale(.small) }
+            .buttonStyle(.borderless)
+            .foregroundStyle(on ? AnyShapeStyle(.secondary) : AnyShapeStyle(color))
+            .help(on ? "Leave \(title) out, so the others come round more often" : "Take turns with \(title) again")
+            .accessibilityLabel(on ? "Leave out \(title)" : "Take turns with \(title)")
+    }
+    private func flip(_ t: Turnable) { if !model.flip(t) { asks(title, t) } }
 }
 
 /// Nobody should take an invented weather map for a real one.

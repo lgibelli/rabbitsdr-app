@@ -29,6 +29,7 @@ struct PeoplePage: View {
         VStack(spacing: 0) {
             PageHeader(Subject.people.title, words, about: .narrow) { PartPicker(part: $part, count: count) }
             Divider()
+            ReceiverBar(job: .voices)
             switch part {
             case .conversations: conversations
             case .signals: SignalsView(Choice(subject: .people))

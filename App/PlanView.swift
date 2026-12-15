@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// What is on the air as it happens. What the receiver does is in its plan, at the top of the window.
+/// What is on the air as it happens. What the receiver takes turns between is lit in the sidebar.
 struct NowPage: View {
     var body: some View { DiaryView().frame(maxWidth: .infinity) }
 }
@@ -45,7 +45,10 @@ struct ReceiverBar: View {
                     Circle().fill(focus == job ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary.opacity(0.6))).frame(width: 8, height: 8).accessibilityHidden(true)
                     Text(text(focus)).fixedSize(horizontal: false, vertical: true)
                     Spacer()
-                    if focus == job { if model.hunt == nil { Button("Take Turns Instead") { model.takeTurns() }.help("The receiver does its other jobs too. This page keeps what it has and goes on from there.") } } else {
+                    // Recording conversations is the user's choice, so it's asked for in those words.
+                    if job == .voices, !model.recordsConversations {
+                        Button("Record Conversations") { model.chooseRecording(true) }.help("The receiver records whoever talks, and writes down what is said, all on this Mac. You can switch it off in Settings.")
+                    } else if focus == job { if model.hunt == nil { Button("Take Turns Instead") { model.takeTurns() }.help("The receiver does its other jobs too. This page keeps what it has and goes on from there.") } } else {
                         if focus == nil, !model.isOn(job) { Button("Take Turns With \(job.rawValue)") { model.turn(job, on: true) } }
                         Button("Stay Here") { model.stay(with: job) }.help("Receive nothing else while this page is open")
                     }
@@ -65,6 +68,7 @@ struct ReceiverBar: View {
             return "The receiver stays with \(job.noun)" + (model.stay == nil ? " while this page is open" : "") + ". Meanwhile nothing else is received" + (job == .messages ? ", apart from weather satellites." : ".")
         }
         if let focus { return "The receiver stays with \(focus.noun), as you asked." }
+        if job == .voices, !model.recordsConversations { return "You chose not to record conversations, so the receiver doesn’t listen for them." }
         if !model.isOn(job) { return "\(job.rawValue) are left out, so nothing new arrives here." }
         if second, job != .ships { return "Your RTL-SDR takes turns between sensors and planes. The Airspy does the rest." }
         return model.doing == job ? "The receiver is here right now, and goes on in a moment." : "The receiver comes here in turn, every few minutes."
