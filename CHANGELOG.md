@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A click on a message no longer hides all the others. It shows its station on the map, whose card has Only Its Messages for when that is wanted.
 - Messages read from FT8, WSPR, packet radio and the other digital modes are kept for 90 days, whatever the time for recordings: they are text and take almost no room. Their list can also show the last week.
 - Scan Bookmarks, on the Bookmarks page: the receiver goes round your bookmarks where people talk and records whoever does, like the memory scan of a scanner. Under Where to Listen, the voices can also be kept to the bookmarks while the receiver takes turns.
 - A click on what the receiver does, at the top of the window, opens its plan as a panel, on every page. Now shows the diary alone, over the whole width.

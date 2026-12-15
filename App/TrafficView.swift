@@ -7,6 +7,8 @@ struct MessagesPage: View {
     @AppStorage("mapSpan") private var span = Span.day
     @State private var band = ""
     @State private var chosen: String?
+    /// The list shows everything. Only when asked does it keep to the station picked on the map.
+    @State private var onlyChosen = false
     @State private var remote = WorldMap.Remote()
     @State private var now = Date()
     /// Newest message already shown flying.
@@ -24,7 +26,7 @@ struct MessagesPage: View {
         let start = span.start, recent = model.messages.filter { $0.time >= start }, bands = Set(recent.map(Self.band)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         let wanted = { (m: Message) in band.isEmpty || Self.band(m) == band }
         let traffic = Traffic(model.messages, since: start, where: wanted)
-        let list = recent.filter { m in wanted(m) && (chosen == nil || takesPart(chosen!, m)) }
+        let only = onlyChosen ? chosen : nil, list = recent.filter { m in wanted(m) && (only == nil || takesPart(only!, m)) }
         VStack(spacing: 0) {
             HStack {
                 Text(summary(traffic)).foregroundStyle(.secondary).lineLimit(1)
@@ -37,6 +39,15 @@ struct MessagesPage: View {
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
             Divider()
+            if let only {
+                HStack {
+                    Text("Only the messages to and from \(only)").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Show All") { onlyChosen = false }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 6).background(.quaternary.opacity(0.4))
+                Divider()
+            }
             if showsMap {
                 VSplitView {
                     map(traffic).frame(maxWidth: .infinity, minHeight: 110, idealHeight: 420, maxHeight: .infinity)
@@ -52,7 +63,7 @@ struct MessagesPage: View {
         .onChange(of: band) { chosen = nil; remote.fit() }
         .onChange(of: span) { remote.fit() }
         .onChange(of: traffic.stations[chosen ?? ""] == nil) { _, gone in if gone { chosen = nil } }
-        .onChange(of: chosen) { _, c in if let c { remote.fly(traffic.flights(recent.filter { wanted($0) && takesPart(c, $0) }.prefix(12))) } }
+        .onChange(of: chosen) { _, c in onlyChosen = false; if let c { remote.fly(traffic.flights(recent.filter { wanted($0) && takesPart(c, $0) }.prefix(12))) } }
         .onChange(of: model.messages.first?.id, initial: true) { _, newest in
             let new = flown == nil ? [] : model.messages.prefix { $0.id != flown }.prefix(40).filter { Date().timeIntervalSince($0.time) < 60 && wanted($0) && (chosen == nil || takesPart(chosen!, $0)) }
             flown = newest
@@ -116,6 +127,7 @@ struct MessagesPage: View {
             HStack { Text(s.call).font(.headline).textSelection(.enabled); Spacer(minLength: 12); Button("Close", systemImage: "xmark") { chosen = nil }.labelStyle(.iconOnly).buttonStyle(.borderless) }
             if let q = s.square { Text("Somewhere in locator square \(q)") } else { Text(String(format: "%.3f°, %.3f°", s.latitude, s.longitude)) }
             if let d = s.heard { Since(date: d) { Text("Heard \(ago(d))" + (s.hz.map { " on \(String(format: "%.3f", $0 / 1e6)) MHz" } ?? "") + (s.snr.map { ", \(Int($0)) dB" } ?? "")) } } else { Text("Not heard here, only called by others") }
+            if !onlyChosen { Button("Only Its Messages") { onlyChosen = true }.controlSize(.small).padding(.top, 2).help("Keep the list to the messages to and from \(s.call)") }
             if !partners.isEmpty { Text("In contact with \(partners.prefix(6).joined(separator: ", "))" + (partners.count > 6 ? " and \(partners.count - 6) more" : "") + (unknown > 0 ? ". \(unknown) of them didn’t say where they are." : "")) }
         }
         .font(.callout).padding(12).frame(maxWidth: 280, alignment: .leading).background(.regularMaterial, in: .rect(cornerRadius: 8))
