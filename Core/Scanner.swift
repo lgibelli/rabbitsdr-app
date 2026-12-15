@@ -163,6 +163,7 @@ final class Scanner {
     }
 
     private var digitalOnly: Bool { lock.withLock { prefersDigital } }
+    private var roundsDone = 0
     /// A few minutes, most of them spent where people talk, with a turn for each of the other jobs in between.
     private func oneRound() -> Bool {
         tidy()
@@ -170,8 +171,9 @@ final class Scanner {
         guard satelliteLook() else { return false }
         // Somebody is looking at the messages. Waiting for the next slot leaves a few seconds each time to sweep.
         if digitalOnly { return (!teletypeDue || teletypeVisit()) && digitalVisit() }
-        let jobs = wantedJobs
-        func isOn(_ j: Job) -> Bool { !interrupted && !digitalOnly && jobs.contains(j) && (j != .voices || currentPlan.isOn) && wantedJobs == jobs }
+        let jobs = wantedJobs, n = roundsDone
+        roundsDone += 1
+        func isOn(_ j: Job) -> Bool { !interrupted && !digitalOnly && jobs.contains(j) && (j != .voices || currentPlan.isOn) && Job.comes(j, inRound: n, among: jobs) && wantedJobs == jobs }
         /// False once the receiver is gone. One that can't go there is back at once.
         func turn(_ j: Job, _ seconds: Double) -> Bool {
             let end = Date(timeIntervalSinceNow: seconds)

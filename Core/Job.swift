@@ -9,6 +9,13 @@ enum Job: String, CaseIterable, Identifiable {
     /// minute, planes twice a second, and ships every few seconds.
     static let sensorTurn = 60.0, skyTurn = 12.0, seaTurn = 20.0
 
+    /// With one receiver they take time from people talking, more than a minute and a half a round, so they have every other
+    /// round. When nothing else waits, they have all of them.
+    static let everyOtherRound: Set<Job> = [.sensors, .planes, .ships]
+    static func comes(_ j: Job, inRound n: Int, among jobs: Set<Job>) -> Bool {
+        !everyOtherRound.contains(j) || n % 2 == 0 || jobs.isSubset(of: everyOtherRound.union([.pictures]))
+    }
+
     /// The receiver can stay with one of them. Satellites come when they come.
     var canStay: Bool { self != .pictures && self != .sweep }
 

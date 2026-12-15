@@ -53,6 +53,15 @@ final class SubjectTests: XCTestCase {
         // What was switched off in an earlier version stays off.
         XCTAssertEqual(["Sensors", "Planes", "Ships", "Messages", "Voices", "Beacons and clocks", "Radio stations", "Satellites and pictures"].compactMap(Job.init).count, 8)
     }
+    func testSensorsPlanesAndShipsHaveEveryOtherRound() {
+        let all = Set(Job.allCases)
+        XCTAssertEqual((0..<4).map { Job.comes(.planes, inRound: $0, among: all) }, [true, false, true, false])
+        XCTAssertTrue(Job.comes(.sensors, inRound: 0, among: all)); XCTAssertFalse(Job.comes(.ships, inRound: 3, among: all))
+        XCTAssertTrue((0..<4).allSatisfy { Job.comes(.voices, inRound: $0, among: all) && Job.comes(.messages, inRound: $0, among: all) })
+        // With nothing else to do, waiting a round would only leave the receiver idle.
+        XCTAssertTrue(Job.comes(.planes, inRound: 1, among: [.planes, .sensors, .pictures]))
+        XCTAssertFalse(Job.comes(.planes, inRound: 1, among: [.planes, .sweep]))
+    }
 
     // MARK: Planes between two turns
 
