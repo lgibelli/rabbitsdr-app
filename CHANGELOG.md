@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- While you listen live, the page no longer jumps up and down. The strength beside the meter broke onto a second line whenever it reached 10 dB, which made the strip taller and pushed everything below it down. Where room is short, the station's name now gives way first and Back to Scanning shows only its icon.
 - Repeat is off when something starts playing, also for the last minute of a signal, which used to repeat. Each group of the sidebar remembers whether you last had it on or off for its recordings. Play All always starts with it off, so that it goes on to the next.
 - CB radio finds out whether a channel is AM or FM also when it arrives only about four times stronger than the noise, where it used to need ten. It measures the part of the signal at right angles to the carrier, which noise moves just as much as the strength, instead of the phase, which slips by whole turns in weak signals. Until a voice has shown which, the channel says "FM or AM?" instead of the band plan's guess.
 - How It Works has a page about your antenna: how long the arms should be for each band, how to stand it, where to put it, and how to compare one setup with another. It is on sdrspy.com/antenna too.

@@ -197,14 +197,18 @@ private struct LiveTuner: View {
                     .background(.background, in: .rect(cornerRadius: 7))
                     .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(typing ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.red.opacity(0.3))) }
                     tuning(s)
+                    // Where room is short, the name gives way first. The meter and the way back keep their size.
                     VStack(alignment: .leading, spacing: 1) {
                         Text(s.isByHand || s.title.isEmpty ? "Tuned by hand" : s.title).fontWeight(.semibold).lineLimit(1)
                         if !s.band.isEmpty { Text(s.band).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
                     }
-                    Meter(snr: model.level.snr, open: model.level.open)
+                    .frame(minWidth: 40, alignment: .leading).layoutPriority(-1)
+                    Meter(snr: model.level.snr, open: model.level.open).fixedSize()
                     Spacer(minLength: 8)
-                    Button("Back to Scanning", systemImage: "antenna.radiowaves.left.and.right") { model.stopPlaying() }
-                        .buttonStyle(.borderedProminent).help("Stop listening live. The receiver goes on scanning by itself.")
+                    ViewThatFits(in: .horizontal) {
+                        back.labelStyle(.titleAndIcon)
+                        back.labelStyle(.iconOnly)
+                    }
                 }
                 Text("Nothing else is received while you listen: no planes, ships, voices, messages or sensors. It stays here until you go back to scanning.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -215,13 +219,17 @@ private struct LiveTuner: View {
         }
     }
 
+    private var back: some View {
+        Button("Back to Scanning", systemImage: "antenna.radiowaves.left.and.right") { model.stopPlaying() }
+            .buttonStyle(.borderedProminent).fixedSize().help("Stop listening live. The receiver goes on scanning by itself.")
+    }
     private func mhz(_ hz: Double) -> String { String(format: "%.4f", hz / 1e6) }
     private func tune(_ s: Signal) {
         if let v = Double(typed.replacingOccurrences(of: ",", with: ".")), model.canListen(hz: v * 1e6) { model.listen(hz: v * 1e6); typing = false } else { NSSound.beep() }
     }
     @ViewBuilder private func tuning(_ s: Signal) -> some View {
         Picker("Mode", selection: Binding(get: { s.mode }, set: { model.listen(hz: s.hz, mode: $0) })) { ForEach(Mode.allCases.filter { $0 != .none }, id: \.self) { Text($0.title) } }
-            .labelsHidden().fixedSize().help("How it’s heard")
+            .labelsHidden().frame(width: 118).help("How it’s heard")      // not as wide as its longest choice
         let step = s.mode == .wfm ? 50_000.0 : s.mode == .usb || s.mode == .lsb || s.mode == .cw ? 50 : 1_000
         ControlGroup {
             Button("Lower", systemImage: "minus") { model.listen(hz: s.hz - step, mode: s.mode) }.help("Tune down \(megahertz(step))")
@@ -240,7 +248,9 @@ private struct Meter: View {
             ForEach(0..<10, id: \.self) { i in
                 RoundedRectangle(cornerRadius: 1).fill(i < lit ? AnyShapeStyle(open ? .green : .secondary) : AnyShapeStyle(.quaternary)).frame(width: 4, height: 6 + CGFloat(i) * 1.4)
             }
-            Text("\(max(0, Int(snr.rounded()))) dB").font(.caption).monospacedDigit().foregroundStyle(.secondary).padding(.leading, 4)
+            // One line, in a space that fits "30 dB": as the number changes, the row must keep its size, or the whole page jumps.
+            Text("\(max(0, Int(snr.rounded()))) dB").font(.caption).monospacedDigit().foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                .frame(minWidth: 36, alignment: .leading).padding(.leading, 4)
         }
         .accessibilityElement().accessibilityLabel("Signal").accessibilityValue("\(max(0, Int(snr.rounded()))) decibels above the noise")
     }
