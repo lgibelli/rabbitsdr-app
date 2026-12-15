@@ -214,7 +214,7 @@ extension Job {
         case .beacons: "Their names, the clocks, and the 18 world beacons every 40 minutes"
         case .stations: "The names of FM stations, and 12 seconds of the others to play"
         case .pictures: "Weather satellites, when they pass" + (WeatherMaps.timetable == nil ? "" : ", and a weather map four times a day")
-        case .sensors: "Thermometers and tyres at 433.92 MHz, a minute at a time"
+        case .sensors: "Thermometers, tyres and remotes at 433.92, 868.3 and 315 MHz, a minute at a time"
         case .planes: "At 1090 MHz, twelve seconds at a time"
         case .ships: "At 162 MHz, twenty seconds at a time"
         }

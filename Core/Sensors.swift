@@ -10,15 +10,18 @@ struct Burst {
     var time: Date
     /// Strength while transmitting, above the noise, dB.
     var snr: Float
-    /// Distance from 433.92 MHz, Hz.
+    /// Distance from `centre`, Hz.
     var offset: Double
+    /// The frequency the receiver listened around: 433.92 MHz, or another of `GadgetBand`.
+    var centre = GadgetBand.mhz433.rawValue
+    var hz: Double { centre + offset }
     /// Strength while transmitting, dB below the largest number of a receiver that is turned all the way up.
     var level: Float = 0
     /// How strong it was every 31.25 µs from the first flash on, as power.
     var shape: [Float] = []
 }
 
-/// Finds on-off keyed transmissions within 100 kHz of 433.92 MHz and measures their timing.
+/// Finds on-off keyed transmissions within 100 kHz of 433.92 MHz, or of another `GadgetBand`, and measures their timing.
 final class PulseCatcher {
     /// The receiver's centre is kept this far above 433.92 MHz, away from its small blemish at the centre.
     static let offset = 170_000.0
@@ -36,8 +39,9 @@ final class PulseCatcher {
     private var top: Float = 0, sum: Float = 0, count = 0, before: Float?
     private var turn: (re: Float, im: Float) = (0, 0)
     private let tyres = TyreCatcher(), tyre: (TyreCatcher.Heard) -> Void
+    let centre: Double
     /// Tyre pressure sensors use the same frequency, so they are looked for on the way.
-    init(tyre: @escaping (TyreCatcher.Heard) -> Void = { _ in }) { self.tyre = tyre }
+    init(centre: Double = GadgetBand.mhz433.rawValue, tyre: @escaping (TyreCatcher.Heard) -> Void = { _ in }) { self.centre = centre; self.tyre = tyre }
 
     func process(_ x: IQ) -> [Burst] {
         let m = down(x), z = IQ(re: filter.0(m.re), im: filter.1(m.im))
@@ -80,7 +84,7 @@ final class PulseCatcher {
                 pulses[pulses.count - 1].off = 12_000
                 if pulses.count >= 16 {
                     let mean = count > 0 ? sum / Float(count) : before ?? 0
-                    out.append(Burst(pulses: pulses, time: Date(), snr: dB(mean / noise), offset: Double(atan2(turn.im, turn.re)) / (2 * .pi) * Self.rate, level: dB(mean), shape: shape))
+                    out.append(Burst(pulses: pulses, time: Date(), snr: dB(mean / noise), offset: Double(atan2(turn.im, turn.re)) / (2 * .pi) * Self.rate, centre: centre, level: dB(mean), shape: shape))
                 }
                 clear()
             }

@@ -107,16 +107,32 @@ final class Homing {
 
 extension PulseCatcher {
     /// Listens until told otherwise, for everything or for one transmitter in particular. False once the receiver is gone.
+    /// For everything, it goes round the `GadgetBand`s if the receiver can, but never in the middle of a transmission.
     static func listen(_ source: RadioSource, for one: Homing?, until over: () -> Bool, burst: (Burst) -> Void, tyre: @escaping (TyreCatcher.Heard) -> Void) -> Bool {
-        let catcher = PulseCatcher(tyre: tyre)
+        var catchers: [GadgetBand: PulseCatcher] = [:]
+        func catching(_ b: GadgetBand) -> PulseCatcher { catchers[b] ?? { let c = PulseCatcher(centre: b.rawValue, tyre: tyre); catchers[b] = c; return c }() }
+        // The caller tuned to 433.92 MHz. One transmitter is followed there.
+        var turn = one == nil ? GadgetBand.place.turn : 0, band = GadgetBand.mhz433
+        if GadgetBand.turns[turn].band != band, source.tuneToGadgets(GadgetBand.turns[turn].band) { band = GadgetBand.turns[turn].band }
+        var next = Date(timeIntervalSinceNow: GadgetBand.turns[turn].seconds), catcher = catching(band)
+        defer { if one == nil { GadgetBand.place.turn = turn } }
         if let one { one.begin(turns: source.turn(to: Reach.all[0])) }
         while !over() {
+            if one == nil, Date() >= next, catcher.isIdle || Date() >= next + 3 {
+                // A band this receiver can't reach is left out.
+                for _ in GadgetBand.turns.indices {
+                    turn = (turn + 1) % GadgetBand.turns.count
+                    let t = GadgetBand.turns[turn]
+                    if t.band == band || source.tuneToGadgets(t.band) { band = t.band; break }
+                }
+                catcher = catching(band); next = Date(timeIntervalSinceNow: GadgetBand.turns[turn].seconds)
+            }
             guard let x = source.read() else { return false }
             let found = catcher.process(x)
             guard let one else { found.forEach(burst); continue }
-            let (bursts, turn) = one.follow(catcher, found)
+            let (bursts, reach) = one.follow(catcher, found)
             bursts.forEach(burst)
-            if let turn { _ = source.turn(to: turn); catcher.restart() }
+            if let reach { _ = source.turn(to: reach); catcher.restart() }
         }
         return true
     }

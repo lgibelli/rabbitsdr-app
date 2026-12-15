@@ -19,11 +19,11 @@ struct SensorsView: View {
 
     private var all: some View {
         VStack(spacing: 0) {
-            PageHeader(Subject.sensors.title, "Wireless thermometers, weather sensors and the pressure sensors in car tyres send short messages at 433.92 MHz.", about: .thermometer)
+            PageHeader(Subject.sensors.title, "Wireless thermometers, weather sensors, the pressure sensors in car tyres and the remote controls of gates and garages send short messages, mostly at 433.92 MHz. The app also listens at 868.3 MHz, used in Europe, and 315 MHz, used in America and Japan.", about: .thermometer)
             Divider()
             ReceiverBar(job: .sensors)
             converter
-            if model.sensors.isEmpty, model.strangers.isEmpty, model.cars.isEmpty {
+            if model.sensors.isEmpty, model.strangers.isEmpty, model.cars.isEmpty, model.remotes.isEmpty {
                 ContentUnavailableView(model.listeningForSensors ? "Waiting for a transmission" : "Nothing heard yet", systemImage: "thermometer.medium",
                                        description: Text("Most thermometers send every 30 to 60 seconds. Some tyres send every minute or two, others only while the car moves."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -70,6 +70,15 @@ struct SensorsView: View {
                         Divider()
                     }
                     Text("Below each pressure is the number that this sensor sends. Click it to see and hear how it’s sent. Wheels whose numbers begin the same are shown as one car, which is a good guess but not certain. Several makes of car use the same type of sensor, so it doesn’t tell which car it is. Cars are forgotten after an hour, and never saved.")
+                        .font(.callout).foregroundStyle(.secondary).padding(.vertical, 12)
+                }
+                if !model.remotes.isEmpty {
+                    HStack(spacing: 6) { Text("Remote controls").font(.headline); InfoButton(about: .remote) }.padding(.top, 12)
+                    ForEach(model.remotes.sorted { $0.lastSeen > $1.lastSeen }) { r in
+                        RemoteRow(remote: r)
+                        Divider()
+                    }
+                    Text("The app never shows or keeps the code a remote sends: it tells them apart by a number it forgets when it quits. A fixed code could open somebody’s gate.")
                         .font(.callout).foregroundStyle(.secondary).padding(.vertical, 12)
                 }
                 if !model.strangers.isEmpty {
@@ -125,6 +134,27 @@ private struct CarRow: View {
     }
 }
 
+private struct RemoteRow: View {
+    let remote: Remote
+
+    var body: some View {
+        HStack(spacing: 16) {
+            Image(systemName: "key.radiowaves.forward").font(.title2).foregroundStyle(.secondary).frame(width: 40).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(remote.name).font(.headline)
+                Text(remote.press.kind == .fixed ? "Fixed code: the same at every press" : "Rolling code: new at every press")
+                Text("\(remote.press.bits) bits, from \(remote.press.chip), at \(String(format: "%.2f", remote.hz / 1e6)) MHz").font(.callout).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Text("\(Int(remote.snr)) dB").monospacedDigit()
+            Text(remote.presses.count == 1 ? "once" : "\(remote.presses.count) times").foregroundStyle(.secondary).frame(width: 70, alignment: .trailing)
+            Since(date: remote.lastSeen) { Text(ago(remote.lastSeen)) }.foregroundStyle(.secondary).frame(width: 92, alignment: .trailing)
+        }
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 private struct StrangerRow: View {
     let stranger: Stranger
 
@@ -137,7 +167,10 @@ private struct StrangerRow: View {
                 Text(stranger.times == 1 ? "once" : "\(stranger.times) times").foregroundStyle(.secondary).frame(width: 70, alignment: .trailing)
                 Since(date: stranger.lastSeen) { Text(ago(stranger.lastSeen)) }.foregroundStyle(.secondary).frame(width: 92, alignment: .trailing)
             }
-            if !stranger.bits.isEmpty { Text(stranger.bits).font(.callout.monospaced()).foregroundStyle(.secondary).textSelection(.enabled) }
+            if stranger.showsBits { Text(stranger.bits).font(.callout.monospaced()).foregroundStyle(.secondary).textSelection(.enabled) }
+            else if !stranger.seen.isEmpty {
+                Text("The same bits every time. They aren’t shown, because this may be a remote control and they its key.").font(.callout).foregroundStyle(.secondary)
+            }
         }
         .padding(.vertical, 8)
     }

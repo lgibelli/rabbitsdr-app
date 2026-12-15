@@ -3,7 +3,7 @@ import Foundation
 /// What the receiver heard, told in plain words, newest first. It tells only news: what goes on all the time is
 /// mentioned once, and then not again for a while.
 struct Diary {
-    enum Kind: String, Codable { case thermometer, tyre, plane, ship, message, morse, voice, beacon, station, picture }
+    enum Kind: String, Codable { case thermometer, tyre, remote, plane, ship, message, morse, voice, beacon, station, picture }
 
     struct Link: Codable, Equatable { var name: String, url: URL }
     struct Entry: Codable, Identifiable, Equatable {
@@ -21,7 +21,7 @@ struct Diary {
         /// Which of the receiver's jobs brought it.
         var job: Job {
             switch kind {
-            case .thermometer, .tyre: .sensors
+            case .thermometer, .tyre, .remote: .sensors
             case .plane: .planes
             case .ship: .ships
             case .message, .morse: .messages
@@ -112,6 +112,14 @@ struct Diary {
         let car = t.make + t.id.prefix(4)
         guard isNews(.tyre, car, after: 1_800, at: now) else { return }
         add(Entry(time: now, kind: .tyre, text: "A car is near. One of its tyres has \(Self.number(t.pressure, 1)) bar" + (t.temperature.map { " and \(Self.number($0, 0)) °C" } ?? ""), details: "Sensor of the \(t.make)", hz: 433.92e6, snr: snr, about: car))
+    }
+
+    /// One line for each remote, at most every ten minutes, without its code. Which remote it was is told by its name in
+    /// this run of the app, which isn't kept.
+    mutating func pressed(_ name: String, _ p: Press, hz: Double, snr: Float, at now: Date) {
+        guard isNews(.remote, name, after: 600, at: now) else { return }
+        let how = p.kind == .fixed ? "Its code never changes, so whoever receives it could copy it" : "It sends a new code at every press, so a copy would open nothing"
+        add(Entry(time: now, kind: .remote, text: "Somebody pressed a remote control or a button at \(String(format: "%.2f", hz / 1e6)) MHz", details: "\(how). \(p.bits) bits, from \(p.chip).", hz: hz, snr: snr, about: name))
     }
 
     // MARK: Planes and ships

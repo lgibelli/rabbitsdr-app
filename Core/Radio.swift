@@ -14,6 +14,8 @@ protocol RadioSource: AnyObject {
     /// Tunes so that 433.92 MHz arrives `PulseCatcher.offset` below the centre. False if it can't be reached.
     /// `converted` is where an external converter puts that frequency.
     func tuneToSensors(converted: Double?) -> Bool
+    /// The same for another `GadgetBand`, which arrives `PulseCatcher.offset` below the centre. False if it can't be reached.
+    func tuneToGadgets(_ band: GadgetBand) -> Bool
     /// Tunes to 1090 MHz, where aircraft send pulses of half a microsecond. From then on `read` delivers as many samples
     /// a second as this says, until `tune` is called again. Nil if it can't be reached.
     func tuneToPlanes() -> Double?
@@ -28,6 +30,7 @@ protocol RadioSource: AnyObject {
 
 extension RadioSource {
     func interrupt() {}
+    func tuneToGadgets(_ band: GadgetBand) -> Bool { band == .mhz433 && tuneToSensors(converted: nil) }
     func tuneToPlanes() -> Double? { nil }
     func turn(to reach: Reach) -> Bool { false }
     var crystal: Double? { nil }
@@ -228,13 +231,18 @@ final class DemoSource: RadioSource {
 
     func tune(_ hz: Double) { centre = hz; started = epoch ?? Date(); delivered = 0; hearsPlanes = false }
     func tuneToSensors(converted: Double?) -> Bool { tune(433.92e6 + PulseCatcher.offset); return true }
+    func tuneToGadgets(_ band: GadgetBand) -> Bool { tune(band.rawValue + PulseCatcher.offset); return true }
     var coverage: [ClosedRange<Double>] { AirspySource.coverage }
 
-    private struct DemoSensor { var every: Double, level: Float, offset: Double; var pulses: (Double) -> [Pulse] }
+    private struct DemoSensor { var every: Double, level: Float, offset: Double, band = GadgetBand.mhz433; var pulses: (Double) -> [Pulse] }
     private static let sensors: [DemoSensor] = [
         .init(every: 9, level: -52, offset: 12_000) { Sensors.nexus(id: 142, channel: 1, temperature: 21.3 + 0.2 * sin($0 / 60), humidity: 46) },
         .init(every: 13, level: -66, offset: -31_000) { Sensors.prologue(id: 57, channel: 2, temperature: 0.4 + 0.3 * sin($0 / 80), humidity: 88) },
         .init(every: 17, level: -60, offset: 5_000) { Sensors.lacrosse(id: 201, channel: 1, temperature: 6.8 + 0.2 * sin($0 / 50), humidity: 71) },
+        // Remotes that don't exist: a gate with a fixed code, a garage with a rolling one, and an American doorbell.
+        .init(every: 23, level: -63, offset: -8_000) { _ in Remotes.sendFixed([1, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1], times: 10) },
+        .init(every: 10, level: -67, offset: 21_000, band: .mhz868) { t in Remotes.sendKeeLoq(hopping: UInt32(truncatingIfNeeded: Int(t) &* 2_654_435_761), serial: 0x0A1B2C3, button: 2) },
+        .init(every: 9, level: -61, offset: -14_000, band: .mhz315) { _ in Remotes.sendFixed([0, 1, 1, 0, 1, 0, 0, 1, 1, 0, 1, 0, 1, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], t: 420, times: 6) },
     ]
     /// A car that doesn't exist.
     private static let wheels: [(every: Double, level: Float, signal: IQ)] = [(11, -58, 2.31), (16, -61, 2.28), (19, -60, 1.84), (23, -63, 2.33)].enumerated().map { k, w in
@@ -254,11 +262,13 @@ final class DemoSource: RadioSource {
 
     /// Adds the sensors' on-off bursts to what is received around 433.92 MHz.
     private func addSensors(_ x: inout IQ) {
-        for (k, s) in Self.sensors.enumerated() {
-            let round = ((clock - 1.5 - Double(k) * 2) / s.every).rounded(.down), begin = 1.5 + Double(k) * 2 + round * s.every
+        for (k, s) in Self.sensors.enumerated() where abs(centre - s.band.rawValue) < 300_000 {
+            // From the end of the block: a transmission that begins exactly at its start would otherwise lose its first
+            // block whenever the clock's rounding falls short.
+            let round = ((clock + Double(x.count) / Rate.radio - 1.5 - Double(k) * 2) / s.every).rounded(.down), begin = 1.5 + Double(k) * 2 + round * s.every
             guard round >= 0, clock - begin < Self.lengths[k] else { continue }
             // As if somebody walked around with the antenna.
-            let a = pow(10, (s.level + Float(9 * sin(round * s.every / 14))) / 20), step = 2 * Double.pi * (433.92e6 + s.offset - centre) / Rate.radio
+            let a = pow(10, (s.level + Float(9 * sin(round * s.every / 14))) / 20), step = 2 * Double.pi * (s.band.rawValue + s.offset - centre) / Rate.radio
             var edge = begin
             for p in s.pulses(round * s.every) {
                 let from = max(0, Int((edge - clock) * Rate.radio)), to = min(x.count, Int((edge + p.on / 1e6 - clock) * Rate.radio))
@@ -328,7 +338,7 @@ final class DemoSource: RadioSource {
             }
             phases[k].formTruncatingRemainder(dividingBy: 2 * .pi)
         }
-        if abs(centre - 433.92e6) < 300_000 { addSensors(&x) }
+        if GadgetBand.allCases.contains(where: { abs(centre - $0.rawValue) < 300_000 }) { addSensors(&x) }
         if abs(centre - 162e6) < 250_000 { traffic.addShips(&x, at: clock, centre: centre) }
         wait(Double(n) / Rate.radio)
         return x

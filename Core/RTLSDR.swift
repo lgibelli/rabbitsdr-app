@@ -377,7 +377,8 @@ final class RTLSource: RadioSource {
     }
 
     /// 433.92 MHz is well within its range.
-    func tuneToSensors(converted: Double?) -> Bool { go(to: 433.92e6 + PulseCatcher.offset, wide: false, adapts: false); return !astray }
+    func tuneToSensors(converted: Double?) -> Bool { tuneToGadgets(.mhz433) }
+    func tuneToGadgets(_ band: GadgetBand) -> Bool { go(to: band.rawValue + PulseCatcher.offset, wide: false, adapts: false); return !astray }
 
     func read() -> IQ? {
         _ = makeRoom()

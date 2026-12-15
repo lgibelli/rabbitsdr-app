@@ -77,6 +77,7 @@ extension Diary.Kind {
         switch self {
         case .thermometer: "thermometer.medium"
         case .tyre: "car.side"
+        case .remote: "key.radiowaves.forward"
         case .plane: "airplane"
         case .ship: "ferry"
         case .message: "text.bubble"
@@ -91,7 +92,7 @@ extension Diary.Kind {
         switch self {
         case .plane: Category.aircraft.color
         case .ship: Job.ships.color
-        case .thermometer, .tyre: Job.sensors.color
+        case .thermometer, .tyre, .remote: Job.sensors.color
         case .message: Category.digital.color
         case .morse, .voice: Category.ham.color
         case .beacon: Category.beacon.color
@@ -102,7 +103,7 @@ extension Diary.Kind {
     /// What a click does.
     var goal: String {
         switch self {
-        case .thermometer, .tyre: "Show it with the other sensors"
+        case .thermometer, .tyre, .remote: "Show it with the other sensors"
         case .plane, .ship: "Show it on the map"
         case .message: "Show it with the other messages"
         case .voice: "Play the recording"

@@ -46,7 +46,7 @@ final class AppModel {
         case .following(let hz, let n): return "Recording \(n == 1 ? "a conversation" : "\(n) conversations") near \(mhz(hz))"
         case .decoding(let hz, let what): return "Reading \(what) at \(mhz(hz))"
         case .listening(let hz): return "You’re listening live at \(mhz(hz))"
-        case .sensors, .turn(.sensors): return "Listening for thermometers and tyres at 433.92 MHz"
+        case .sensors, .turn(.sensors): return "Listening for thermometers, tyres and remote controls"
         case .crafts(.planes), .turn(.planes): return "Listening for planes at 1090 MHz"
         case .crafts(.ships), .turn: return "Listening for ships at 162 MHz"
         case .idle: return "Waiting for the next turn"
@@ -272,7 +272,7 @@ final class AppModel {
         hf.clear()
         vhf = Strip(range: (chosen == .rtlsdr ? 48e6 : 60e6)...260e6)
         uhf = chosen == .rtlsdr ? Strip(range: 430e6...450e6) : nil
-        sensors = []; strangers = []; cars = []; crafts = []; watched = nil; hunt = nil; applied = nil; turns = TurnLog()
+        sensors = []; strangers = []; remoteLog = RemoteLog(); cars = []; crafts = []; watched = nil; hunt = nil; applied = nil; turns = TurnLog()
         session += 1
         let id = session, speaker = speaker
         // Everything from the scanner's thread is handed to the main thread, and ignored once a newer session began.
@@ -840,17 +840,27 @@ final class AppModel {
     private func received(_ t: TyreCatcher.Heard) { Car.add(t, to: &cars); tell { $0.heard(t.tyre, snr: t.snr, at: t.time) } }
     private func received(_ b: Burst) {
         if let r = Sensors.read(b) {
-            tell { $0.heard(r, snr: b.snr, hz: 433.92e6 + b.offset, at: b.time) }
+            tell { $0.heard(r, snr: b.snr, hz: b.hz, at: b.time) }
             if let i = sensors.firstIndex(where: { $0.id == r.key }) { sensors[i].heard(r, b) } else { sensors.append(Sensor(r, b)) }
+        } else if let p = Remotes.recognise(b) {
+            pressed(p, b)
         } else if let d = Sensors.describe(b) {
             if let i = strangers.firstIndex(where: { $0.timing == d.timing }) {
                 strangers[i].times += 1; strangers[i].lastSeen = b.time; strangers[i].snr = b.snr
-                if !d.bits.isEmpty { strangers[i].bits = d.bits }
+                if !d.bits.isEmpty { strangers[i].bits = d.bits; if strangers[i].seen.count < 2 { strangers[i].seen.insert(d.bits) } }
             } else {
-                strangers.append(Stranger(timing: d.timing, bits: d.bits, snr: b.snr, lastSeen: b.time))
+                strangers.append(Stranger(timing: d.timing, bits: d.bits, seen: d.bits.isEmpty ? [] : [d.bits], snr: b.snr, lastSeen: b.time))
                 if strangers.count > 30 { strangers.removeFirst() }
             }
         }
+    }
+
+    /// Remote controls heard in this run of the app, without their codes.
+    private var remoteLog = RemoteLog()
+    var remotes: [Remote] { remoteLog.all }
+    private func pressed(_ p: Press, _ b: Burst) {
+        guard let r = remoteLog.add(p, b) else { return }
+        tell { $0.pressed(r.name, p, hz: b.hz, snr: b.snr, at: b.time) }
     }
 
     // MARK: Diary
@@ -982,7 +992,7 @@ final class AppModel {
         defer { goal = e }       // changing the page forgets the last one
         let id = e.about.split(separator: " ").last.map(String.init), signal = signals.first { $0.id == id } ?? signals.filter { $0.station == e.about }.min { abs($0.hz - e.hz) < abs($1.hz - e.hz) }
         switch e.kind {
-        case .thermometer, .tyre: page = .subject(.sensors)
+        case .thermometer, .tyre, .remote: page = .subject(.sensors)
         case .plane, .ship:
             page = .subject(e.kind == .plane ? .aircraft : .ships)
             sought = known[e.about]
@@ -1102,6 +1112,10 @@ struct Stranger: Identifiable {
     var id: String { timing }
     let timing: String
     var bits: String
+    /// The different messages it sent, up to two. One that never changes may be the key to a gate, so its bits are
+    /// shown only once they have changed.
+    var seen: Set<String> = []
+    var showsBits: Bool { seen.count > 1 }
     var snr: Float
     var lastSeen: Date
     var times = 1
