@@ -186,9 +186,11 @@ final class Scanner {
             callbacks.activity(.turn(j), nil)
             return CraftWatch.run(source, j == .planes ? .planes : .ships, until: over, tell: callbacks.crafts)
         }
+        /// The time of a turn that waits for the next round goes to people talking.
+        func spared(_ j: Job, _ seconds: Double) -> Double { jobs.contains(j) && !Job.comes(j, inRound: n, among: jobs) ? seconds : 0 }
         for half in 0..<2 {
             if isOn(.planes), !turn(.planes, Job.skyTurn) { return false }
-            if isOn(.voices), !patrol(seconds: 45) { return false }
+            if isOn(.voices), !patrol(seconds: 45 + spared(.planes, Job.skyTurn) + (half == 0 ? spared(.sensors, Job.sensorTurn) : spared(.ships, Job.seaTurn))) { return false }
             guard satelliteLook() else { return false }
             if isOn(.messages) { guard half == 0 || !teletypeDue || teletypeVisit(), digitalVisit() else { return false } }
             // Thermometers send once a minute, so one long turn finds more than two short ones.
