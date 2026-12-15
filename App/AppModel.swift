@@ -83,7 +83,7 @@ final class AppModel {
     /// Weather maps by short-wave fax. They come only while satellites and pictures have their turn as well.
     var watchesMaps = UserDefaults.standard.object(forKey: "maps") as? Bool ?? true { didSet { UserDefaults.standard.set(watchesMaps, forKey: "maps"); settle() } }
     private(set) var satellite: (signal: String, state: WeatherSatellite.State, at: Date)?
-    var keepDays = max(1, UserDefaults.standard.integer(forKey: "keepDays")) { didSet { UserDefaults.standard.set(keepDays, forKey: "keepDays"); store.days = keepDays; store.tidy(); mail.days = keepDays; mail.tidy() } }
+    var keepDays = max(1, UserDefaults.standard.integer(forKey: "keepDays")) { didSet { UserDefaults.standard.set(keepDays, forKey: "keepDays"); store.days = keepDays; store.tidy(); mail.tidy() } }
     /// The general settings for the sound. A frequency can have its own, see `habits`.
     var filtering = VoiceFilter.Use(rawValue: UserDefaults.standard.string(forKey: "filtering") ?? "") ?? .automatic { didSet { UserDefaults.standard.set(filtering.rawValue, forKey: "filtering"); applySound() } }
     var filterStrength = VoiceFilter.Strength(rawValue: UserDefaults.standard.string(forKey: "filterStrength") ?? "") ?? .most { didSet { UserDefaults.standard.set(filterStrength.rawValue, forKey: "filterStrength"); applySound() } }
@@ -110,7 +110,9 @@ final class AppModel {
     private var loops: LoopStore
     private var store: RecordingStore
     private var mail: MessageStore
-    private static let messagesShown = 5_000
+    private static let messagesShown = 20_000
+    /// Messages are text and take almost no room, so they stay longer than recordings: a busy day is some hundred kilobytes.
+    static let messageDays = 90
     private var savedChannels: URL { home.appending(path: "channels.json") }
     private var savedSignals: URL { home.appending(path: "signals.json") }
     private var savedWords: URL { home.appending(path: "words.json") }
@@ -246,7 +248,7 @@ final class AppModel {
         let place = demo ? URL.temporaryDirectory.appending(path: "Demo") : home
         if demo { try? FileManager.default.removeItem(at: place) }
         store = RecordingStore(folder: place, days: keepDays)
-        mail = MessageStore(folder: place, days: keepDays)
+        mail = MessageStore(folder: place, days: Self.messageDays)
         mail.tidy()
         loadDiary()
         signals = demo ? [] : ((try? JSONDecoder().decode([Signal].self, from: Data(contentsOf: savedSignals))) ?? [])

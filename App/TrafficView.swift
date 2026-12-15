@@ -13,9 +13,9 @@ struct MessagesPage: View {
     @State private var flown: UUID?
 
     enum Span: String, CaseIterable, Identifiable {
-        case quarter = "Last 15 minutes", hour = "Last hour", day = "Last day", all = "Everything"
+        case quarter = "Last 15 minutes", hour = "Last hour", day = "Last day", week = "Last week", all = "Everything"
         var id: String { rawValue }
-        var start: Date { switch self { case .quarter: Date(timeIntervalSinceNow: -900); case .hour: Date(timeIntervalSinceNow: -3_600); case .day: Date(timeIntervalSinceNow: -86_400); case .all: .distantPast } }
+        var start: Date { switch self { case .quarter: Date(timeIntervalSinceNow: -900); case .hour: Date(timeIntervalSinceNow: -3_600); case .day: Date(timeIntervalSinceNow: -86_400); case .week: Date(timeIntervalSinceNow: -7 * 86_400); case .all: .distantPast } }
     }
 
     private static func band(_ m: Message) -> String { m.isBulletin ? m.kind.rawValue : BandPlan.band(at: m.hz)?.name ?? "" }
