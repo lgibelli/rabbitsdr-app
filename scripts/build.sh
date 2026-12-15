@@ -10,9 +10,12 @@ IFS=. read -r major minor patch <<<"$version"
 number=${BUILD_NUMBER:-$((major * 10000 + minor * 100 + patch))}
 xcodegen generate >&2
 rm -rf build/Build/Products/Release
+# Stripped of the debugging map before signing: it names the object files by their full path, the builder's home folder included.
+# The .dSYM next to the app keeps everything for crash reports.
 xcodebuild -project SDRSpy.xcodeproj -scheme SDRSpy -configuration Release -derivedDataPath build \
-  CURRENT_PROJECT_VERSION="$number" build | grep -E "error:|BUILD" >&2
+  CURRENT_PROJECT_VERSION="$number" DEPLOYMENT_POSTPROCESSING=YES STRIP_INSTALLED_PRODUCT=YES STRIP_STYLE=debugging build | grep -E "error:|BUILD" >&2
 app=build/Build/Products/Release/SDRSpy.app
+! nm -pa "$app/Contents/MacOS/SDRSpy" | grep -q " OSO " || { echo "the app still names the folders it was built in" >&2; exit 1; }
 scripts/check-release.sh "$app" >&2
 [ "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" = "$number" ] || { echo "the build number isn't $number" >&2; exit 1; }
 echo "$app"

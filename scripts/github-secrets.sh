@@ -38,7 +38,8 @@ pack() {   # name of the certificate, file to write
     if [ "$($ssl x509 -in "$f" -noout -text 2>/dev/null | grep -A1 "Subject Key Identifier" | tail -1 | sed 's/ //g')" = "$signer" ]; then above=$f; fi
   done
   [ -n "$above" ] || die "the certificate that issued '$1' isn't in the keychain"
-  $ssl pkcs12 -export -inkey "$key" -in "$cert" -certfile "$above" -out "$2" -passout "pass:$password"
+  # From the environment, so that other programs on this Mac can't read it in the list of processes.
+  P12_PASS=$password $ssl pkcs12 -export -inkey "$key" -in "$cert" -certfile "$above" -out "$2" -passout env:P12_PASS
 }
 pack "Developer ID Application" "$work/download.p12"
 pack "Apple Distribution" "$work/app.p12"

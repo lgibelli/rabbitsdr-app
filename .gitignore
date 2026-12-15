@@ -13,5 +13,11 @@ CLAUDE.md
 CLAUDE.local.md
 .claude/
 
-# Signing configuration of whoever makes releases
+# Signing configuration of whoever makes releases, and keys that must never be committed
 release.env
+*.p12
+*.p8
+*.cer
+*.mobileprovision
+*.provisionprofile
+AuthKey_*
