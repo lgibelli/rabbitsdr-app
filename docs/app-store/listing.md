@@ -114,7 +114,7 @@ Data not collected. OpenStreetMap, which serves the map pictures, sees the Mac's
 
 ## Notes for App Review
 
-> The app needs an Airspy HF+ or RTL-SDR radio receiver connected by USB. Without one, choose Receiver, Open Demo, to see every function with made-up stations. The demo needs no network and no account. At the first start, a note says that the law about listening differs from country to country; OK closes it, and it doesn't come back.
+> The app needs an Airspy HF+ or RTL-SDR radio receiver connected by USB. Without one, choose Receiver, Open Demo, to see every function with made-up stations. The demo needs no network and no account. At the first start, a note says that the law about listening differs from country to country and asks whether to record conversations. Listen Without Recording is the default; then no sound of a conversation is kept and nothing is transcribed. Recording can be switched on later in Settings.
 >
 > The USB entitlement is for the receiver. The network entitlement is for map pictures from OpenStreetMap, for lists of satellite orbits and beacons from sdrspy.com, or, when that doesn't answer, orbits from celestrak.org, and, when the user turns it on, for the type, route and photo of a plane from adsbdb.com, adsb.lol and Planespotters.net.
 

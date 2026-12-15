@@ -8,6 +8,9 @@ import SwiftUI
     enum Model: Equatable { case ready, missing, downloading(Double), failed(String) }
 
     var isOn = UserDefaults.standard.object(forKey: "transcribes") as? Bool ?? true { didSet { UserDefaults.standard.set(isOn, forKey: "transcribes"); wake() } }
+    /// Only if the user chose to have conversations recorded and written down. Until then nothing is written down.
+    var isAllowed = false { didSet { if isAllowed != oldValue { wake() } } }
+    var works: Bool { isOn && isAllowed }
     /// False on a Mac that has no speech recogniser of this kind.
     let isAvailable = SpeechTranscriber.isAvailable
     private(set) var languages: [String] = []
@@ -76,14 +79,14 @@ import SwiftUI
 
     /// Call it whenever there may be something new.
     func wake() {
-        guard isOn, isAvailable, !isWorking, let first = next() else { return }
+        guard works, isAvailable, !isWorking, let first = next() else { return }
         isWorking = true
         Task(priority: .utility) {
             var job: Job? = first
             while let j = job {
                 tried[j.piece.key, default: []].formUnion(j.languages)
                 do { finished(j.piece, try await Transcriber.transcribe(j.piece.file, j.piece.recording, in: j.languages)) } catch { NSLog("Could not write down a recording: \(error.localizedDescription)") }
-                job = isOn ? next() : nil
+                job = works ? next() : nil
             }
             isWorking = false
         }
@@ -105,7 +108,7 @@ struct SpeechModelOffer: View {
     @Environment(AppModel.self) private var model
     var body: some View {
         let s = model.scribe
-        if s.isOn, s.isAvailable, !s.isDeclined, let l = s.missing.first(where: Transcriber.isEnglish) ?? s.missing.first {
+        if s.works, s.isAvailable, !s.isDeclined, let l = s.missing.first(where: Transcriber.isEnglish) ?? s.missing.first {
             HStack {
                 Image(systemName: "text.bubble")
                 Text("SDRSpy can write down what people say. For that, macOS needs Apple’s speech model for \(Scribe.name(l)).").fixedSize(horizontal: false, vertical: true)

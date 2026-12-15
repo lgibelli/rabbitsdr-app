@@ -341,6 +341,35 @@ final class VisitTests: XCTestCase {
         XCTAssertEqual(after?.station, "DEMO ONE"); XCTAssertNil(after?.loop)
         XCTAssertTrue(store.recordings.isEmpty)
     }
+    /// Until the user chooses to record conversations, the receiver keeps no sound where people may talk, but still that of
+    /// a broadcast. The choice is the receiver's own, so nothing that drives it can get around it.
+    func testWithoutTheUsersChoiceNoConversationIsKept() {
+        for keeps in [false, true] {
+            let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: dir) }
+            var out: [Signal] = [], c = Scanner.Callbacks()
+            c.signals = { s in out = s }
+            // The demo's tower, which talks every 25 seconds. Sound is kept only while somebody is on the air.
+            let talk = Signal(id: "tower", hz: 124.35e6, mode: .am, name: "", band: "Airband", category: .aircraft, snr: 30, firstSeen: Date(), lastSeen: Date())
+            let station = Signal(id: "am", hz: 9.42e6, mode: .am, name: "", band: "31 m", category: .radio, snr: 30, firstSeen: Date(), lastSeen: Date())
+            let store = RecordingStore(folder: dir)
+            let scanner = Scanner(source: DemoSource(realtime: false), loops: LoopStore(folder: dir), recordings: store, known: [talk, station], keepsTalk: keeps, callbacks: c)
+            XCTAssertTrue(scanner.record(124.4e6, [talk]))
+            XCTAssertTrue(scanner.record(9.5e6, [station]))
+            scanner.settle(); store.wait()
+            XCTAssertEqual(out.first { $0.id == "tower" }?.loop != nil, keeps, "chosen: \(keeps)")
+            XCTAssertEqual(store.recordings.contains { $0.hz == talk.hz }, keeps, "chosen: \(keeps)")
+            XCTAssertNotNil(out.first { $0.id == "am" }?.loop, "chosen: \(keeps)")
+            XCTAssertTrue(store.recordings.contains { $0.hz == station.hz }, "chosen: \(keeps)")
+        }
+    }
+
+    func testWhatCanCarryAConversation() {
+        func s(_ mhz: Double, _ mode: Mode, _ c: Category) -> Bool { Signal(id: "x", hz: mhz * 1e6, mode: mode, name: "", band: "", category: c, snr: 20, firstSeen: Date(), lastSeen: Date()).carriesTalk }
+        XCTAssertTrue(s(145.5, .nfm, .ham)); XCTAssertTrue(s(27.185, .am, .cb)); XCTAssertTrue(s(118.1, .am, .aircraft)); XCTAssertTrue(s(446.1, .nfm, .other))
+        XCTAssertFalse(s(9.42, .am, .radio)); XCTAssertFalse(s(113.0, .am, .beacon)); XCTAssertFalse(s(14.03, .cw, .ham)); XCTAssertFalse(s(137.1, .nfm, .satellite))
+    }
+
     private func signal(_ mhz: Double, _ snr: Float, recorded: Date? = nil) -> Signal {
         var s = Signal(id: "\(mhz)", hz: mhz * 1e6, mode: .am, name: "", band: "", category: .radio, snr: snr, firstSeen: Date(), lastSeen: Date())
         s.loop = recorded.map { .init(recorded: $0, seconds: 60) }

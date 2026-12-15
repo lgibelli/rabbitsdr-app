@@ -197,6 +197,7 @@ struct BookmarksPage: View {
 /// Whether the receiver goes round the bookmarks alone, like the memory scan of a scanner, and how to start or stop that.
 private struct ScanBar: View {
     @Environment(AppModel.self) private var model
+    @State private var asksToRecord = false
     var body: some View {
         if model.running, !model.bookmarks.all.isEmpty {
             let n = model.marks.count { model.receiver.covers($0) }, scanning = model.scansMarks
@@ -206,7 +207,14 @@ private struct ScanBar: View {
                 Spacer()
                 if scanning { Button("Stop Scanning") { model.stopScanningMarks() }.help("The receiver takes turns between its jobs again, and listens for voices everywhere") } else {
                     if model.plan.onlyMarks { Button("Listen Everywhere") { model.plan.onlyMarks = false }.help("Listen for voices in all the places chosen under Where to Listen") }
-                    if n > 0 { Button("Scan Bookmarks") { model.scanMarks() }.help("Listen only at these frequencies, record whoever talks, and receive nothing else") }
+                    if n > 0 {
+                        // Scanning is for recording whoever talks, which the user has to have chosen.
+                        Button("Scan Bookmarks") { if model.recordsConversations { model.scanMarks() } else { asksToRecord = true } }
+                            .help("Listen only at these frequencies, record whoever talks, and receive nothing else")
+                            .confirmationDialog("Scanning records whoever talks at your bookmarks", isPresented: $asksToRecord) {
+                                Button("Record Conversations and Scan") { model.chooseRecording(true); model.scanMarks() }
+                            } message: { Text("You chose to listen without recording. Scanning needs recording to be on, for this and from now on, until you switch it off in Settings.") }
+                    }
                 }
             }
             .padding(.horizontal, 16).padding(.vertical, 8)

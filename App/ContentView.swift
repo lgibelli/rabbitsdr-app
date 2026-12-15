@@ -4,8 +4,6 @@ struct ContentView: View {
     @Environment(AppModel.self) private var model
     @State private var frequency = ""
 
-    @AppStorage("toldAboutTheLaw") private var told = false
-
     var body: some View {
         @Bindable var model = model
         NavigationSplitView {
@@ -44,7 +42,8 @@ struct ContentView: View {
             }
             .searchable(text: $model.query, prompt: "Name, band or frequency")
         }
-        .sheet(isPresented: Binding { !told } set: { if !$0 { told = true } }) { LawNotice { told = true } }
+        // Until a choice is made nothing is recorded, and the question comes back at the next start.
+        .sheet(isPresented: Binding { !model.isDemo && model.recordingChoice == nil } set: { _ in }) { LawNotice { model.chooseRecording($0) } }
     }
 
     @ViewBuilder private var page: some View {
@@ -93,14 +92,18 @@ struct ContentView: View {
 
 /// Once, at the first start: what may be received is up to the law of each country, and the app records by itself.
 private struct LawNotice: View {
-    let done: () -> Void
+    let choose: (Bool) -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Before you listen").font(.title2.weight(.semibold))
             Text("The law about listening differs from country to country. In many places anyone may listen to broadcasts, radio amateurs and weather services, but not to every conversation, and some countries forbid recording or passing on what wasn’t meant for the public.")
-            Text("SDRSpy records and writes down conversations by itself. You can switch that off in the receiver’s plan, which opens from the status at the top of the window.")
+            Text("SDRSpy can record the conversations it finds and write down what is said, all on this Mac. It does that only if you choose it. Without it, you can still tune in and listen live, and planes, ships, sensors, messages and pictures work as before. You can change this later in Settings or in the receiver’s plan.")
             Text("Please check what applies where you are.")
-            HStack { Spacer(); Button("OK", action: done).keyboardShortcut(.defaultAction) }.padding(.top, 4)
+            HStack {
+                Spacer()
+                Button("Record Conversations") { choose(true) }
+                Button("Listen Without Recording") { choose(false) }.keyboardShortcut(.defaultAction)
+            }.padding(.top, 4)
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(24).frame(width: 440)

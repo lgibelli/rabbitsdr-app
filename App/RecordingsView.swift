@@ -18,7 +18,7 @@ struct PeoplePage: View {
     private var words: String {
         let days = model.keepDays == 1 ? "a day" : "\(model.keepDays) days"
         switch part {
-        case .conversations: return model.plan.isOn ? "The app records whenever somebody talks and the receiver isn’t busy with you. Deleted after \(days) unless you save them." : "Recording conversations is switched off."
+        case .conversations: return model.isOn(.voices) ? "The app records whenever somebody talks and the receiver isn’t busy with you. Deleted after \(days) unless you save them." : "Recording conversations is switched off."
         case .signals: return "Where the receiver heard somebody on the ham bands, on CB and on walkie-talkies. Click one to hear its last minute."
         case .frequencies: return "Where people talk, and how much, as far as the receiver was there."
         case .skipped: return "Frequencies you blocked, and those that never pause, such as recorded airport information. When one of those falls silent more often than not, it’s recorded again by itself."
@@ -80,7 +80,7 @@ struct PeoplePage: View {
     }
     @ViewBuilder private var empty: some View {
         if !model.query.isEmpty { ContentUnavailableView.search(text: model.query) }
-        else if !model.plan.isOn { ContentUnavailableView { Label("Not recording conversations", systemImage: "bubble.left.and.bubble.right") } actions: { Button("Start Recording Them") { model.plan.isOn = true } } }
+        else if !model.isOn(.voices) { ContentUnavailableView { Label("Not recording conversations", systemImage: "bubble.left.and.bubble.right") } description: { Text("You can still tune in and listen live.") } actions: { Button("Record Conversations") { model.turn(.voices, on: true) } } }
         else if let d = model.distance, !model.chatter.isEmpty { ContentUnavailableView { Label("Nothing \(d == .sight ? "in line of sight" : "from over the horizon") yet", systemImage: "bubble.left.and.bubble.right") } actions: { Button("Show All Distances") { model.distance = nil } } }
         else { ContentUnavailableView("Nothing yet", systemImage: "bubble.left.and.bubble.right", description: Text(model.firstSweep == nil ? "Voices come and go. Leave the app running and look again later." : "Recording starts after the first look around.")) }
     }
@@ -184,7 +184,7 @@ struct PlacesMenu: View {
         Button("Where to Listen…") { shows.toggle() }.help("Fewer places means each is checked more often")
             .popover(isPresented: $shows, arrowEdge: .bottom) {
                 VStack(alignment: .leading, spacing: 12) {
-                    Toggle("Record whenever somebody talks", isOn: $model.plan.isOn)
+                    Toggle("Record whenever somebody talks", isOn: Binding(get: { model.isOn(.voices) }, set: { model.turn(.voices, on: $0) }))
                     Divider()
                     Toggle("Only at my bookmarks", isOn: $model.plan.onlyMarks).disabled(model.marks.isEmpty && !model.plan.onlyMarks)
                     ForEach(ChatterPlan.Place.allCases) { p in

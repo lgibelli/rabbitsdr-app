@@ -15,6 +15,8 @@ struct SettingsView: View {
                 }
             }
             Section("Recordings") {
+                Toggle("Record conversations and write down what is said", isOn: Binding(get: { model.recordingChoice == true }, set: { model.chooseRecording($0) }))
+                Text("Off, nothing of a conversation is kept: not the patrol’s recordings, not the last minute of a signal where people talk, not what you listen to live. Broadcasts, beacons, messages and pictures are kept either way. Check the law where you are.").font(.callout).foregroundStyle(.secondary)
                 Stepper(value: $model.keepDays, in: 1...90) { Text("Delete after \(model.keepDays) \(model.keepDays == 1 ? "day" : "days")") }
                 Text("Recordings saved to the library are never deleted automatically. The library uses \(size(sizes.saved)), everything else \(size(sizes.other)).").font(.callout).foregroundStyle(.secondary)
                 Text("FT8, FT4, WSPR, PSK31, RTTY, packet radio, ACARS and teletype are kept as text for \(AppModel.messageDays) days, because they take almost no room. The lines in the diary, also those about planes and ships, are deleted after the same time as the recordings. Cars are never saved.").font(.callout).foregroundStyle(.secondary)

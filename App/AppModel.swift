@@ -74,6 +74,18 @@ final class AppModel {
 
     private(set) var recordings: [Recording] = [] { didSet { recorded = Set(recordings.map(Self.id)) } }
     private(set) var channels: [Channel] = []
+    /// Whether the user chose to record conversations and have them written down. Nil until they chose, which counts as
+    /// no. The receiver and the transcriber are told, and keep no sound of a conversation without it.
+    private(set) var recordingChoice = UserDefaults.standard.object(forKey: "recordsConversations") as? Bool {
+        didSet { UserDefaults.standard.set(recordingChoice, forKey: "recordsConversations"); obeyRecordingChoice() }
+    }
+    /// The demo's conversations are made up.
+    var recordsConversations: Bool { isDemo || recordingChoice == true }
+    func chooseRecording(_ on: Bool) {
+        recordingChoice = on
+        if on, !plan.isOn { plan.isOn = true }
+    }
+    private func obeyRecordingChoice() { scanner?.allowTalk(recordsConversations); scribe.isAllowed = recordsConversations }
     /// In the demo it changes only for the demo: its frequencies are made up.
     var plan = ChatterPlan() { didSet { if plan != oldValue { if !isDemo { UserDefaults.standard.set(try? JSONEncoder().encode(plan), forKey: "plan") }; scanner?.follow(plan); settle() } } }
     private static var savedPlan: ChatterPlan { UserDefaults.standard.data(forKey: "plan").flatMap { try? JSONDecoder().decode(ChatterPlan.self, from: $0) } ?? ChatterPlan() }
@@ -128,6 +140,7 @@ final class AppModel {
         scribe.finished = { [unowned self] p, words in
             if let id = UUID(uuidString: p.key) { store.write(words, for: id) } else { said[String(p.key.prefix { $0 != " " })] = Said(words: words, recorded: p.recording.start) }
         }
+        scribe.isAllowed = recordsConversations
         scribe.start()
         loadHabits()
         speaker.volume = volume
@@ -289,7 +302,8 @@ final class AppModel {
             return
         }
         failed = nil
-        scanner = Scanner(source: source, loops: loops, recordings: store, known: signals, channels: channels, plan: plan, callbacks: .init(
+        scribe.isAllowed = recordsConversations
+        scanner = Scanner(source: source, loops: loops, recordings: store, known: signals, channels: channels, plan: plan, keepsTalk: recordsConversations, callbacks: .init(
             activity: { a, p in main { self.activity = a; self.firstSweep = p; if case .stopped = a { self.ended() } } },
             signals: { s in main { self.received(s) } },
             strip: { c, s, f in
@@ -898,10 +912,11 @@ final class AppModel {
     private var leftOut = Set((UserDefaults.standard.stringArray(forKey: "diaryWithout") ?? []).compactMap(Job.init)).subtracting([.voices, .pictures]) {
         didSet { UserDefaults.standard.set(leftOut.map(\.rawValue).sorted(), forKey: "diaryWithout"); settle() }
     }
-    func isOn(_ j: Job) -> Bool { j == .voices ? plan.isOn : j == .pictures ? watchesSatellites : !leftOut.contains(j) }
+    func isOn(_ j: Job) -> Bool { j == .voices ? plan.isOn && recordsConversations : j == .pictures ? watchesSatellites : !leftOut.contains(j) }
     func turn(_ j: Job, on: Bool) {
         switch j {
-        case .voices: plan.isOn = on
+        // Recording conversations is the user's choice, so switching it on here is choosing it.
+        case .voices: if isDemo { plan.isOn = on } else { chooseRecording(on) }
         case .pictures: watchesSatellites = on
         default: if on { leftOut.remove(j) } else { leftOut.insert(j) }
         }

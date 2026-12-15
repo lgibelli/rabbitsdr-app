@@ -58,8 +58,9 @@ final class Scanner {
     private var plan: ChatterPlan
     private var channels: [Int: Channel] = [:]
 
-    init(source: RadioSource, loops: LoopStore, recordings: RecordingStore? = nil, known: [Signal] = [], channels: [Channel] = [], plan: ChatterPlan = .init(), skipFirstSweep: Bool = false, callbacks: Callbacks) {
+    init(source: RadioSource, loops: LoopStore, recordings: RecordingStore? = nil, known: [Signal] = [], channels: [Channel] = [], plan: ChatterPlan = .init(), keepsTalk: Bool = false, skipFirstSweep: Bool = false, callbacks: Callbacks) {
         self.source = source
+        self.keepsTalk = keepsTalk
         windows = Self.windows(for: source)
         WeatherMaps.isDemo = source is DemoSource
         // In tests the demo runs faster than any timetable.
@@ -88,11 +89,16 @@ final class Scanner {
         }
     }
     private var canSweep: Bool { wantedJobs.contains(.sweep) }
-    private var canPatrol: Bool { wantedJobs.contains(.voices) }
+    private var canPatrol: Bool { wantedJobs.contains(.voices) && mayKeepTalk }
     private var canWatchSatellites: Bool { lock.withLock { wantsSatellites && jobs.contains(.pictures) } }
     private var wantedJobs: Set<Job> { lock.withLock { jobs } }
     func follow(_ new: ChatterPlan) { lock.withLock { plan = new } }
     private var currentPlan: ChatterPlan { lock.withLock { plan } }
+    /// Whether the user chose to keep conversations. Until then no sound of a signal where people may talk is kept, whatever
+    /// the plan or the jobs say: not by the patrol, not by the visits, not from listening live. It starts as no.
+    private var keepsTalk: Bool
+    func allowTalk(_ on: Bool) { lock.withLock { if keepsTalk != on { keepsTalk = on; scheduleChanged = true } } }
+    private var mayKeepTalk: Bool { lock.withLock { keepsTalk } }
 
     func start() {
         let t = Thread { [self] in run(); source.close() }
@@ -173,7 +179,7 @@ final class Scanner {
         if digitalOnly { return (!teletypeDue || teletypeVisit()) && digitalVisit() }
         let jobs = wantedJobs, n = roundsDone
         roundsDone += 1
-        func isOn(_ j: Job) -> Bool { !interrupted && !digitalOnly && jobs.contains(j) && (j != .voices || currentPlan.isOn) && Job.comes(j, inRound: n, among: jobs) && wantedJobs == jobs }
+        func isOn(_ j: Job) -> Bool { !interrupted && !digitalOnly && jobs.contains(j) && (j != .voices || currentPlan.isOn && mayKeepTalk) && Job.comes(j, inRound: n, among: jobs) && wantedJobs == jobs }
         /// False once the receiver is gone. One that can't go there is back at once.
         func turn(_ j: Job, _ seconds: Double) -> Bool {
             let end = Date(timeIntervalSinceNow: seconds)
@@ -222,7 +228,7 @@ final class Scanner {
     private func sweepNext() -> Bool {
         guard canSweep, !interrupted else { return true }
         // Places the patrol looks at all the time need no sweeping.
-        let seen = swept < windows.count || !currentPlan.isOn ? [] : Set(currentPlan.windows(among: windows))
+        let seen = swept < windows.count || !currentPlan.isOn || !mayKeepTalk ? [] : Set(currentPlan.windows(among: windows))
         while seen.contains(windows[next]), seen.count < windows.count { next = (next + 1) % windows.count }
         let centre = windows[next]
         next = (next + 1) % windows.count
@@ -413,6 +419,7 @@ final class Scanner {
         }
         // Where somebody asked never to record, also the conversation that was going on then isn't kept.
         if tap.signal.isOnlyText || tap.signal.isFMRadio || currentPlan.blocks(tap.signal.hz) { return [] }
+        if tap.signal.carriesTalk || signals[id]?.carriesTalk == true, !mayKeepTalk { return [] }
         if !tap.signal.isByHand {
             // What a beacon sends is its name. A visit in which that was lost doesn't replace one where it came through.
             let name = tap.name, old = signals[id]?.loop, length = Double(samples.count) / LoopStore.rate
@@ -427,7 +434,7 @@ final class Scanner {
     /// Keeps a stretch of sound as a recording of its own.
     private func archive(_ samples: [Int16], _ kind: Recording.Kind, of signal: Signal, from start: Date, parts: Int = 1, speech: Float? = nil, ear: RepeaterEar? = nil) {
         let s = signals[signal.id] ?? (signal.isByHand ? byHand : nil) ?? signal, seconds = Double(samples.count) / LoopStore.rate
-        guard seconds >= 1, !s.isFMRadio, !currentPlan.blocks(s.hz) else { return }
+        guard seconds >= 1, !s.isFMRadio, !currentPlan.blocks(s.hz), mayKeepTalk || !s.carriesTalk && !signal.carriesTalk else { return }
         // What was listened to live counts as heard.
         recordings?.add(Recording(kind: kind, hz: s.hz, mode: s.mode, name: s.name.isEmpty ? BandPlan.band(at: s.hz)?.name ?? "Between bands" : s.name, station: s.station, band: s.band,
                                   category: s.category, start: start, seconds: seconds, snr: signal.snr, parts: parts, speech: speech, text: s.text, heard: kind == .live, tone: ear?.tone, keys: ear?.takeKeys()), samples: samples)
@@ -439,8 +446,10 @@ final class Scanner {
 
     /// What there is to hear, by the place to hear it from.
     private func audible() -> [Double: [Signal]] {
-        let plan = currentPlan
-        func elsewhere(_ s: Signal) -> Bool { plan.isOn && BandPlan.band(at: s.hz).flatMap(ChatterPlan.place).map(plan.places.contains) == true }
+        // Without the user's choice to record, voices are visited too: what a visit learns, such as a repeater's name,
+        // stays, and its sound doesn't.
+        let plan = currentPlan, talk = mayKeepTalk
+        func elsewhere(_ s: Signal) -> Bool { plan.isOn && talk && BandPlan.band(at: s.hz).flatMap(ChatterPlan.place).map(plan.places.contains) == true }
         return Dictionary(grouping: signals.values.filter { worthRecording($0) && !elsewhere($0) && !$0.category.isData && !$0.isOnlyText && visits.wants($0) && !plan.blocks($0.hz) }) { s in
             windows.min { abs($0 - s.hz) < abs($1 - s.hz) }!
         }

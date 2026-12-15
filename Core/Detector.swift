@@ -81,6 +81,16 @@ struct Signal: Identifiable, Codable, Equatable {
     /// The id of whatever somebody tuned to by hand.
     static let byHand = "manual"
     var isByHand: Bool { id == Self.byHand }
+    /// People may talk on it, so keeping its sound records a conversation. Broadcasts, beacons, data and pictures don't
+    /// count. Something unidentified that sounds like a voice does: it may be a baby monitor or a cordless phone.
+    var carriesTalk: Bool {
+        guard ChatterPlan.talks(mode), !isOnlyText else { return false }
+        switch category {
+        case .radio, .beacon, .digital, .image: return false
+        case .satellite: return BandPlan.band(at: hz).flatMap(ChatterPlan.place) != nil
+        case .ham, .cb, .aircraft, .other: return true
+        }
+    }
     /// Nothing but short texts that the app reads: FT8, FT4, WSPR, packet radio and ACARS. Their sound isn't worth keeping.
     var isOnlyText: Bool { BandPlan.landmark(near: hz).map { ($0.isText || $0.isMap) && $0.mode == mode } ?? false }
 }
