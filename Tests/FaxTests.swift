@@ -50,7 +50,9 @@ final class FaxTests: XCTestCase {
         let p = try XCTUnwrap(maps.first)
         XCTAssertEqual(p.width, width); XCTAssertEqual(p.height, 200, accuracy: 2); XCTAssertEqual(p.note, "A test")
         XCTAssertGreaterThan(right(p), 0.96)
-        XCTAssertEqual(Double(p.rgb[(100 * width + 1_466) * 3]), 127, accuracy: 45)
+        // Grey stays grey. A single pixel goes up and down with the noise, which is new on every run, so the middle of the grey box is averaged.
+        let grey = (90...110).flatMap { y in (1_456...1_476).map { x in Double(p.rgb[(y * width + x) * 3]) } }
+        XCTAssertEqual(grey.reduce(0, +) / Double(grey.count), 127, accuracy: 30)
     }
     /// Receivers are rarely tuned exactly, and old recordings run at the wrong speed.
     func testATiltedClockAndAWrongPitchDoNoHarm() throws {
