@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- No longer records FM stations, neither on its rounds nor while you listen: they play all day, and Tune In has them live. The receiver goes to a new one only to read its name.
 - Recognises digital voice on the ham bands: DMR, D-STAR and Yaesu System Fusion. Each sends a fixed pattern at fixed moments, and the app checks that it keeps its rhythm. For DMR it also tells a repeater from radios talking to each other and reads the colour code, and for D-STAR the repeater’s call sign, who speaks and their text. The voices themselves can’t be played, and aren’t kept as conversations. Tried with generated signals, not on the air yet.
 - Recognises repeaters that never send their call sign where the app listens: after each turn their carrier stays on for a moment, waiting for an answer, while a radio stops at once. Three such turns are enough.
 - A new order for the whole app: by how far the waves come. The sidebar has thermometers and tyres close by, then what comes in line of sight (local radio, aircraft, ships, satellites), then what comes from over the horizon (world radio, beacons and clocks). People talking and messages come from near and far. Everything about a subject is on its page. For aircraft that’s the map, the voices, the text messages and the beacons.
@@ -25,6 +26,7 @@
 - The page with the messages shows the last day, not just the last hour, and says so when there are only older ones. In the lists, a message that came earlier has its time.
 - Counts how many transmissions it receives on each frequency and how long they take together. People talking compares the frequencies, and the lists show the numbers below the time. Whatever never stops is left out: beacons, clocks, sensors, broadcasters. The count begins with the recordings you still have.
 - Shows the pulses of RWM, DCF77 and MSF next to the clock of your Mac, as both run, with the difference in thousandths of a second: how much of it is the way from the transmitter, and how much is left for the Mac’s clock. Only tried with generated signals so far.
+- Opening the page with the aircraft or the ships no longer clears its map: those heard in the last ten minutes stay. With none in sight, it says when the last one was heard.
 - Says when planes don’t know where they are. Where GPS is jammed, they send their name, height and speed but no position, and the map stayed empty without a reason.
 - Keeps a list as it is once you have clicked one of its lines. Before, each new recording pushed that line further down until it was out of sight. “Show 3 New” brings the list up to date.
 - Bookmarks have a page of their own, and the library shows them too.

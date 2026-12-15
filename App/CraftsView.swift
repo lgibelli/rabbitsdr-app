@@ -32,10 +32,11 @@ struct CraftsView: View {
         if !model.canHear(job) {
             ContentUnavailableView("Planes need an RTL-SDR", systemImage: "airplane", description: Text("They send at 1090 MHz, and the Airspy HF+ stops at 260 MHz. With an RTL-SDR, also one beside the Airspy, you see them here on a map. What pilots say, the text messages and the beacons come in with either."))
         } else {
-            ContentUnavailableView(model.focus == job ? "Waiting for the first \(kind == .planes ? "plane" : "ship")" : "Nothing heard yet", systemImage: kind == .planes ? "airplane" : "ferry",
-                                   description: Text(kind == .planes
+            let last = model.lastHeard(kind), noun = kind == .planes ? "plane" : "ship"
+            ContentUnavailableView(last != nil ? "No \(noun) at the moment" : model.focus == job ? "Waiting for the first \(noun)" : "Nothing heard yet", systemImage: kind == .planes ? "airplane" : "ferry",
+                                   description: Text((last.map { "The last one, \($0.title), was heard at \(clock($0.lastSeen)). The diary under Now keeps them all.\n\n" } ?? "") + (kind == .planes
                                        ? "Every aircraft with the usual equipment sends several times a second. Their waves travel in straight lines, so an antenna at a window sees only part of the sky."
-                                       : "Moving ships send every few seconds, those at anchor every three minutes. Far from the sea and from large rivers there is nothing to hear."))
+                                       : "Moving ships send every few seconds, those at anchor every three minutes. Far from the sea and from large rivers there is nothing to hear.")))
         }
     }
 

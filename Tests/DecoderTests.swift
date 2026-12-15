@@ -262,6 +262,20 @@ final class DecoderTests: XCTestCase {
             XCTAssertNil(state.time); XCTAssertNil(state.minute)
         }
     }
+    /// A recording of a minute: the carrier as a tone of 700 Hz, at 24,000 samples a second, as the app keeps it.
+    func testMoscowsPulsesAreReadFromARecording() {
+        let start = 1_800_000_030.35, rate = LoopStore.rate
+        let sound = (0..<Int(60 * rate)).map { i -> Float in
+            let t = start + Double(i) / rate, second = Int(t) % 60, part = t - t.rounded(.down)
+            let on = second == 0 ? part < 0.5 : part < 0.1
+            return (on ? 0.3 * Float(sin(2 * .pi * 700 * Double(i) / rate)) : 0) + 0.05 * gauss()
+        }
+        let state = TimeSignal.read(sound, rate: rate, station: .rwm)
+        XCTAssertTrue(state.isRecorded); XCTAssertNil(state.check)
+        XCTAssertGreaterThan(state.ticks, 6)
+        XCTAssertEqual(state.second ?? -9, 29, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(state.rows.count, 50)
+    }
     func testMoscowsTenPulsesASecondSayNothingAboutTheEarth() {
         var state = TimeSignal.State()
         moscow(TimeSignal(.rwm) { if case .ticking(let s) = $0 { state = s } }, from: 1_800_000_017.35, seconds: 150, snr: 33, tenths: true)

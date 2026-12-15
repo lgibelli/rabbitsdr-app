@@ -64,6 +64,8 @@ struct Signal: Identifiable, Codable, Equatable {
         var name: String?
     }
     var playable: Bool { mode != .none }
+    /// In the FM band, where stations play all day. Nothing there is recorded, whatever it is listened to as: Tune In plays it live.
+    var isFMRadio: Bool { (87.5e6..<108e6).contains(hz) }
     /// There is something to hear or to read, or at least it is known what it is. The rest is mostly interference.
     var hasContent: Bool { own != true && (loop != nil || text != nil || station != nil || !bare && !name.isEmpty && name != band) }
     /// On the air now, and found more than once. It may still get its recording.

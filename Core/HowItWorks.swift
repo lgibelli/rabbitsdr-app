@@ -270,7 +270,7 @@ struct HowItWorks: Equatable {
 
         Above the sound, too high to hear, there is more: a tone at 19 kHz that announces stereo, then the difference between left and right, and at 57 kHz a slow stream of data called RDS, with the station’s name and what it is playing.
         """,
-        reading: "The app turns the changes in frequency back into sound. For the name it takes out the part at 57 kHz and reads its 1,187.5 bits a second. They come in groups with check bits, so it knows which ones arrived intact.")
+        reading: "The app turns the changes in frequency back into sound. For the name it takes out the part at 57 kHz and reads its 1,187.5 bits a second. They come in groups with check bits, so it knows which ones arrived intact.\n\nFM stations play all day, so the app doesn’t record them. It goes to a new one once, for its name, and Tune In plays it live.")
     static let broadcast = HowItWorks(name: "AM radio", kind: "AM, about 9 kHz wide",
         idea: "The sound makes a steady carrier stronger and weaker. It’s the oldest way to send speech, and so simple that a crystal radio receives it without a battery. The price is noise, because every crackle changes the strength too.\n\nShort waves bounce off layers high in the air and come down far away. Medium and long waves do that mainly after dark, so in the evening distant stations appear.",
         reading: "The app follows the strength of the carrier and plays its changes.")

@@ -409,7 +409,7 @@ final class Scanner {
             let pieces = parts.map { samples[$0.clamped(to: samples.indices)] }
             samples = Array(pieces.joined(separator: [Int16](repeating: 0, count: Int(0.35 * LoopStore.rate))))
         }
-        if tap.signal.isOnlyText { return [] }
+        if tap.signal.isOnlyText || tap.signal.isFMRadio { return [] }
         if !tap.signal.isByHand {
             // What a beacon sends is its name. A visit in which that was lost doesn't replace one where it came through.
             let name = tap.name, old = signals[id]?.loop, length = Double(samples.count) / LoopStore.rate
@@ -424,7 +424,7 @@ final class Scanner {
     /// Keeps a stretch of sound as a recording of its own.
     private func archive(_ samples: [Int16], _ kind: Recording.Kind, of signal: Signal, from start: Date, parts: Int = 1, speech: Float? = nil, ear: RepeaterEar? = nil) {
         let s = signals[signal.id] ?? (signal.isByHand ? byHand : nil) ?? signal, seconds = Double(samples.count) / LoopStore.rate
-        guard seconds >= 1 else { return }
+        guard seconds >= 1, !s.isFMRadio else { return }
         // What was listened to live counts as heard.
         recordings?.add(Recording(kind: kind, hz: s.hz, mode: s.mode, name: s.name.isEmpty ? BandPlan.band(at: s.hz)?.name ?? "Between bands" : s.name, station: s.station, band: s.band,
                                   category: s.category, start: start, seconds: seconds, snr: signal.snr, parts: parts, speech: speech, text: s.text, heard: kind == .live, tone: ear?.tone, keys: ear?.takeKeys()), samples: samples)
@@ -438,7 +438,7 @@ final class Scanner {
     private func audible() -> [Double: [Signal]] {
         let plan = currentPlan
         func elsewhere(_ s: Signal) -> Bool { plan.isOn && BandPlan.band(at: s.hz).flatMap(ChatterPlan.place).map(plan.places.contains) == true }
-        return Dictionary(grouping: signals.values.filter { worthRecording($0) && !elsewhere($0) && !$0.category.isData && !$0.isOnlyText }) { s in
+        return Dictionary(grouping: signals.values.filter { worthRecording($0) && !elsewhere($0) && !$0.category.isData && !$0.isOnlyText && visits.wants($0) }) { s in
             windows.min { abs($0 - s.hz) < abs($1 - s.hz) }!
         }
     }

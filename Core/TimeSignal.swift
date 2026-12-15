@@ -33,6 +33,8 @@ final class TimeSignal: Decoder {
         var check: ClockCheck.Result?
         /// Which second of the minute the last row is by this Mac.
         var macSecond: Int?
+        /// Read from a recording, which doesn't know the moment of each sample. So there is nothing to compare with this Mac's clock.
+        var isRecorded = false
     }
     /// What one minute said, as odds for a one, and which time that was once it's certain.
     struct Minute: Equatable {
@@ -89,6 +91,16 @@ final class TimeSignal: Decoder {
         let parts = (0..<4).map { k in let r = k * n..<(k + 1) * n; return (re: vDSP.dot(x[r], Self.waves.0[r]), im: vDSP.dot(x[r], Self.waves.1[r])) }
         if let b = check.hear(parts, at: time) { emit(.beat(b)) }
         feed(parts.reduce(0) { $0 + $1.re }, parts.reduce(0) { $0 + $1.im })
+    }
+
+    /// The same from the sound of a recording, where the carrier is heard at 700 Hz as well.
+    static func read(_ sound: [Float], rate: Double, station: Station) -> State {
+        let t = TimeSignal(station) { _ in }, n = Int(rate) / Self.rate
+        let a = (0..<n).map { 2 * Double.pi * 700 * Double($0) / rate }, c = a.map { Float(cos($0)) }, s = a.map { Float(-sin($0)) }
+        for i in stride(from: 0, through: sound.count - n, by: n) { let x = sound[i..<i + n]; t.feed(vDSP.dot(x, c), vDSP.dot(x, s)) }
+        var state = t.state
+        state.isRecorded = true
+        return state
     }
 
     func feed(_ x: Float, _ y: Float) {

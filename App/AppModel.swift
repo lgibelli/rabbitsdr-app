@@ -408,6 +408,7 @@ final class AppModel {
         playing = .loop
         applySound()
         readKeys(s)
+        readClock(s, recorded: s.loop!.recorded)
         scribe.wake()
     }
 
@@ -445,6 +446,7 @@ final class AppModel {
         applySound()
         picked = current
         readKeys(current!)
+        readClock(current!, recorded: r.start)
     }
     /// After one recording comes the one received next.
     func playNext(_ step: Int = 1) {
@@ -661,6 +663,16 @@ final class AppModel {
     /// A beacon's recording was searched, and its name isn't in there.
     private(set) var lacksName = false
     private var keysWanted = 0
+    /// The last minute of a time signal, read from the recording that plays, unless the station was received live after it.
+    private func readClock(_ s: Signal, recorded: Date) {
+        guard BandPlan.landmark(near: s.hz)?.isClock == true else { return }
+        if let t = ticking[s.id], !t.state.isRecorded, t.at > recorded { return }
+        let x = speaker.sound, station = TimeSignal.Station(hz: s.hz)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let state = TimeSignal.read(x, rate: LoopStore.rate, station: station)
+            DispatchQueue.main.async { MainActor.assumeIsolated { if self.current?.id == s.id, self.playing != .live { self.ticking[s.id] = (state, recorded) } } }
+        }
+    }
     private func readKeys(_ s: Signal) {
         keysWanted += 1; keyed = KeyStrip([]); lacksName = false
         let wanted = keysWanted, x = speaker.sound, mark = BandPlan.landmark(near: s.hz)
@@ -748,14 +760,21 @@ final class AppModel {
         for x in c { known[x.id] = crafts.first { $0.id == x.id } }
         forgetCrafts()
     }
+    /// Since when a receiver listens for nothing else. Those heard before keep their ten minutes.
+    @ObservationIgnored private var watchingSince: (traffic: Craft.Traffic, at: Date)?
     private func forgetCrafts() {
-        let now = Date(), stays = crafts.filter { x in
+        let now = Date(), w = watching
+        if w != watchingSince?.traffic { watchingSince = w.map { ($0, now) } }
+        let stays = crafts.filter { x in
             let t: Craft.Traffic = x.kind == .plane ? .planes : .ships
-            // The one somebody came for stays, also if it has fallen silent.
-            return x.id == sought?.id || now.timeIntervalSince(x.lastSeen) < (watching == t ? CraftWatch.patience(t) : Self.remembered)
+            // While the receiver listens all the time, one that falls silent is gone. The one somebody came for stays.
+            let live = watchingSince.map { $0.traffic == t && x.lastSeen >= $0.at } ?? false
+            return x.id == sought?.id || now.timeIntervalSince(x.lastSeen) < (live ? CraftWatch.patience(t) : Self.remembered)
         }
         if stays.count < crafts.count { crafts = stays }
     }
+    /// The last one in the diary, for when none is in sight.
+    func lastHeard(_ t: Craft.Traffic) -> Craft? { known.values.filter { ($0.kind == .plane) == (t == .planes) && $0.kind != .mark }.max { $0.lastSeen < $1.lastSeen } }
     /// The planes and ships of the demo are where nothing is, in the Bermuda Triangle.
     var harbour: Globe? { isDemo ? Globe(zone: "America/Nassau") : place }
     /// Those in the diary, as they were heard last, and the one that was clicked there.

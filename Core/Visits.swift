@@ -17,6 +17,10 @@ struct Visits {
         return s.snr > 20 ? kind : kind / 4
     }
 
+    /// An FM station only until its name is known. One that sends none is tried again every six hours.
+    func wants(_ s: Signal, now: Date = Date()) -> Bool {
+        !s.isFMRadio || s.station == nil && now.timeIntervalSince(tried[s.id] ?? .distantPast) > 21_600
+    }
     /// The part of the spectrum with the most to lose, if it is worth an extra visit.
     func urgent(_ busy: [Double: [Signal]], now: Date = Date()) -> Double? {
         let worth = busy.mapValues { $0.filter { isNew($0, now) }.map(Self.appeal).sorted(by: >).prefix(Self.atOnce).reduce(0, +) }

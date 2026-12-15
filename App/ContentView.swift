@@ -474,6 +474,8 @@ struct SignalRow: View {
             if let loop = s.loop {
                 Label(length(loop.seconds), systemImage: "play.fill").labelStyle(.titleAndIcon).monospacedDigit()
                 Text(clock(loop.recorded)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            } else if s.isFMRadio {
+                Text("Live only").font(.caption).foregroundStyle(.tertiary).help("FM stations play all day, so they aren’t recorded. Tune In plays one live.")
             } else if s.playable, !s.bare, !s.category.isData, s.mode != .lrpt {
                 // Finding a signal takes a fifth of a second, recording it a visit of its own.
                 let gone = Date().timeIntervalSince(s.lastSeen) > 1_800

@@ -371,19 +371,23 @@ private struct ClockView: View {
 
     var body: some View {
         if let t = model.ticking[signal.id], !t.state.rows.isEmpty {
+            // A recording doesn't know when each of its samples came, to the thousandth of a second.
+            let comparing = compares.wrappedValue && !t.state.isRecorded
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline) {
-                    Picker("Show", selection: compares) { Text("Compare Clocks").tag(true); Text("Last Minute").tag(false) }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                    if t.state.isRecorded { Text("From the recording").foregroundStyle(.secondary) }
+                    else { Picker("Show", selection: compares) { Text("Compare Clocks").tag(true); Text("Last Minute").tag(false) }.pickerStyle(.segmented).labelsHidden().fixedSize() }
                     Spacer()
                     Since(date: t.at) { if Date().timeIntervalSince(t.at) > 5 { Text("Received \(ago(t.at))").foregroundStyle(.secondary) } }
                 }
-                if compares.wrappedValue, let r = t.state.check {
+                if comparing, let r = t.state.check {
                     Text(ClockCompareView(signal: signal, state: t.state).headline(r)).fontWeight(.semibold).monospacedDigit().fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text(title(t.state)).fontWeight(.semibold).monospacedDigit().fixedSize(horizontal: false, vertical: true)
-                    if !compares.wrappedValue { Text(detail(t.state)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                    if !comparing { Text(detail(t.state)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                    if t.state.isRecorded { Text("To compare it with the clock of this Mac, press Tune In: that needs the station live.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                 }
-                if compares.wrappedValue { ClockCompareView(signal: signal, state: t.state) } else {
+                if comparing { ClockCompareView(signal: signal, state: t.state) } else {
                 Canvas { draw(t.state, $0, $1) }.frame(height: 130)
                     .accessibilityLabel("The last minute, one column for each second").accessibilityValue(title(t.state))
                 if isCoded || station == .rwm { Canvas { name(t.state, $0, $1) }.frame(height: isCoded ? 30 : 16).accessibilityHidden(true) }

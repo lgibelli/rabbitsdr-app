@@ -274,6 +274,33 @@ final class HabitTests: XCTestCase {
 }
 
 final class VisitTests: XCTestCase {
+    func testFMStationsAreVisitedOnlyForTheirName() {
+        var v = Visits(); let now = Date()
+        var fm = Signal(id: "fm", hz: 95.1e6, mode: .wfm, name: "", band: "FM radio", category: .radio, snr: 40, firstSeen: now, lastSeen: now)
+        XCTAssertTrue(v.wants(fm, now: now))
+        _ = v.go(95e6, [fm], now: now)
+        XCTAssertFalse(v.wants(fm, now: now.addingTimeInterval(3_600)), "one without a name waits six hours")
+        XCTAssertTrue(v.wants(fm, now: now.addingTimeInterval(22_000)))
+        fm.station = "CLASSIC"
+        XCTAssertFalse(v.wants(fm, now: now.addingTimeInterval(22_000)))
+        XCTAssertTrue(v.wants(signal(9.42, 40, recorded: now), now: now), "AM stations are recorded as before")
+        var byHand = fm; byHand.mode = .nfm
+        XCTAssertTrue(byHand.isFMRadio, "listened to in another mode, it's still a station of the FM band")
+        XCTAssertFalse(signal(108.0, 30).isFMRadio, "aircraft beacons begin at 108 MHz")
+    }
+    func testAVisitToAnFMStationKeepsItsNameButNoSound() {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var out: [Signal] = [], c = Scanner.Callbacks()
+        c.signals = { s in out = s }
+        let fm = Signal(id: "fm", hz: 88.5e6, mode: .wfm, name: "", band: "FM radio", category: .radio, snr: 40, firstSeen: Date(), lastSeen: Date())
+        let store = RecordingStore(folder: dir), scanner = Scanner(source: DemoSource(), loops: LoopStore(folder: dir), recordings: store, known: [fm], callbacks: c)
+        XCTAssertTrue(scanner.record(88.6e6, [fm]))
+        scanner.settle(); store.wait()
+        let after = out.first { $0.id == "fm" }
+        XCTAssertEqual(after?.station, "DEMO ONE"); XCTAssertNil(after?.loop)
+        XCTAssertTrue(store.recordings.isEmpty)
+    }
     private func signal(_ mhz: Double, _ snr: Float, recorded: Date? = nil) -> Signal {
         var s = Signal(id: "\(mhz)", hz: mhz * 1e6, mode: .am, name: "", band: "", category: .radio, snr: snr, firstSeen: Date(), lastSeen: Date())
         s.loop = recorded.map { .init(recorded: $0, seconds: 60) }
