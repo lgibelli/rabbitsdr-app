@@ -14,6 +14,12 @@ source release.env
 REPO=lgibelli/SDRSpy
 ssl=/usr/bin/openssl          # macOS can't import what newer versions write
 umask 077
+# security takes passwords only as arguments, which every program on this Mac can read in the list of processes. Given as a
+# command on its standard input by printf, which is part of bash, they never appear there. It splits commands at spaces.
+secretly() {
+  for a in "$@"; do [[ "$a" != *[[:space:]]* ]] || { echo "a space can't be passed to security: $a" >&2; return 1; }; done
+  printf '%s\n' "$*" | security -i
+}
 work=$(mktemp -d); trap 'security delete-keychain "$work/try.keychain-db" 2>/dev/null || true; rm -rf "$work"' EXIT
 password=$($ssl rand -hex 24)
 
@@ -45,8 +51,8 @@ pack "Developer ID Application" "$work/download.p12"
 pack "Apple Distribution" "$work/app.p12"
 pack "Mac Installer Distribution|3rd Party Mac Developer Installer" "$work/installer.p12"
 
-security create-keychain -p "$password" "$work/try.keychain-db"
-for p in download app installer; do security import "$work/$p.p12" -k "$work/try.keychain-db" -P "$password" >/dev/null; done
+secretly create-keychain -p "$password" "$work/try.keychain-db"
+for p in download app installer; do secretly import "$work/$p.p12" -k "$work/try.keychain-db" -P "$password" >/dev/null; done
 security find-identity -v -p basic "$work/try.keychain-db" | sed -E 's/[0-9A-F]{40} //'
 [ "$(security find-identity -v -p basic "$work/try.keychain-db" | grep -c "$TEAM_ID")" = 3 ] || die "not all three identities work"
 
