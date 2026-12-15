@@ -112,8 +112,19 @@ final class AppModel {
     /// The general settings for the sound. A frequency can have its own, see `habits`.
     var filtering = VoiceFilter.Use(rawValue: UserDefaults.standard.string(forKey: "filtering") ?? "") ?? .automatic { didSet { UserDefaults.standard.set(filtering.rawValue, forKey: "filtering"); applySound() } }
     var filterStrength = VoiceFilter.Strength(rawValue: UserDefaults.standard.string(forKey: "filterStrength") ?? "") ?? .most { didSet { UserDefaults.standard.set(filterStrength.rawValue, forKey: "filterStrength"); applySound() } }
-    /// Plays the recording again at its end. Loops of the last minute start with it on.
-    var repeats = true { didSet { speaker.repeats = repeats } }
+    /// Plays the recording again at its end. Off at first; each group of the sidebar remembers what was chosen last for its
+    /// recordings, see `chooseRepeat`. Play All starts with it off, or it would never get past the first.
+    var repeats = false { didSet { speaker.repeats = repeats } }
+    private static let repeatsKey = "repeatsByGroup"
+    private func repeatsIn(_ g: Subject) -> Bool { (UserDefaults.standard.dictionary(forKey: Self.repeatsKey)?[g.rawValue] as? Bool) ?? false }
+    /// Switching Repeat is remembered for the group of what plays. Not in the demo, which shares the settings of the app.
+    func chooseRepeat(_ on: Bool) {
+        repeats = on
+        guard !isDemo, let c = current else { return }
+        var all = UserDefaults.standard.dictionary(forKey: Self.repeatsKey) ?? [:]
+        all[Subject.of(c).rawValue] = on
+        UserDefaults.standard.set(all, forKey: Self.repeatsKey)
+    }
     /// Started with Play All or Play New: at the end of a recording, the next one follows.
     private(set) var playsAll = false
 
@@ -508,8 +519,9 @@ final class AppModel {
     func canOpen(_ s: Signal) -> Bool { s.loop != nil || s.playable && running }
 
     func playLoop(_ s: Signal) {
-        repeats = true
-        guard s.loop != nil, speaker.play(loops.audio(s.id), repeats: true) else { return }
+        let again = repeatsIn(Subject.of(s))
+        guard s.loop != nil, speaker.play(loops.audio(s.id), repeats: again) else { return }
+        repeats = again
         playsAll = false
         keepStill { $0.signals.contains(s.id) || $0.bookmarks.contains(s.id) }
         scanner?.stopListening()     // the receiver goes on exploring while a recording plays
@@ -543,7 +555,8 @@ final class AppModel {
     var playingRecording: Recording? { if case .recording(let id) = playing { recordings.first { $0.id == id } } else { nil } }
     func file(_ r: Recording) -> URL { store.url(r) }
 
-    func play(_ r: Recording, repeats again: Bool = false, all: Bool = false) {
+    func play(_ r: Recording, all: Bool = false) {
+        let again = !all && repeatsIn(Subject.of(r.category, r.hz))
         guard r.kind != .picture, speaker.play(store.url(r), repeats: again) else { return }
         playsAll = all
         // Earlier recordings of a signal can be played from the list of signals, which then stays too.

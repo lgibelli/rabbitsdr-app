@@ -7,7 +7,7 @@ struct ContentView: View {
     var body: some View {
         @Bindable var model = model
         NavigationSplitView {
-            Sidebar().navigationSplitViewColumnWidth(min: 225, ideal: 245)
+            Sidebar().navigationSplitViewColumnWidth(min: 250, ideal: 262)
         } detail: {
             VStack(spacing: 0) {
                 ControlStrip()
@@ -175,7 +175,7 @@ private struct Sidebar: View {
         case .aircraft: return number(model.canHear(.planes) && model.isOn(.planes) ? model.inSight(.planes).count : counts[s] ?? 0)
         case .ships: return number(model.crafts(.ships).count)
         case .satellites: return model.nextPass.map { $0.rises <= Date() ? "now" : moment($0.rises) }
-        case .people: let new = model.newConversations; return new > 0 ? "\(new) new" : nil
+        case .people: let new = model.newConversations; return new > 0 ? "\(new) new" : nil   // shown as a blue count
         case .data: return number(model.messages.count)
         case .images: return number(model.images.count)
         default: return number(counts[s] ?? 0)
@@ -183,8 +183,8 @@ private struct Sidebar: View {
     }
 }
 
-/// A row of the sidebar: its page, whether the receiver is there right now, and whether it takes turns with it. What is left
-/// out says so, with a + to take it back. What is in the round shows a × when the pointer is on it.
+/// A row of the sidebar: its page, whether the receiver is there right now, and a switch for whether it takes turns with it.
+/// What is left out fades, and so does what this receiver can't reach, which has no switch.
 private struct TurnRow: View {
     @Environment(AppModel.self) private var model
     let title: String, symbol: String, color: Color
@@ -193,40 +193,39 @@ private struct TurnRow: View {
     let badge: String?
     /// Recording has to be chosen first.
     let asks: (String, Turnable) -> Void
-    @State private var hovers = false
 
     var body: some View {
-        let state = turnable.map(model.state)
-        Label {
-            HStack(spacing: 6) {
-                Text(title)
-                if isHere { Circle().fill(.green).frame(width: 6, height: 6).help("The receiver is here right now").accessibilityLabel("The receiver is here right now") }
-                Spacer(minLength: 4)
-                if let turnable, state == .off {
-                    HStack(spacing: 3) { Text("off").foregroundStyle(.secondary); key(turnable, on: false) }.fixedSize()
-                } else if let turnable, state == .on, hovers {
-                    key(turnable, on: true)
-                } else if let badge {
-                    Text(badge).foregroundStyle(.secondary).monospacedDigit()
+        let state = turnable.map(model.state), faded = state == .off || state == .cannot
+        HStack(spacing: 6) {
+            Label {
+                HStack(spacing: 6) {
+                    Text(title)
+                    if isHere { Circle().fill(.green).frame(width: 6, height: 6).help("The receiver is here right now").accessibilityLabel("The receiver is here right now") }
+                    Spacer(minLength: 4)
+                    if let badge, badge.hasSuffix(" new") {
+                        // What hasn't been looked at yet, as Mail counts unread mail.
+                        Text(badge.dropLast(4)).font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(.white)
+                            .padding(.horizontal, 6).padding(.vertical, 1).background(Capsule().fill(Color.accentColor))
+                            .help("\(badge.dropLast(4)) new conversations").accessibilityLabel(badge)
+                    } else if let badge { Text(badge).foregroundStyle(.secondary).monospacedDigit() }
                 }
+            } icon: { Image(systemName: symbol).foregroundStyle(color) }
+            .opacity(faded ? 0.45 : 1)
+            .help(state == .cannot ? "The \(model.receiver.rawValue) can’t receive this. It needs an RTL-SDR." : state == .off ? "Left out, so the others come round more often" : "")
+            if let turnable, let state, state != .cannot {
+                Toggle(title, isOn: Binding(get: { state == .on }, set: { _ in flip(turnable) }))
+                    .toggleStyle(.switch).controlSize(.mini).labelsHidden()
+                    .help(state == .on ? "The receiver takes turns with \(title). Switch off to leave it out, so the others come round more often." : "Switch on to let the receiver take turns with \(title) again")
+                    .accessibilityLabel("Take turns with \(title)")
             }
-        } icon: { Image(systemName: symbol).foregroundStyle(color) }
-        .onHover { hovers = $0 }
+        }
         .contextMenu {
             if let turnable, let state, state != .cannot {
                 Button(state == .on ? "Leave Out" : "Take Turns With It") { flip(turnable) }
             }
         }
-        .accessibilityAction(named: state == .on ? "Leave out" : "Take turns with it") { if let turnable, state != .cannot { flip(turnable) } }
     }
 
-    private func key(_ t: Turnable, on: Bool) -> some View {
-        Button { flip(t) } label: { Image(systemName: on ? "xmark.circle.fill" : "plus.circle.fill").imageScale(.small) }
-            .buttonStyle(.borderless)
-            .foregroundStyle(on ? AnyShapeStyle(.secondary) : AnyShapeStyle(color))
-            .help(on ? "Leave \(title) out, so the others come round more often" : "Take turns with \(title) again")
-            .accessibilityLabel(on ? "Leave out \(title)" : "Take turns with \(title)")
-    }
     private func flip(_ t: Turnable) { if !model.flip(t) { asks(title, t) } }
 }
 
@@ -658,8 +657,7 @@ struct LoopView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
     private var repeats: some View {
-        @Bindable var model = model
-        return Toggle("Repeat", systemImage: "repeat", isOn: $model.repeats).help(model.playing == .loop ? "Play it again and again" : model.playsAll ? "When off, the next recording follows" : "Play it again at its end")
+        Toggle("Repeat", systemImage: "repeat", isOn: Binding(get: { model.repeats }, set: { model.chooseRepeat($0) })).help(model.playing == .loop ? "Play it again and again" : model.playsAll ? "When off, the next recording follows" : "Play it again at its end")
     }
     private func place(_ seconds: Double) -> String { String(format: "%d:%02d", Int(seconds) / 60, Int(seconds) % 60) }
 }

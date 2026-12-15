@@ -8,7 +8,7 @@ struct SettingsView: View {
         @Bindable var model = model
         Form {
             Section("Receiver") {
-                Text("What it takes turns between is lit in the sidebar. A row that is left out says “off”, with a + to take it back; point at one that is in the round for a × to leave it out. Each page says whether the receiver comes there, and can let it stay.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text("What it takes turns between is lit in the sidebar. Each row has a switch: off, the receiver leaves it out and the row fades. Each page says whether the receiver comes there, and can let it stay.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Section("Recordings") {
                 Toggle("Record conversations and write down what is said", isOn: Binding(get: { model.recordingChoice == true }, set: { model.chooseRecording($0) }))
