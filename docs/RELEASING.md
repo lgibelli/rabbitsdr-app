@@ -9,6 +9,8 @@ Both run in the sandbox with permission for USB and outgoing connections only, a
 
 ## Each release
 
+`scripts/publish.sh x.y.z` does steps 1 to 4: it raises the version, dates the changelog, commits and pushes, waits for CI and starts the workflow. With `--here` it builds, signs and uploads both on this Mac instead, with no keys on GitHub. By hand:
+
 1. Raise `MARKETING_VERSION` in `project.yml`. The version is nowhere else, and the build number comes from it: 0.1.2 is build 102.
 2. In `CHANGELOG.md`, turn `## Unreleased` into `## [x.y.z] - YYYY-MM-DD`, put a new empty Unreleased above it and the link at the bottom. This part becomes the release notes.
 3. Commit, push, and wait for CI.
