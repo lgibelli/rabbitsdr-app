@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A new icon: three rings of distance around your antenna, with something on each, as in the sidebar: close by, in line of sight, over the horizon.
+- Ready for the Mac App Store: the privacy manifest Apple asks for, and the store's texts in docs/app-store.
 - Tells by itself whether CB radio is in AM or FM. Most of Europe talks in FM there, some countries in AM, and nothing on the air says which. The app listens both ways at once and keeps what the signal shows: in AM the voice moves its strength, in FM its frequency. From then on that channel is recorded and tuned in that way. Before, it always took FM, and AM sounded like noise. Only tried with generated signals so far.
 - Fixes after a review of the whole app:
   - With a receiver plugged in that another program holds, the app no longer restarts every two seconds. It tries again when something is plugged in or out, or after half a minute.

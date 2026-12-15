@@ -1,17 +1,17 @@
 {
   "fill": {
     "linear-gradient": [
-      "srgb:0.18000,0.56000,0.98000,1.00000",
-      "srgb:0.03500,0.14000,0.36000,1.00000"
+      "srgb:0.10000,0.15000,0.40000,1.00000",
+      "srgb:0.03500,0.05000,0.16000,1.00000"
     ]
   },
   "groups": [
     {
-      "name": "Pin",
+      "name": "Receiver",
       "layers": [
         {
-          "image-name": "pin.svg",
-          "name": "pin"
+          "image-name": "receiver.svg",
+          "name": "receiver"
         }
       ],
       "shadow": {
@@ -24,21 +24,37 @@
       }
     },
     {
-      "name": "Spectrum",
+      "name": "Things",
       "layers": [
         {
-          "image-name": "spectrum.svg",
-          "name": "spectrum",
-          "opacity": 0.92
+          "image-name": "things.svg",
+          "name": "things"
         }
       ],
       "shadow": {
         "kind": "neutral",
-        "opacity": 0.4
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    },
+    {
+      "name": "Rings",
+      "layers": [
+        {
+          "image-name": "rings.svg",
+          "name": "rings"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
       },
       "translucency": {
         "enabled": true,
-        "value": 0.35
+        "value": 0.3
       }
     }
   ],
