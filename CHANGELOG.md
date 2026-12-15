@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A click on a message whose stations didn't say where they are no longer empties the messages map. The map keeps every station and says why those two aren't on it.
 - At the first start, a note that the law about listening differs from country to country, and that the app records conversations by itself. The About box names who made SDRSpy.
 - Under the dial of a navigation beacon, two bars move with the beam: the flash of the north signal, and how strong the beacon is at you. The delay between them is your direction.
 - The card of a plane can show its type, registration, owner, route and a photo, from adsbdb.com, adsb.lol and Planespotters.net, each named beside what it said. It is off until you ask, looks up only the plane you open, and keeps the answers for an hour.

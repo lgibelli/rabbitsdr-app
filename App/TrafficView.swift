@@ -9,6 +9,9 @@ struct MessagesPage: View {
     @State private var chosen: String?
     /// The list shows everything. Only when asked does it keep to the station picked on the map.
     @State private var onlyChosen = false
+    /// The stations of the message clicked last, when none of them said where it is.
+    @State private var unplaced: [String] = []
+    @State private var unplacedFT8 = false
     @State private var remote = WorldMap.Remote()
     @State private var now = Date()
     /// Newest message already shown flying.
@@ -51,19 +54,19 @@ struct MessagesPage: View {
             if showsMap {
                 VSplitView {
                     map(traffic).frame(maxWidth: .infinity, minHeight: 110, idealHeight: 420, maxHeight: .infinity)
-                    table(list).frame(maxWidth: .infinity, minHeight: 90, idealHeight: 240, maxHeight: .infinity)
+                    table(list, traffic).frame(maxWidth: .infinity, minHeight: 90, idealHeight: 240, maxHeight: .infinity)
                 }
-            } else { table(list).frame(maxWidth: .infinity, maxHeight: .infinity) }
+            } else { table(list, traffic).frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
         .onAppear {
             guard let e = model.arrive(.message) else { return }
             if e.time < span.start { span = .all }
             if model.messages.contains(where: { takesPart(e.about, $0) }) { chosen = e.about }
         }
-        .onChange(of: band) { chosen = nil; remote.fit() }
+        .onChange(of: band) { chosen = nil; unplaced = []; remote.fit() }
         .onChange(of: span) { remote.fit() }
         .onChange(of: traffic.stations[chosen ?? ""] == nil) { _, gone in if gone { chosen = nil } }
-        .onChange(of: chosen) { _, c in onlyChosen = false; if let c { remote.fly(traffic.flights(recent.filter { wanted($0) && takesPart(c, $0) }.prefix(12))) } }
+        .onChange(of: chosen) { _, c in onlyChosen = false; if c != nil { unplaced = [] }; if let c { remote.fly(traffic.flights(recent.filter { wanted($0) && takesPart(c, $0) }.prefix(12))) } }
         .onChange(of: model.messages.first?.id, initial: true) { _, newest in
             let new = flown == nil ? [] : model.messages.prefix { $0.id != flown }.prefix(40).filter { Date().timeIntervalSince($0.time) < 60 && wanted($0) && (chosen == nil || takesPart(chosen!, $0)) }
             flown = newest
@@ -75,7 +78,7 @@ struct MessagesPage: View {
     }
 
     /// An empty page while older messages are waiting looks as if nothing had ever been read.
-    @ViewBuilder private func table(_ list: [Message]) -> some View {
+    @ViewBuilder private func table(_ list: [Message], _ t: Traffic) -> some View {
         if list.isEmpty, let last = model.messages.first {
             ContentUnavailableView {
                 Label(band.isEmpty ? "Nothing in the \(span.rawValue.lowercased())" : "Nothing here in the \(span.rawValue.lowercased())", systemImage: "text.bubble")
@@ -84,7 +87,7 @@ struct MessagesPage: View {
                 let wider = Span.allCases.first { $0.start < last.time } ?? .all
                 Button("Show \(wider == .all ? "Everything" : "the \(wider.rawValue)")") { band = ""; span = wider }
             }
-        } else { MessagesView(messages: list, pick: pick) }
+        } else { MessagesView(messages: list) { pick($0, t) } }
     }
 
     private func summary(_ t: Traffic) -> String {
@@ -94,12 +97,18 @@ struct MessagesPage: View {
     }
 
     private func takesPart(_ call: String, _ m: Message) -> Bool { m.from == call || m.exchange?.from == call || m.exchange?.to == call }
-    /// A click on a message picks out the station that sent it. Weather and warnings have no such stations, there the whole text is shown.
-    private func pick(_ m: Message) { if !m.isBulletin, let c = m.exchange?.from ?? m.from, c != chosen, !m.text.isEmpty { chosen = c } }
+    /// A click on a message picks out the station that sent it on the map, or else the one it was sent to. If neither said
+    /// where it is, the map shows everything and says why they're missing. Weather and warnings have no such stations.
+    private func pick(_ m: Message, _ t: Traffic) {
+        guard !m.isBulletin, !m.text.isEmpty else { return }
+        let calls = [m.exchange?.from, m.exchange?.to, m.from, m.to].compactMap { $0 }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        if let c = calls.first(where: { t.stations[$0] != nil }) { unplaced = []; if c != chosen { chosen = c } }
+        else { chosen = nil; unplaced = calls; unplacedFT8 = m.kind == .ft8 || m.kind == .ft4 }
+    }
 
     private func map(_ t: Traffic) -> some View {
-        // One station picked out: only that one and those it talked to.
-        let group = chosen.map { t.contacts[$0, default: []].union([$0]) }
+        // One station picked out: only that one and those it talked to. One that isn't on the map hides nothing.
+        let group = chosen.flatMap { t.stations[$0] == nil ? nil : t.contacts[$0, default: []].union([$0]) }
         let places = t.stations.values.filter { group?.contains($0.call) ?? true }.sorted { $0.call < $1.call }.map { s in
             WorldMap.Place(id: s.call, latitude: s.latitude, longitude: s.longitude, filled: s.heard != nil, rank: s.heard?.timeIntervalSince1970 ?? 0)
         }
@@ -108,8 +117,25 @@ struct MessagesPage: View {
             return WorldMap.Line(from: l.a, to: l.b, fresh: fresh, opacity: fresh || chosen != nil ? 0.95 : max(0.3, 0.8 - age / 7_200))
         }
         return WorldMap(places: places, lines: lines, chosen: $chosen, remote: remote)
-            .overlay(alignment: .topLeading) { if let c = chosen, let s = t.stations[c] { card(s, t).padding(12) } else if !t.stations.isEmpty { legend.padding(12) } }
+            .overlay(alignment: .topLeading) {
+                if let c = chosen, let s = t.stations[c] { card(s, t).padding(12) }
+                else {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if !t.stations.isEmpty { legend }
+                        if !unplaced.isEmpty { missing }
+                    }
+                    .padding(12)
+                }
+            }
             .modifier(MapFurniture(remote: remote, all: "Show All Stations", isEmpty: t.stations.isEmpty))
+    }
+
+    /// Why the stations of the message just clicked aren't on the map.
+    private var missing: some View {
+        let names = unplaced.count == 1 ? unplaced[0] : unplaced.dropLast().joined(separator: ", ") + " and " + unplaced.last!
+        return Text("\(names) didn’t say where \(unplaced.count == 1 ? "it is, so it isn’t" : "they are, so they aren’t") on the map." + (unplacedFT8 ? " FT8 stations send their locator when they call CQ or first answer, not in the rest of a contact." : ""))
+            .font(.caption).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 340, alignment: .leading)
+            .padding(.horizontal, 8).padding(.vertical, 5).background(.background.opacity(0.85), in: .rect(cornerRadius: 6))
     }
 
     private var legend: some View {
