@@ -866,6 +866,11 @@ final class AppModel {
     /// Those heard within the last minutes. They aren't saved, but the diary keeps a line for each.
     private(set) var crafts: [Craft] = []
     func crafts(_ t: Craft.Traffic) -> [Craft] { crafts.filter { ($0.kind == .plane) == (t == .planes) } }
+    /// Planes stay in their list for an hour, greyed once nothing was heard of them for five minutes: they have flown on.
+    static let planesKept = 3_600.0, planeQuiet = 300.0
+    static func isQuiet(_ c: Craft, at now: Date = Date()) -> Bool { c.kind == .plane && now.timeIntervalSince(c.lastSeen) >= planeQuiet }
+    /// Those that are still around, to count and to say which is nearest.
+    func inSight(_ t: Craft.Traffic) -> [Craft] { let now = Date(); return crafts(t).filter { !Self.isQuiet($0, at: now) } }
     /// What the second receiver was asked to listen for, if there is one.
     private var watched: Craft.Traffic?
     /// What a receiver listens for and for nothing else.
@@ -891,7 +896,7 @@ final class AppModel {
             let t: Craft.Traffic = x.kind == .plane ? .planes : .ships
             // While the receiver listens all the time, one that falls silent is gone. The one somebody came for stays.
             let live = watchingSince.map { $0.traffic == t && x.lastSeen >= $0.at } ?? false
-            return x.id == sought?.id || now.timeIntervalSince(x.lastSeen) < (live ? CraftWatch.patience(t) : Self.remembered)
+            return x.id == sought?.id || now.timeIntervalSince(x.lastSeen) < (t == .planes ? Self.planesKept : live ? CraftWatch.patience(t) : Self.remembered)
         }
         if stays.count < crafts.count { crafts = stays }
     }

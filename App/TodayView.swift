@@ -88,7 +88,7 @@ struct TodayPage: View {
         return Tile(.localRadio, big: plural(n[.localRadio] ?? 0, "station", "stations"), text: s.map { s in station(s) + (s.text.map { " It sends “\($0.onOneLine.prefix(60))”." } ?? "") } ?? waiting) { tune(s) } open: { go(.localRadio) }
     }
     private func aircraft(_ n: [Subject: Int]) -> some View {
-        let all = model.crafts(.planes), near = all.filter { $0.away != nil }.min { $0.sortDistance < $1.sortDistance }, texts = model.messages.count { $0.kind == .acars && $0.time > Date(timeIntervalSinceNow: -3_600) }
+        let all = model.inSight(.planes), near = all.filter { $0.away != nil }.min { $0.sortDistance < $1.sortDistance }, texts = model.messages.count { $0.kind == .acars && $0.time > Date(timeIntervalSinceNow: -3_600) }
         let others = "\(plural(n[.aircraft] ?? 0, "frequency", "frequencies")) with voices or beacons" + (texts > 0 ? ", \(plural(texts, "text message", "text messages")) in the last hour." : ".")
         return Tile(.aircraft, big: model.canHear(.planes) && model.isOn(.planes) ? plural(all.count, "plane", "planes") : plural(n[.aircraft] ?? 0, "frequency", "frequencies"),
                     text: (near.map { "\($0.title) is the nearest, \(kilometres($0.away!.distance)) to the \(Compass.name($0.away!.direction)). " } ?? "") + others + (model.canHear(.planes) ? "" : " To see planes on a map, it takes an RTL-SDR.")) {

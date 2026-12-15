@@ -9,6 +9,9 @@ struct CraftsView: View {
     @State private var order = [KeyPathComparator(\Craft.title)]
 
     private var crafts: [Craft] { model.crafts(kind) }
+    /// Planes not heard for five minutes. They stay listed for an hour, greyed and last, and leave the map unless chosen.
+    private func isQuiet(_ c: Craft) -> Bool { AppModel.isQuiet(c) }
+    private func ink(_ c: Craft) -> HierarchicalShapeStyle { isQuiet(c) ? .secondary : .primary }
     /// Between turns of the receiver, the others have flown on.
     private func isFresh(_ c: Craft) -> Bool { Date().timeIntervalSince(c.lastSeen) < (kind == .planes ? 90 : 600) }
 
@@ -19,7 +22,7 @@ struct CraftsView: View {
                 VSplitView {
                     // What was heard some minutes ago fades also when nothing new arrives.
                     TimelineView(.periodic(from: .now, by: 15)) { _ in map }.frame(maxWidth: .infinity, minHeight: 140, idealHeight: 420, maxHeight: .infinity)
-                    table.frame(maxWidth: .infinity, minHeight: 110, idealHeight: 240, maxHeight: .infinity)
+                    TimelineView(.periodic(from: .now, by: 15)) { _ in table }.frame(maxWidth: .infinity, minHeight: 110, idealHeight: 240, maxHeight: .infinity)
                 }
             }
         }
@@ -41,12 +44,12 @@ struct CraftsView: View {
     }
 
     private var map: some View {
-        let placed = crafts.filter { $0.latitude != nil }
+        let placed = crafts.filter { $0.latitude != nil && (!isQuiet($0) || $0.id == chosen) }
         return WorldMap(places: placed.map { .init(id: $0.id, latitude: $0.latitude!, longitude: $0.longitude!, filled: $0.kind != .mark && isFresh($0), rank: $0.height ?? $0.speed ?? 0, label: $0.title, heading: $0.kind == .mark ? nil : $0.course) },
                         lines: [], trails: placed.filter { c in c.id == chosen || !placed.contains { $0.id == chosen } }.map { $0.track.map { ($0.latitude, $0.longitude) } }, chosen: $chosen, remote: remote, closest: 110)
             .overlay(alignment: .topLeading) { if let c = crafts.first(where: { $0.id == chosen }) { card(c).padding(12) } else if placed.contains(where: { !isFresh($0) }) { legend.padding(12) } }
             .modifier(MapFurniture(remote: remote, all: "Show All", isEmpty: placed.isEmpty))
-            .overlay { if placed.isEmpty { Text(model.crafts.whyNowhere).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 340).padding(10).background(.regularMaterial, in: .rect(cornerRadius: 6)) } }
+            .overlay { if placed.isEmpty { Text(crafts.allSatisfy(isQuiet) ? "No plane was heard in the last five minutes. Those heard in the last hour are listed below, greyed." : model.crafts.whyNowhere).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 340).padding(10).background(.regularMaterial, in: .rect(cornerRadius: 6)) } }
     }
 
     private var legend: some View {
@@ -80,18 +83,26 @@ struct CraftsView: View {
     }
 
     private var table: some View {
-        Table(crafts.sorted(using: order), selection: $chosen, sortOrder: $order) {
-            TableColumn("Name", value: \.title) { c in Text(c.title).fontWeight(.semibold) }.width(min: 90, ideal: 130)
+        let all = crafts.sorted(using: order)
+        return Table(all.filter { !isQuiet($0) } + all.filter(isQuiet), selection: $chosen, sortOrder: $order) {
+            TableColumn("Name", value: \.title) { c in
+                HStack(spacing: 6) {
+                    Text(c.title).fontWeight(.semibold)
+                    if isQuiet(c) { Text("Last seen \(ago(c.lastSeen))") }
+                }
+                .foregroundStyle(ink(c))
+            }
+            .width(min: 90, ideal: 200)
             TableColumn("Kind", value: \.sortType) { c in Text(c.type ?? (c.kind == .mark ? "Buoy or station on land" : "")).foregroundStyle(.secondary) }.width(min: 80, ideal: 130)
             if kind == .planes {
-                TableColumn("Height", value: \.sortHeight) { c in Text(c.isOnGround ? "On the ground" : c.height.map { "\(Int($0).formatted()) m" } ?? "").monospacedDigit().help(c.height.map { "\(Int(($0 / 0.3048 / 25).rounded()) * 25) feet" } ?? "") }.width(min: 70, ideal: 90)
+                TableColumn("Height", value: \.sortHeight) { c in Text(c.isOnGround ? "On the ground" : c.height.map { "\(Int($0).formatted()) m" } ?? "").monospacedDigit().help(c.height.map { "\(Int(($0 / 0.3048 / 25).rounded()) * 25) feet" } ?? "").foregroundStyle(ink(c)) }.width(min: 70, ideal: 90)
             } else {
-                TableColumn("Going to", value: \.sortDestination) { c in Text(c.destination ?? "") }.width(min: 80, ideal: 140)
+                TableColumn("Going to", value: \.sortDestination) { c in Text(c.destination ?? "").foregroundStyle(ink(c)) }.width(min: 80, ideal: 140)
             }
-            TableColumn("Distance", value: \.sortDistance) { c in Text(c.away.map { kilometres($0.distance) } ?? "").monospacedDigit().help(c.away.map { "To the \(Compass.name($0.direction)) of \(model.harbour?.name ?? "you")" } ?? (c.isLost ? "It says it doesn’t know where it is." : "It hasn’t said where it is.")) }.width(min: 65, ideal: 80)
-            TableColumn("Speed", value: \.sortSpeed) { c in Text(c.speed.map { kind == .planes ? "\(Int($0)) km/h" : String(format: "%.1f knots", $0 / 1.852) } ?? "").monospacedDigit() }.width(min: 70, ideal: 90)
-            TableColumn("Direction") { c in Text(c.course.map(Compass.name) ?? "") }.width(min: 70, ideal: 90)
-            TableColumn("Strength", value: \.snr) { c in Text("\(Int(c.snr)) dB").monospacedDigit() }.width(min: 60, ideal: 70)
+            TableColumn("Distance", value: \.sortDistance) { c in Text(c.away.map { kilometres($0.distance) } ?? "").monospacedDigit().help(c.away.map { "To the \(Compass.name($0.direction)) of \(model.harbour?.name ?? "you")" } ?? (c.isLost ? "It says it doesn’t know where it is." : "It hasn’t said where it is.")).foregroundStyle(ink(c)) }.width(min: 65, ideal: 80)
+            TableColumn("Speed", value: \.sortSpeed) { c in Text(c.speed.map { kind == .planes ? "\(Int($0)) km/h" : String(format: "%.1f knots", $0 / 1.852) } ?? "").monospacedDigit().foregroundStyle(ink(c)) }.width(min: 70, ideal: 90)
+            TableColumn("Direction") { c in Text(c.course.map(Compass.name) ?? "").foregroundStyle(ink(c)) }.width(min: 70, ideal: 90)
+            TableColumn("Strength", value: \.snr) { c in Text("\(Int(c.snr)) dB").monospacedDigit().foregroundStyle(ink(c)) }.width(min: 60, ideal: 70)
         }
     }
 }

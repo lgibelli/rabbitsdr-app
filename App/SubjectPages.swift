@@ -98,7 +98,7 @@ private struct AircraftPage: View {
     private var texts: [Message] { model.messages.filter { $0.kind == .acars } }
     private func count(_ p: Part) -> Int {
         switch p {
-        case .map: model.crafts(.planes).count
+        case .map: model.inSight(.planes).count
         case .talking: model.listed(Choice(subject: .aircraft, beacons: false)).count
         case .texts: texts.count
         case .beacons: model.listed(Choice(subject: .aircraft, beacons: true)).count

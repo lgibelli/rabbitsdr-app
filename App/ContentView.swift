@@ -184,7 +184,7 @@ private struct Sidebar: View {
         func off(_ j: Job) -> Text? { model.canHear(j) && !model.isOn(j) && model.focus != j ? Text("off") : nil }
         switch s {
         case .sensors: return off(.sensors) ?? number(model.sensors.count + model.cars.count)
-        case .aircraft: return number(model.canHear(.planes) && model.isOn(.planes) ? model.crafts(.planes).count : counts[s] ?? 0)
+        case .aircraft: return number(model.canHear(.planes) && model.isOn(.planes) ? model.inSight(.planes).count : counts[s] ?? 0)
         case .ships: return off(.ships) ?? number(model.crafts(.ships).count)
         case .satellites: return off(.pictures) ?? model.nextPass.map { Text($0.rises <= Date() ? "now" : moment($0.rises)) }
         case .people: let new = model.newConversations; return new > 0 ? Text("\(new) new") : off(.voices)
