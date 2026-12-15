@@ -517,7 +517,7 @@ struct SignalRow: View {
         else if s.own == true { name = s.title }
         else if s.bare { name = "\(s.title): carrier only, probably interference" }
         else if !s.playable { name = "\(s.title), too wide for this receiver to play" }
-        else { name = s.mode == .wfm ? s.name : "\(s.title), \(s.mode.title)" }
+        else { name = s.mode == .wfm ? s.name : "\(s.title), \(s.modeTitle)" }
         return (given.map { "\($0), " } ?? "") + name
     }
     /// What it said last, as text.

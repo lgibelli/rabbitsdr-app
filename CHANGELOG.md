@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- CB radio finds out whether a channel is AM or FM also when it arrives only about four times stronger than the noise, where it used to need ten. It measures the part of the signal at right angles to the carrier, which noise moves just as much as the strength, instead of the phase, which slips by whole turns in weak signals. Until a voice has shown which, the channel says "FM or AM?" instead of the band plan's guess.
 - How It Works has a page about your antenna: how long the arms should be for each band, how to stand it, where to put it, and how to compare one setup with another. It is on sdrspy.com/antenna too.
 - What the receiver takes turns between is shown and switched in the sidebar, no longer in chips at the top. A row left out says "off" with a + to take it back; pointing at one in the round shows a × to leave it out. Aircraft and Ships switch the planes or ships and the voices of pilots or sailors together, CB radio its channels, People talking the ham bands and services. The strip at the top keeps one line: Scan, Bookmarks or Live, the receiver, and how the last minutes were shared. Beacons, radio stations and People talking now have the bar that says whether the receiver comes there.
 - Planes stay in the aircraft list for an hour. Once one hasn't been heard for five minutes, it is greyed, moves to the end of the list with when it was last seen, and leaves the map unless you pick it. The counts and the nearest plane on Today are of those still around.

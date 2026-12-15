@@ -62,7 +62,7 @@ struct DetailView: View {
     private func name(_ s: Signal, _ r: Recording?) -> String {
         let first = r?.note ?? model.bookmarks.at(s)?.name ?? s.station ?? s.title
         var parts = [first]
-        for p in [s.title, s.band, s.mode.title] where !p.isEmpty && !parts.contains(where: { $0.contains(p) }) { parts.append(p) }
+        for p in [s.title, s.band, s.modeTitle] where !p.isEmpty && !parts.contains(where: { $0.contains(p) }) { parts.append(p) }
         return parts.joined(separator: " · ")
     }
     private func way(_ s: Signal) -> String {

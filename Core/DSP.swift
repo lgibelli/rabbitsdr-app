@@ -290,15 +290,39 @@ final class Demodulator {
         let mean = vDSP.mean(strength)
         guard n > 8, mean > 0 else { return (0, 0) }
         vDSP.multiply(1 / mean, strength, result: &strength)
-        var phase = [Float](repeating: 0, count: n), turned: Float = 0, (pr, pi) = last
+        // What strays at right angles to the carrier, once its steady turning is taken out. Noise moves that exactly as much
+        // as the strength, however weak the signal, so only a voice tips the balance: in FM it turns the carrier, in AM it
+        // changes its strength. Following the phase itself would not do: where noise pulls the strength down near nothing,
+        // the phase slips by whole turns, which looks like a lot of FM.
+        var tr: Float = 0, ti: Float = 0, (pr, pi) = last
         for i in 0..<n {
             let r = z.re[i], m = z.im[i]
-            turned += atan2(m * pr - r * pi, r * pr + m * pi)
-            phase[i] = turned
+            tr += r * pr + m * pi; ti += m * pr - r * pi
             (pr, pi) = (r, m)
         }
         last = (pr, pi)
-        return (leftOver(strength), leftOver(phase))
+        // From one sample to the next, noise blurs the turning a lot, and over a whole block that adds up. Over a longer gap the
+        // turning is measured more finely, and the coarser estimate before tells which whole turn it belongs to.
+        var turn = atan2(ti, tr), gap = 1
+        while gap * 4 <= n / 2 {
+            gap *= 4
+            var gr: Float = 0, gi: Float = 0
+            for i in 0..<(n - gap) {
+                let (r, m, r0, m0) = (z.re[i + gap], z.im[i + gap], z.re[i], z.im[i])
+                gr += r * r0 + m * m0; gi += m * r0 - r * m0
+            }
+            let measured = atan2(gi, gr), expected = turn * Float(gap)
+            turn = (measured + 2 * .pi * ((expected - measured) / (2 * .pi)).rounded()) / Float(gap)
+        }
+        var re = [Float](repeating: 0, count: n), im = re, sr: Float = 0, si: Float = 0
+        for i in 0..<n {
+            let c = cos(turn * Float(i)), s = sin(turn * Float(i))
+            re[i] = z.re[i] * c + z.im[i] * s; im[i] = z.im[i] * c - z.re[i] * s
+            sr += re[i]; si += im[i]
+        }
+        let middle = atan2(si, sr), c = cos(middle) / mean, s = sin(middle) / mean
+        let across = (0..<n).map { im[$0] * c - re[$0] * s }
+        return (leftOver(strength), leftOver(across))
     }
     /// The variance of what the straight line that fits best leaves.
     private static func leftOver(_ y: [Float]) -> Float {

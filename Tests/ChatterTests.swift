@@ -11,16 +11,18 @@ final class ChatterTests: XCTestCase {
     }
 
     /// Two seconds of CB radio around 27.2 MHz: a voice-like buzz in syllables, sent in AM or FM, in noise.
-    private func cb(_ mode: Mode, offset: Double, snr dB: Double) -> (x: IQ, noise: Float) {
-        let n = 2 * Int(Rate.radio), sigma = Float((Rate.radio / (2 * 13_000 * pow(10, dB / 10))).squareRoot())
+    /// `talks`: whether somebody speaks, or the radio is only keyed. `carrier`: whether anything is sent at all.
+    private func cb(_ mode: Mode, offset: Double, snr dB: Double, seconds: Double = 2, talks: Bool = true, carrier: Bool = true) -> (x: IQ, noise: Float) {
+        let n = Int(seconds * Rate.radio), sigma = Float((Rate.radio / (2 * 13_000 * pow(10, dB / 10))).squareRoot())
         var re = [Float](repeating: 0, count: n), im = re, pitch = 0.0, phase = 0.0
         for i in 0..<n {
             let t = Double(i) / Rate.radio
             pitch += (130 + 30 * sin(2 * .pi * 0.8 * t)) / Rate.radio
-            let v = max(0, sin(2 * .pi * 2.1 * t)) * (sin(2 * .pi * pitch) + 0.6 * sin(4 * .pi * pitch) + 0.4 * sin(6 * .pi * pitch) + 0.3 * sin(10 * .pi * pitch)) / 2.3
+            let v = (talks ? 1 : 0) * max(0, sin(2 * .pi * 2.1 * t)) * (sin(2 * .pi * pitch) + 0.6 * sin(4 * .pi * pitch) + 0.4 * sin(6 * .pi * pitch) + 0.3 * sin(10 * .pi * pitch)) / 2.3
             let strength = mode == .am ? 1 + 0.8 * v : 1
             phase += 2 * .pi * (offset + (mode == .nfm ? 2_500 * v : 0)) / Rate.radio
-            re[i] = Float(strength * cos(phase)) + sigma * gauss(); im[i] = Float(strength * sin(phase)) + sigma * gauss()
+            let on: Float = carrier ? 1 : 0
+            re[i] = on * Float(strength * cos(phase)) + sigma * gauss(); im[i] = on * Float(strength * sin(phase)) + sigma * gauss()
         }
         return (IQ(re: re, im: im), 2 * sigma * sigma / Float(Rate.radio))
     }
@@ -45,6 +47,28 @@ final class ChatterTests: XCTestCase {
         let (x, noise) = cb(.am, offset: hz - centre, snr: 30)
         for i in stride(from: 0, to: x.count - Rate.block + 1, by: Rate.block) { _ = live.process(IQ(re: Array(x.re[i..<i + Rate.block]), im: Array(x.im[i..<i + Rate.block])), noise: noise) }
         XCTAssertNil(live.heardAs)
+    }
+
+    /// What it was heard as, after `seconds` of it.
+    private func heardAs(_ sent: Mode, _ dB: Double, taken: Mode, seconds: Double = 4, talks: Bool = true, carrier: Bool = true) -> Mode? {
+        let centre = 27.2e6, hz = 27.185e6
+        let s = Signal(id: "cb", hz: hz, mode: taken, name: "", band: "CB radio", category: .cb, snr: Float(dB), firstSeen: Date(), lastSeen: Date())
+        let tap = LoopTap(s, centre: centre), (x, noise) = cb(sent, offset: hz - centre, snr: dB, seconds: seconds, talks: talks, carrier: carrier)
+        for i in stride(from: 0, to: x.count - Rate.block + 1, by: Rate.block) { _ = tap.process(IQ(re: Array(x.re[i..<i + Rate.block]), im: Array(x.im[i..<i + Rate.block])), noise: noise) }
+        return tap.heardAs
+    }
+    /// Most CB radio around here arrives only a little above the noise. A few seconds of a voice tell there too. A radio keyed
+    /// without a voice, and noise alone, never pass for FM: in weak signals the phase slips by whole turns now and then.
+    func testWeakCBShowsWhetherItIsAMOrFM() {
+        for dB in [8.0, 6.0] {
+            for (sent, taken) in [(Mode.am, Mode.nfm), (.am, .am), (.nfm, .am), (.nfm, .nfm)] {
+                XCTAssertEqual(heardAs(sent, dB, taken: taken), sent, "\(sent) at \(Int(dB)) dB, taken for \(taken)")
+            }
+            for taken in [Mode.am, .nfm] {
+                XCTAssertNil(heardAs(.am, dB, taken: taken, talks: false), "a carrier without a voice at \(Int(dB)) dB, taken for \(taken)")
+            }
+        }
+        for taken in [Mode.am, .nfm] { XCTAssertNil(heardAs(.am, 6, taken: taken, seconds: 10, carrier: false), "noise alone, taken for \(taken)") }
     }
 
     func testOneWideNoiseIsNotManyConversations() {

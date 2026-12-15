@@ -24,6 +24,8 @@ struct Signal: Identifiable, Codable, Equatable {
     var digital: DigitalVoice.Kind?
     /// Whether `mode` was heard on the air rather than taken from the band plan. Only CB radio, which can be either AM or FM.
     var modeHeard: Bool?
+    /// How it's heard, as the app says it. On CB radio, until a voice has shown whether it's AM or FM, that is a question.
+    var modeTitle: String { category == .cb && modeHeard != true && (mode == .am || mode == .nfm) ? "FM or AM?" : mode.title }
     /// The latest text it sent, and when that was. Something may be on the air again later without anything readable in it.
     var text: String? { didSet { said = text == nil ? nil : Date() } }
     private(set) var said: Date?

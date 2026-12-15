@@ -128,7 +128,7 @@ final class LoopTap {
         let wasOpen = open
         open = always || hang > 0
         if let twin, let other {
-            if open { judge(twin, strong: demodulator.power > quiet * 10) }
+            if open { judge(twin, strong: demodulator.power > quiet * Self.strong) }
             // The speech detector is asked 0.2 s after a turn, so the sound of a turn too weak to tell goes there at its end.
             else if wasOpen, !chosen { choose() }
             guard open else { return usesTwin ? other : y }
@@ -185,13 +185,17 @@ final class LoopTap {
 
     private static func whole(_ x: [Float]) -> [Int16] { x.map { Int16(max(-1, min(1, $0)) * 32_000) } }
 
-    /// Only strong blocks count: in weak ones a slip of the phase by a whole turn looks like a lot of FM. Each block has one
-    /// vote, so that the moment a radio keys up, when both jump, can't outweigh a voice.
+    /// How far above the noise a block has to be to vote: some 6 dB. Below that, a radio keyed without a voice sometimes
+    /// passed for one or the other. Tried with 25 signals of each kind and level, see `testWeakCBShowsWhetherItIsAMOrFM`.
+    static let strong: Float = 4.5
+    /// How much more one has to move than the other for a block to vote. Noise moves both alike, see `Demodulator.swing`.
+    static let clearly: Float = 1.5
+    /// Each block has one vote, so that the moment a radio keys up, when both jump, can't outweigh a voice.
     private func judge(_ twin: Demodulator, strong: Bool) {
         openFor += 1
         if strong {
             let m = twin.mode == .nfm ? twin.swing : demodulator.swing
-            if m.am > 2 * m.fm { votes.am += 1 } else if m.fm > 2 * m.am { votes.fm += 1 }
+            if m.am > Self.clearly * m.fm { votes.am += 1 } else if m.fm > Self.clearly * m.am { votes.fm += 1 }
         }
         // A fifth of a second of a voice tells. Between words both move only by noise, and nobody votes.
         if heardAs == nil, max(votes.am, votes.fm) >= 20, votes.am > 3 * votes.fm || votes.fm > 3 * votes.am {
