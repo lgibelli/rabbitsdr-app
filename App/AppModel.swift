@@ -281,7 +281,7 @@ final class AppModel {
         store.wait()
         isDemo = demo
         // The demo begins with the real plan and habits, and what it changes goes away with it.
-        if switches { plan = Self.savedPlan; loadHabits(); stay = nil; pick(nil) }
+        if switches { plan = Self.savedPlan; loadHabits(); stay = nil; pick(nil); lastTuned = demo ? nil : Self.savedTuned }
         receiver = chosen ?? .airspy
         loops = LoopStore(folder: demo ? URL.temporaryDirectory.appending(path: "DemoLoops") : home.appending(path: "Loops"))
         let place = demo ? URL.temporaryDirectory.appending(path: "Demo") : home
@@ -447,10 +447,38 @@ final class AppModel {
 
     // MARK: Listening
 
+    /// Where Live goes: the last frequency listened to live.
+    struct Tuned: Codable, Equatable { var hz: Double, mode: Mode }
+    /// The demo's frequencies are made up, so it keeps its own and forgets them.
+    private(set) var lastTuned: Tuned? = AppModel.savedTuned {
+        didSet { if !isDemo { UserDefaults.standard.set(lastTuned.flatMap { try? JSONEncoder().encode($0) }, forKey: "lastTuned") } }
+    }
+    private static var savedTuned: Tuned? { UserDefaults.standard.data(forKey: "lastTuned").flatMap { try? JSONDecoder().decode(Tuned.self, from: $0) } }
+    /// Somebody about to listen live is first told that everything else stops, once each time the app starts, until they say
+    /// not to.
+    private(set) var asksLive: Signal?
+    @ObservationIgnored private var toldLive = false
+    private var warnsLive: Bool { !toldLive && !UserDefaults.standard.bool(forKey: "livesWithoutWarning") }
+    func goLive(_ s: Signal, warnAgain: Bool) {
+        toldLive = true
+        if !warnAgain { UserDefaults.standard.set(true, forKey: "livesWithoutWarning") }
+        asksLive = nil
+        listen(s)
+    }
+    func stayScanning(warnAgain: Bool) {
+        if !warnAgain { UserDefaults.standard.set(true, forKey: "livesWithoutWarning") }
+        asksLive = nil
+    }
+    /// Back to the last frequency listened to live.
+    func goBackLive() { if let t = lastTuned { listen(hz: t.hz, mode: t.mode) } }
+    var canGoBackLive: Bool { lastTuned.map { canListen(hz: $0.hz) } ?? false }
+
     func listen(_ s: Signal) {
         // A bookmark only stands in for a signal. What is received there belongs to a real one.
         if s.isAway { return listen(hz: s.hz, mode: s.mode) }
         guard s.playable, running else { return }
+        if playing != .live, warnsLive { asksLive = s; return }
+        lastTuned = Tuned(hz: s.hz, mode: s.mode)
         pickedID = nil
         current = s
         picked = s

@@ -45,6 +45,8 @@ struct TurnLog: Equatable {
     private var starts: [Start] = []
 
     var job: Job? { starts.last?.job }
+    /// When the job now going on began.
+    var since: Date? { starts.last?.at }
     var isEmpty: Bool { starts.isEmpty }
 
     /// Nil while it does none of them, because somebody listens live or it's off.

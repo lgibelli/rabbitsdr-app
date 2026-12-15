@@ -2,7 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(AppModel.self) private var model
-    @State private var frequency = ""
+    @State private var livesWithoutWarning = false
 
     var body: some View {
         @Bindable var model = model
@@ -10,6 +10,7 @@ struct ContentView: View {
             Sidebar().navigationSplitViewColumnWidth(min: 215, ideal: 235)
         } detail: {
             VStack(spacing: 0) {
+                ControlStrip()
                 if model.isDemo { DemoBar() }
                 if !model.running, !model.signals.isEmpty { notice(offReason, "Start") { model.start() } }
                 VStack(spacing: 0) { page }.frame(maxWidth: .infinity).measuresWidth()
@@ -25,20 +26,6 @@ struct ContentView: View {
                 ToolbarItem(placement: .navigation) { StatusButton() }
                 ToolbarSpacer(.flexible)
                 ToolbarItem {
-                    TextField("Tune to MHz", text: $frequency).frame(width: 110).textFieldStyle(.roundedBorder)
-                        .onSubmit {
-                            // What can't be tuned stays, so it can be corrected.
-                            if let mhz = Double(frequency.replacingOccurrences(of: ",", with: ".")), model.canListen(hz: mhz * 1e6) { model.listen(hz: mhz * 1e6); frequency = "" } else { NSSound.beep() }
-                        }
-                        .help("Type a frequency in MHz and press Return. The \(model.receiver.rawValue) hears " + model.receiver.coverage.map { String(format: "%g to %g", $0.lowerBound / 1e6, $0.upperBound / 1e6) }.joined(separator: " and ") + " MHz.")
-                }
-                if case .live = model.mode {
-                    ToolbarItem(placement: .navigation) {
-                        Button("Back to Scanning", systemImage: "antenna.radiowaves.left.and.right") { model.stopPlaying() }
-                            .buttonStyle(.borderedProminent).help("Stop listening live. The receiver goes on scanning by itself.")
-                    }
-                }
-                ToolbarItem {
                     if model.running {
                         Button(model.paused ? "Resume" : "Pause", systemImage: model.paused ? "play.fill" : "pause.fill") { model.togglePause() }.help(model.paused ? "Let the receiver go on" : "Let the receiver rest")
                     } else {
@@ -50,6 +37,15 @@ struct ContentView: View {
         }
         // Until a choice is made nothing is recorded, and the question comes back at the next start.
         .sheet(isPresented: Binding { !model.isDemo && model.recordingChoice == nil } set: { _ in }) { LawNotice { model.chooseRecording($0) } }
+        // Listening live stops everything else, which isn't obvious the first time.
+        .confirmationDialog("Listening live stops the scanning", isPresented: Binding { model.asksLive != nil } set: { if !$0 { model.stayScanning(warnAgain: !livesWithoutWarning) } },
+                            presenting: model.asksLive) { s in
+            Button("Listen Live") { model.goLive(s, warnAgain: !livesWithoutWarning) }
+            Button("Cancel", role: .cancel) { model.stayScanning(warnAgain: !livesWithoutWarning) }
+        } message: { s in
+            Text("While you listen to \(megahertz(s.hz)), the receiver can’t pick up anything on other frequencies: no planes, ships, voices, messages or sensors. It stays like this until you go back to scanning.")
+        }
+        .dialogSuppressionToggle(isSuppressed: $livesWithoutWarning)
     }
 
     @ViewBuilder private var page: some View {

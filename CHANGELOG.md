@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A strip under the toolbar shows how the receiver works, on every page: Scan, Bookmarks or Live, three keys like a scanner's. While it scans, it shows where it listens for voices and its other jobs, with the one it's at now outlined and for how long; a click leaves one out or takes it back. Bookmarks shows the ones it goes round. Live goes back to the last frequency you tuned in, which you can type over, with the mode, steps, the signal and Back to Scanning. The Tune to MHz field in the toolbar is gone.
+- Before listening live, a note says that the receiver then picks up nothing else, and stays live until you go back to scanning. It comes once each time the app starts, until you tick Do Not Show This Message Again.
 - A click on a recording plays only that one. Play All and Play New still go on from one to the next. The lists of signals and of frequencies are sorted by when each was last heard, until you pick another order, which is then kept.
 - The top of the window shows at a glance whether the receiver scans by itself, in a green moving badge, or you listen live, in a red one with the frequency, beside a Back to Scanning button. Only listening live is called listening: the scanner scans for voices, waits for sensors and receives planes and ships.
 - Conversations are recorded and written down only if you choose it. The first-start notice asks, with Listen Without Recording as the default, and the choice can be changed in Settings or the receiver’s plan. Until it is made, the receiver keeps no sound of a signal where people may talk, whatever starts it: not from the patrol, not from the 12-second visits, not from listening live. Broadcasts, beacons, messages and pictures are kept as before.
