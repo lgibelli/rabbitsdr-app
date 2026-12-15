@@ -8,11 +8,7 @@ struct SettingsView: View {
         @Bindable var model = model
         Form {
             Section("Receiver") {
-                HStack {
-                    Text("What it records, and what it takes turns between, is in the receiver’s plan. Click what the receiver does, at the top of the window.").font(.callout).foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Show the Plan") { NSApp.windows.first { $0.title.hasPrefix("SDRSpy") }?.makeKeyAndOrderFront(nil); model.showsPlan = true }
-                }
+                Text("What it takes turns between is in the receiver’s plan, at the top of the window. Click a job or a place there to learn what it is, to leave it out, or to let the receiver stay with it.").font(.callout).foregroundStyle(.secondary)
             }
             Section("Recordings") {
                 Toggle("Record conversations and write down what is said", isOn: Binding(get: { model.recordingChoice == true }, set: { model.chooseRecording($0) }))

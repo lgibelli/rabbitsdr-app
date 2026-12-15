@@ -29,8 +29,6 @@ final class AppModel {
     var pickedRecording: Recording? { pickedID.flatMap { id in recordings.first { $0.id == id } } }
     func pick(_ s: Signal?) { if s == nil, playing != nil { stopPlaying() }; picked = s; pickedID = nil }
 
-    /// The receiver's plan, which opens below the status at the top of the window.
-    var showsPlan = false
     var page: Page? = .today { didSet { if page != oldValue { sought = nil; goal = nil; if playing == nil { pick(nil) }; arrangeAgain() } } }
     var subject: Subject? { if case .subject(let s) = page { s } else { nil } }
 

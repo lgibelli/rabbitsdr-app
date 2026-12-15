@@ -23,7 +23,7 @@ struct ContentView: View {
             }
             .navigationTitle(model.isDemo ? "SDRSpy Demo" : "SDRSpy").toolbar(removing: .title)     // the room is for what the receiver does
             .toolbar {
-                ToolbarItem(placement: .navigation) { StatusButton() }
+                ToolbarItem(placement: .navigation) { StatusLine() }
                 ToolbarSpacer(.flexible)
                 ToolbarItem {
                     if model.running {
@@ -114,19 +114,16 @@ private struct LawNotice: View {
 }
 
 /// What the receiver does, on every page. A click opens its plan below it, without leaving the page.
-private struct StatusButton: View {
+/// What the receiver does right now. What it takes turns between is in the strip below.
+private struct StatusLine: View {
     @Environment(AppModel.self) private var model
     var body: some View {
-        @Bindable var model = model
-        Button { model.showsPlan.toggle() } label: {
-            HStack(spacing: 8) {
-                ReceiverModeBadge(mode: model.mode)
-                Text(model.modeDetail).lineLimit(1).monospacedDigit().frame(width: 320, alignment: .leading)
-            }
-            .padding(.horizontal, 6)
+        HStack(spacing: 8) {
+            ReceiverModeBadge(mode: model.mode)
+            Text(model.modeDetail).lineLimit(1).monospacedDigit().frame(width: 320, alignment: .leading)
         }
-        .help("What the receiver does, and what it takes turns between").accessibilityLabel("The receiver: \(model.modeDetail)")
-        .popover(isPresented: $model.showsPlan, arrowEdge: .bottom) { PlanView().frame(width: 380, height: 640) }
+        .padding(.horizontal, 6)
+        .help(model.modeDetail).accessibilityElement(children: .combine)
     }
 }
 

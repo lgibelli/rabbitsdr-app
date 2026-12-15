@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Under the toolbar, on every page: how the receiver works now, and where it goes. It scans by itself, goes round the
-/// bookmarks like the memory of a scanner, or stays live where somebody tuned it.
+/// The receiver's plan, under the toolbar on every page: how the receiver works now, and where it goes. It scans by itself,
+/// goes round the bookmarks like the memory of a scanner, or stays live where somebody tuned it. A click on a job or a place
+/// tells what it is, and leaves it out or lets the receiver stay with it.
 struct ControlStrip: View {
     @Environment(AppModel.self) private var model
     @State private var asksToRecord = false
@@ -20,7 +21,12 @@ struct ControlStrip: View {
             let way = way
             VStack(spacing: 0) {
                 HStack(alignment: .top, spacing: 16) {
-                    switcher(way).frame(width: 228)
+                    VStack(alignment: .leading, spacing: 8) {
+                        switcher(way)
+                        ReceiverMenu()
+                        if !model.turns.isEmpty { TurnBar() }
+                    }
+                    .frame(width: 228)
                     Group {
                         switch way {
                         case .live: LiveTuner()
@@ -34,6 +40,7 @@ struct ControlStrip: View {
                 .background { ZStack { Rectangle().fill(.background); if way == .live { Rectangle().fill(Color.red.opacity(0.08)) } } }
                 Divider()
             }
+            .accessibilityElement(children: .contain).accessibilityLabel("The receiver’s plan")
             .confirmationDialog("Going round your bookmarks records whoever talks", isPresented: $asksToRecord) {
                 Button("Record Conversations and Go Round") { model.chooseRecording(true); model.scanMarks() }
             } message: { Text("You chose to listen without recording. Going round the bookmarks needs recording to be on, for this and from now on, until you switch it off in Settings.") }
@@ -98,19 +105,21 @@ struct ControlStrip: View {
 /// One place on the dial, or one job, as a key that is lit while it's in the round.
 private struct Chip: Identifiable {
     enum State { case on, off, cannot }
-    let id: String, name: String, place: String, color: Color, state: State, isNow: Bool, help: String
+    enum Kind { case job(Job), place(ChatterPlan.Place) }
+    let kind: Kind, name: String, place: String, color: Color, state: State, isNow: Bool
+    var id: String { switch kind { case .job(let j): j.rawValue; case .place(let p): p.rawValue } }
     /// Only a job's turn has a beginning. Places for voices change within the turn.
-    var timed = true
-    var flip: (() -> Void)?
+    var timed: Bool { if case .job = kind { true } else { false } }
 }
 
 private struct ChipView: View {
     @Environment(AppModel.self) private var model
     let chip: Chip
     var waits = false
+    @State private var opens = false
 
     var body: some View {
-        Button { chip.flip?() } label: {
+        Button { opens.toggle() } label: {
             VStack(alignment: .leading, spacing: 3) {
                 Capsule().fill(chip.color.opacity(chip.state == .on ? 1 : 0.3)).frame(height: 3)
                 HStack(spacing: 5) {
@@ -135,8 +144,13 @@ private struct ChipView: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .disabled(chip.flip == nil)
-        .help(chip.help)
+        .help("\(chip.name): what it is, and whether the receiver takes turns with it")
+        .popover(isPresented: $opens, arrowEdge: .bottom) {
+            switch chip.kind {
+            case .job(let j): JobCard(job: j)
+            case .place(let p): PlaceCard(place: p)
+            }
+        }
         .accessibilityLabel(chip.name)
         .accessibilityValue([chip.place, chip.state == .on ? "in the round" : chip.state == .off ? "left out" : "needs an RTL-SDR", chip.isNow ? "now" : ""].filter { !$0.isEmpty }.joined(separator: ", "))
     }
@@ -149,11 +163,11 @@ private struct BandChips: View {
     var body: some View {
         let focus = model.focus
         VStack(alignment: .leading, spacing: 7) {
-            row("Voices") {
+            row(VoicesLabel()) {
                 ForEach(places) { ChipView(chip: $0, waits: focus != nil || model.paused) }
             }
             if !model.isOn(.voices) { voicesOff }
-            row("Other jobs") {
+            row(Text("Other jobs").font(.callout).foregroundStyle(.secondary).padding(.top, 10)) {
                 ForEach(jobs) { ChipView(chip: $0, waits: focus != nil || model.paused) }
             }
             if model.paused {
@@ -167,9 +181,9 @@ private struct BandChips: View {
         }
     }
 
-    private func row(_ title: String, @ViewBuilder _ chips: () -> some View) -> some View {
+    private func row(_ title: some View, @ViewBuilder _ chips: () -> some View) -> some View {
         HStack(alignment: .top, spacing: 8) {
-            Text(title).font(.callout).foregroundStyle(.secondary).frame(width: 70, alignment: .leading).padding(.top, 10)
+            title.frame(width: 70, alignment: .leading)
             Flow(spacing: 5) { chips() }
         }
     }
@@ -206,8 +220,7 @@ private struct BandChips: View {
             let heard = BandPlan.bands.contains { ChatterPlan.place($0) == p && model.receiver.covers($0.range.lowerBound) }
             let on = voices && model.plan.places.contains(p)
             let state: Chip.State = !heard ? .cannot : on ? .on : .off
-            let flip: (() -> Void)? = voices && heard ? { if model.plan.places.contains(p) { model.plan.places.remove(p) } else { model.plan.places.insert(p) } } : nil
-            return Chip(id: p.rawValue, name: p.short, place: p.reach, color: p.color, state: state, isNow: now == p, help: help(p.rawValue, state, voices: voices), timed: false, flip: flip)
+            return Chip(kind: .place(p), name: p.short, place: p.reach, color: p.color, state: state, isNow: now == p)
         }
     }
 
@@ -218,17 +231,158 @@ private struct BandChips: View {
             let state: Chip.State = !can ? .cannot : on ? .on : .off
             var place = j.reach
             if j == .sweep, let p = model.firstSweep { place = "first look, \(Int(p * 100)) %" }
-            return Chip(id: j.rawValue, name: j.short, place: place, color: j.color, state: state, isNow: model.doing == j, help: help(j.rawValue, state, voices: true),
-                        flip: can ? { model.turn(j, on: !model.isOn(j)) } : nil)
+            return Chip(kind: .job(j), name: j.short, place: place, color: j.color, state: state, isNow: model.doing == j)
+        }
+    }
+}
+
+/// "Voices", which opens what there is to choose about them for all the places at once.
+private struct VoicesLabel: View {
+    @Environment(AppModel.self) private var model
+    @State private var opens = false
+    var body: some View {
+        Button { opens.toggle() } label: {
+            HStack(spacing: 3) {
+                Text("Voices")
+                Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
+            }
+            .font(.callout).foregroundStyle(model.doing == .voices ? AnyShapeStyle(ControlStrip.now) : AnyShapeStyle(.secondary))
+            .padding(.top, 10).contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .help("Whether conversations are recorded, and how long the receiver stays with one")
+        .popover(isPresented: $opens, arrowEdge: .bottom) { VoicesCard() }
+    }
+}
+
+/// The receiver in use, and the way to stop it.
+private struct ReceiverMenu: View {
+    @Environment(AppModel.self) private var model
+    var body: some View {
+        @Bindable var model = model
+        HStack(spacing: 6) {
+            Menu {
+                Picker("Receiver to Use", selection: $model.preferredReceiver) {
+                    Text("Any Receiver").tag(Receiver?.none)
+                    ForEach(Receiver.allCases) { Text($0.rawValue).tag(Receiver?.some($0)) }
+                }
+                .pickerStyle(.inline)
+                Divider()
+                Button("Stop Receiver") { model.toggleReceiver() }
+            } label: {
+                Label(model.isDemo ? "Demo receiver" : model.receiver.rawValue, systemImage: "antenna.radiowaves.left.and.right").font(.callout)
+            }
+            .menuStyle(.borderlessButton).fixedSize()
+            .help("Which receiver to use when both are plugged in, or stop it")
+            Spacer(minLength: 0)
+            InfoButton(about: .plan)
+        }
+    }
+}
+
+/// A job, what it does, and whether the receiver takes turns with it or stays with it.
+private struct JobCard: View {
+    @Environment(AppModel.self) private var model
+    let job: Job
+
+    var body: some View {
+        let can = model.canHear(job), on = can && model.isOn(job)
+        Card(symbol: job.symbol, color: on ? job.color : .secondary, title: job.rawValue, isNow: model.doing == job,
+             isOn: Binding(get: { on }, set: { model.turn(job, on: $0) }), canSwitch: can) {
+            Text(text(can, on)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if on, model.running, job.canStay { StayButtons(job: job) }
         }
     }
 
-    private func help(_ name: String, _ state: Chip.State, voices: Bool) -> String {
-        switch state {
-        case .cannot: "The \(model.receiver.rawValue) can’t receive \(name). This needs an RTL-SDR."
-        case .on: "\(name) is in the round. Click to leave it out, so the others come round more often."
-        case .off: voices ? "\(name) is left out. Click to take turns with it again." : "Conversations aren’t recorded, so the receiver doesn’t listen here."
+    private func text(_ can: Bool, _ on: Bool) -> String {
+        if !can { return "The \(model.receiver.rawValue) can’t receive this. It needs an RTL-SDR." }
+        if !on { return "Left out, so the others have their turn more often." }
+        if job == .pictures {
+            let pass = model.nextPass.map { $0.rises <= Date() ? "A satellite is passing until \(moment($0.sets))." : "The next satellite passes at \($0.begins)." }
+            let map = model.watchesMaps ? WeatherMaps.next(after: Date()).map { "The next weather map comes at \(moment($0))." } : nil
+            let all = [pass, map].compactMap(\.self)
+            if !all.isEmpty { return job.about + ". " + all.joined(separator: " ") + " Meanwhile nothing else is received." }
         }
+        return job.about
+    }
+}
+
+/// Conversations, for all the places at once.
+private struct VoicesCard: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        let on = model.isOn(.voices)
+        Card(symbol: Job.voices.symbol, color: on ? Job.voices.color : .secondary, title: "Voices", isNow: model.doing == .voices,
+             isOn: Binding(get: { on }, set: { model.turn(.voices, on: $0) }), canSwitch: true) {
+            Text(on ? "Records when somebody talks, in the places lit beside Voices. The receiver hears 0.6 MHz at a time: the fewer places, the less it misses."
+                 : model.recordsConversations ? "Left out, so the others have their turn more often."
+                 : "Conversations aren’t recorded, so the receiver doesn’t listen for them. Switched on, it records them and writes down what is said, all on this Mac, until you switch it off here or in Settings.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if on {
+                Divider()
+                Toggle("Stay until a conversation is over", isOn: $model.plan.staysUntilOver)
+                Text("It waits half a minute or more for an answer on the ham bands, some seconds elsewhere, and records everything, however long it takes. Meanwhile nothing else is received. Switched off, it moves on after a short silence, and after three minutes at the latest.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if model.running { StayButtons(job: .voices) }
+            }
+        }
+    }
+}
+
+/// One place where people talk.
+private struct PlaceCard: View {
+    @Environment(AppModel.self) private var model
+    let place: ChatterPlan.Place
+
+    var body: some View {
+        let voices = model.isOn(.voices), heard = BandPlan.bands.contains { ChatterPlan.place($0) == place && model.receiver.covers($0.range.lowerBound) }
+        let on = voices && model.plan.places.contains(place)
+        Card(symbol: Job.voices.symbol, color: on ? place.color : .secondary, title: place.rawValue, isNow: false,
+             isOn: Binding(get: { on }, set: { if $0 { model.plan.places.insert(place) } else { model.plan.places.remove(place) } }), canSwitch: voices && heard) {
+            Text(place.reach).font(.callout.weight(.medium))
+            Text(place.about).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if !heard { Text("The \(model.receiver.rawValue) can’t receive here. It needs an RTL-SDR.").font(.callout).foregroundStyle(.secondary) }
+            else if !voices { Text("Voices are off, so the receiver listens nowhere. Switch them on under Voices.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            else if !on { Text("Left out, so the other places come round more often.").font(.callout).foregroundStyle(.secondary) }
+        }
+    }
+}
+
+private struct StayButtons: View {
+    @Environment(AppModel.self) private var model
+    let job: Job
+    var body: some View {
+        if model.stay == job {
+            HStack(spacing: 10) {
+                Text("It stays here. The others wait.").font(.callout).foregroundStyle(.secondary)
+                Button("Take Turns") { model.takeTurns() }
+            }
+        } else {
+            Button("Stay Here") { model.stay(with: job) }.help("The receiver does nothing else until you press Take Turns")
+        }
+    }
+}
+
+/// The frame of the cards above.
+private struct Card<Content: View>: View {
+    let symbol: String, color: Color, title: String, isNow: Bool
+    let isOn: Binding<Bool>, canSwitch: Bool
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol).foregroundStyle(color).frame(width: 20)
+                Text(title).font(.headline)
+                if isNow { Text("now").font(.caption.weight(.semibold)).foregroundStyle(ControlStrip.now) }
+                Spacer(minLength: 12)
+                Toggle(title, isOn: isOn).toggleStyle(.switch).labelsHidden().disabled(!canSwitch)
+            }
+            content
+        }
+        .padding(16).frame(width: 320, alignment: .leading)
     }
 }
 
@@ -354,6 +508,17 @@ private extension ChatterPlan.Place {
         case .services: "138–174 MHz"
         case .shortwave: "3–18 MHz"
         case .military: "230–260 MHz"
+        }
+    }
+    var about: String {
+        switch self {
+        case .airband: "Pilots and control towers, in AM. Planes are high up, so they are heard from far away."
+        case .ham: "Radio amateurs: on the short waves in SSB, on 2 m and 70 cm in FM, often through repeaters that pass them on."
+        case .marine: "Ships, ports and the coast guard, in FM. Channel 16 is for calling and for distress."
+        case .cb: "Citizens band: 40 channels anyone may use without a licence, in FM or AM."
+        case .services: "Taxis, security, transport and other services that still talk in analogue FM."
+        case .shortwave: "Planes over the oceans talk to control centres thousands of kilometres away, in USB on the short waves."
+        case .military: "Military planes and bases, in AM."
         }
     }
     var color: Color {

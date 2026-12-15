@@ -1,67 +1,12 @@
 import SwiftUI
 
-/// What is on the air as it happens. What the receiver does opens from the status at the top of the window.
+/// What is on the air as it happens. What the receiver does is in its plan, at the top of the window.
 struct NowPage: View {
     var body: some View { DiaryView().frame(maxWidth: .infinity) }
 }
 
-/// The receiver's plan: what it does right now, what it takes turns between, and where to stop it.
-struct PlanView: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                now
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 6) { Text(model.stay == nil ? "It takes turns between" : "When it takes turns").font(.headline); InfoButton(about: .plan) }
-                    ForEach(Job.allCases) { JobRow(job: $0) }
-                }
-                Text("A receiver hears less than a hundredth of the air at once. The fewer jobs it has, the less it misses of the others. While you listen live, everything else waits.")
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(18).frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .background(.quaternary.opacity(0.25))
-    }
-
-    private var now: some View {
-        @Bindable var model = model
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("The receiver’s plan").font(.title3.weight(.semibold))
-                Spacer()
-                Picker("Receiver", selection: $model.preferredReceiver) {
-                    Text("Any receiver").tag(Receiver?.none)
-                    ForEach(Receiver.allCases) { Text($0.rawValue).tag(Receiver?.some($0)) }
-                }
-                .labelsHidden().fixedSize().help("Which receiver to use when both are plugged in")
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                Text(model.status).fontWeight(.semibold).fixedSize(horizontal: false, vertical: true)
-                if let t = hint { Text(t).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
-                if !model.turns.isEmpty { TurnBar() }
-                HStack {
-                    if model.running { Button(model.paused ? "Resume" : "Pause") { model.togglePause() }.help("The receiver keeps its place and receives nothing") }
-                    Button(model.running ? "Stop Receiver" : "Start Receiver") { model.toggleReceiver() }
-                    if model.stay != nil { Spacer(); Button("Take Turns") { model.takeTurns() }.buttonStyle(.borderedProminent) }
-                }
-            }
-            .padding(12).frame(maxWidth: .infinity, alignment: .leading).background(.background, in: .rect(cornerRadius: 10))
-            .overlay { RoundedRectangle(cornerRadius: 10).stroke(.quaternary) }
-        }
-    }
-    private var hint: String? {
-        if !model.running { return nil }
-        if model.playing == .live { return "It goes on when you stop listening." }
-        if let j = model.focus { return "It stays with \(j.noun) until you press Take Turns." }
-        if model.firstSweep != nil { return "First it looks at everything once, which takes two or three minutes." }
-        return model.doing?.about
-    }
-}
-
 /// How the last ten minutes were shared between the jobs.
-private struct TurnBar: View {
+struct TurnBar: View {
     @Environment(AppModel.self) private var model
     var body: some View {
         TimelineView(.periodic(from: .now, by: 2)) { time in
@@ -84,46 +29,6 @@ private struct TurnBar: View {
     private var shares: String {
         let all = model.turns.turns(until: Date()), sums = Dictionary(grouping: all.filter { $0.job != nil }, by: { $0.job! }).mapValues { $0.reduce(0) { $0 + $1.seconds } }
         return sums.sorted { $0.value > $1.value }.map { "\($0.key.rawValue) \(length($0.value))" }.joined(separator: ", ")
-    }
-}
-
-private struct JobRow: View {
-    @Environment(AppModel.self) private var model
-    let job: Job
-
-    var body: some View {
-        let can = model.canHear(job), on = can && model.isOn(job), now = model.doing == job
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: job.symbol).foregroundStyle(on ? job.color : .secondary).frame(width: 22).padding(.top, 1)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(job.rawValue).fontWeight(.medium)
-                    if now { Text("now").font(.caption.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 1).background(.green.opacity(0.25), in: .capsule) }
-                }
-                Text(text(can, on)).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                if on, model.running, job == .voices || job.canStay {
-                    HStack(spacing: 8) {
-                        if job == .voices { PlacesMenu().fixedSize() }
-                        if model.stay == job { Text("It stays here").font(.callout).foregroundStyle(.secondary) } else if job.canStay { Button("Stay Here") { model.stay(with: job) }.help("The receiver does nothing else until you press Take Turns") }
-                    }
-                    .controlSize(.small)
-                }
-            }
-            Spacer(minLength: 4)
-            Toggle(job.rawValue, isOn: Binding(get: { on }, set: { model.turn(job, on: $0) })).toggleStyle(.switch).controlSize(.small).labelsHidden().disabled(!can)
-        }
-    }
-    private func text(_ can: Bool, _ on: Bool) -> String {
-        if !can { return "The Airspy HF+ stops at 260 MHz. This needs an RTL-SDR." }
-        if !on { return job == .voices ? "Conversations aren’t recorded." : "Left out, so the others have their turn more often." }
-        if job == .voices, model.plan.onlyMarks { return "Records when somebody talks, only at your bookmarks" }
-        if job == .pictures {
-            let pass = model.nextPass.map { $0.rises <= Date() ? "A satellite is passing until \(moment($0.sets))." : "The next satellite passes at \($0.begins)." }
-            let map = model.watchesMaps ? WeatherMaps.next(after: Date()).map { "The next weather map comes at \(moment($0))." } : nil
-            let all = [pass, map].compactMap(\.self)
-            if !all.isEmpty { return all.joined(separator: " ") + " Meanwhile nothing else is received." }
-        }
-        return job.about
     }
 }
 
