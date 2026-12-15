@@ -89,7 +89,7 @@ enum BandPlan {
         b(21.45, 21.85, "13 m broadcast", .radio, .am, 5_000),
         b(24.89, 24.99, "12 m ham band", .ham, .usb),
         b(25.67, 26.1, "11 m broadcast", .radio, .am, 5_000),
-        b(26.96, 27.41, "CB radio", .cb, .nfm, 10_000, 5_000),
+        b(26.96, 27.41, "CB radio", .cb, .nfm, 10_000, 5_000),      // or AM, which the signal shows when it's followed
         b(28.0, 29.2, "10 m ham band", .ham, .usb),
         b(29.2, 29.7, "10 m ham band, FM", .ham, .nfm, 10_000),
         b(50.0, 50.5, "6 m ham band", .ham, .usb),

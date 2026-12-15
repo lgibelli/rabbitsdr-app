@@ -1,4 +1,5 @@
 import XCTest
+import Accelerate
 
 /// What tells conversations from noise.
 final class ChatterTests: XCTestCase {
@@ -7,6 +8,43 @@ final class ChatterTests: XCTestCase {
     private func life(_ n: Int = 700) -> [Float] { (0..<n).map { _ in 0.5 * gauss() } }
     private func channel(_ mhz: Double, _ snr: Float, _ shared: [Float], own: Float = 0.2, jump: Int? = nil, copies: [Double] = []) -> Twins.Channel {
         .init(hz: mhz * 1e6, snr: snr, levels: shared.enumerated().map { i, v in exp(v + own * gauss() + (jump.map { i >= $0 } == true ? 4 : 0) + sin(Float(i) / 200)) }, copies: copies)
+    }
+
+    /// Two seconds of CB radio around 27.2 MHz: a voice-like buzz in syllables, sent in AM or FM, in noise.
+    private func cb(_ mode: Mode, offset: Double, snr dB: Double) -> (x: IQ, noise: Float) {
+        let n = 2 * Int(Rate.radio), sigma = Float((Rate.radio / (2 * 13_000 * pow(10, dB / 10))).squareRoot())
+        var re = [Float](repeating: 0, count: n), im = re, pitch = 0.0, phase = 0.0
+        for i in 0..<n {
+            let t = Double(i) / Rate.radio
+            pitch += (130 + 30 * sin(2 * .pi * 0.8 * t)) / Rate.radio
+            let v = max(0, sin(2 * .pi * 2.1 * t)) * (sin(2 * .pi * pitch) + 0.6 * sin(4 * .pi * pitch) + 0.4 * sin(6 * .pi * pitch) + 0.3 * sin(10 * .pi * pitch)) / 2.3
+            let strength = mode == .am ? 1 + 0.8 * v : 1
+            phase += 2 * .pi * (offset + (mode == .nfm ? 2_500 * v : 0)) / Rate.radio
+            re[i] = Float(strength * cos(phase)) + sigma * gauss(); im[i] = Float(strength * sin(phase)) + sigma * gauss()
+        }
+        return (IQ(re: re, im: im), 2 * sigma * sigma / Float(Rate.radio))
+    }
+    /// CB radio is FM in most of Europe and AM in some countries. What was followed shows which, whichever way it was taken
+    /// for at first, also when it is weak. The sound that is kept and judged is the one that makes sense.
+    func testCBShowsWhetherItIsAMOrFM() {
+        let centre = 27.2e6, hz = 27.185e6
+        for (sent, dB, taken) in [(Mode.am, 30.0, Mode.nfm), (.nfm, 30.0, .am), (.am, 12.0, .am), (.nfm, 12.0, .nfm), (.am, 12.0, .nfm), (.nfm, 12.0, .am)] {
+            let s = Signal(id: "cb", hz: hz, mode: taken, name: "", band: "CB radio", category: .cb, snr: Float(dB), firstSeen: Date(), lastSeen: Date())
+            let tap = LoopTap(s, centre: centre), (x, noise) = cb(sent, offset: hz - centre, snr: dB)
+            var heard: [Float] = []
+            tap.hears = { heard += $0 }
+            for i in stride(from: 0, to: x.count - Rate.block + 1, by: Rate.block) { _ = tap.process(IQ(re: Array(x.re[i..<i + Rate.block]), im: Array(x.im[i..<i + Rate.block])), noise: noise) }
+            let kept = tap.take(), what = "\(sent) at \(Int(dB)) dB, taken for \(taken)"
+            XCTAssertEqual(tap.heardAs, sent, what)
+            XCTAssertEqual(heard.count, kept.count, what)
+            let loud = vDSP.rootMeanSquare(heard)
+            if dB > 20 { XCTAssertGreaterThan(loud, 0.06, "the voice, not what the wrong demodulator makes of it: " + what) }
+        }
+        // Somebody who tunes in chose the mode, so it stays.
+        let live = LoopTap(Signal(id: "cb", hz: hz, mode: .nfm, name: "", band: "CB radio", category: .cb, snr: 30, firstSeen: Date(), lastSeen: Date()), centre: centre, measures: false)
+        let (x, noise) = cb(.am, offset: hz - centre, snr: 30)
+        for i in stride(from: 0, to: x.count - Rate.block + 1, by: Rate.block) { _ = live.process(IQ(re: Array(x.re[i..<i + Rate.block]), im: Array(x.im[i..<i + Rate.block])), noise: noise) }
+        XCTAssertNil(live.heardAs)
     }
 
     func testOneWideNoiseIsNotManyConversations() {

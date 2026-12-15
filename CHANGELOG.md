@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Tells by itself whether CB radio is in AM or FM. Most of Europe talks in FM there, some countries in AM, and nothing on the air says which. The app listens both ways at once and keeps what the signal shows: in AM the voice moves its strength, in FM its frequency. From then on that channel is recorded and tuned in that way. Before, it always took FM, and AM sounded like noise. Only tried with generated signals so far.
 - Fixes after a review of the whole app:
   - With a receiver plugged in that another program holds, the app no longer restarts every two seconds. It tries again when something is plugged in or out, or after half a minute.
   - Frequencies you block or want in the demo stay in the demo, and so do the volume and the filters. The real receiver no longer skips them.

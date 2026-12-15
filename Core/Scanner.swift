@@ -262,7 +262,7 @@ final class Scanner {
             // Once it has been read, it's somebody.
             if d.own, s.station == nil, s.text == nil { s.own = true; s.bare = true } else { s.bare = old.bare && d.bare }   // modulation heard once is enough
             if !s.bare { s.own = nil }
-            if s.station == nil, !s.bare || old.bare == d.bare || d.own { s.category = d.category; s.name = d.name; s.mode = d.mode }
+            if s.station == nil, !s.bare || old.bare == d.bare || d.own { s.category = d.category; s.name = d.name; if old.modeHeard != true { s.mode = d.mode } }
             signals[s.id] = s
         } else {
             signals[id] = Signal(id: id, hz: d.hz, mode: d.mode, name: d.name, band: d.band, category: d.category,
@@ -303,7 +303,7 @@ final class Scanner {
     }
 
     private func tap(_ s: Signal, _ centre: Double, live: Bool = false) -> LoopTap {
-        LoopTap(s, centre: centre, decoders: Decoders.suitable(for: s, live: live) { [weak self] d in
+        LoopTap(s, centre: centre, measures: !live, decoders: Decoders.suitable(for: s, live: live) { [weak self] d in
             guard let self else { return }
             // Nobody sees a clock run unless it's tuned in, and then it shouldn't wait for the rest.
             if case .beat = d { if live { callbacks.decoded(s, d) }; return }
@@ -404,6 +404,8 @@ final class Scanner {
     @discardableResult private func save(_ tap: LoopTap, waiting: Bool = true, only parts: [Range<Int>]? = nil) -> [Int16] {
         learn(tap, waiting: waiting)
         let id = tap.signal.id, when = Date()
+        // CB radio showed whether it is AM or FM. From now on it's recorded, played and tuned in that way.
+        if let m = tap.heardAs, var s = signals[id], s.mode != m || s.modeHeard != true { s.mode = m; s.modeHeard = true; signals[id] = s }
         var samples = tap.take()
         if let parts {
             let pieces = parts.map { samples[$0.clamped(to: samples.indices)] }
@@ -1015,7 +1017,7 @@ final class Scanner {
         private func add(_ found: [Detection]) {
             for d in found where followers.count < 12 {
                 guard !followers.contains(where: { abs($0.tap.signal.hz - d.hz) < max(d.tolerance, 3_000) }), avoiding.map({ abs($0 - d.hz) > 5_000 }) != false else { continue }
-                let known = scanner.signals.values.first { $0.mode == d.mode && abs($0.hz - d.hz) <= d.tolerance && $0.mode != .usb && $0.mode != .lsb }
+                let known = scanner.signals.values.first { ($0.mode == d.mode || $0.modeHeard == true) && abs($0.hz - d.hz) <= d.tolerance && $0.mode != .usb && $0.mode != .lsb }
                 var s = known ?? Signal(id: "\(Int((d.hz / 100).rounded()))-\(d.mode.rawValue)", hz: d.hz, mode: d.mode, name: d.name, band: d.band, category: d.category, snr: d.snr, firstSeen: Date(), lastSeen: Date())
                 s.snr = d.snr
                 if s.station == nil { s.station = scanner.channels[scanner.key(s.hz, s.mode)]?.call }

@@ -22,6 +22,8 @@ struct Signal: Identifiable, Codable, Equatable {
     var station: String?
     /// Digital voice, which the app recognises but can't play.
     var digital: DigitalVoice.Kind?
+    /// Whether `mode` was heard on the air rather than taken from the band plan. Only CB radio, which can be either AM or FM.
+    var modeHeard: Bool?
     /// The latest text it sent, and when that was. Something may be on the air again later without anything readable in it.
     var text: String? { didSet { said = text == nil ? nil : Date() } }
     private(set) var said: Date?

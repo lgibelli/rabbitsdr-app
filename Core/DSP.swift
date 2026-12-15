@@ -175,6 +175,12 @@ final class Demodulator {
     private(set) var envelope: [Float] = []
     /// Weather satellites only: the whole signal at 192 kHz, its frequency at zero.
     private(set) var baseband = IQ()
+    /// Whether to measure `swing`, which costs a little.
+    var measures = false
+    /// How much the strength and how much the phase moved in the last block. In AM a voice moves the strength, in FM the
+    /// phase. Noise moves both alike, so comparing the two is fair also when the signal is weak.
+    private(set) var swing: (am: Float, fm: Float) = (0, 0)
+    private var measuredLast: (re: Float, im: Float) = (1, 0), measured = 0
 
     private let mixer: Mixer
     private let first: (FIR, FIR)
@@ -240,6 +246,11 @@ final class Demodulator {
         if mode == .am { envelope = vDSP.hypot(z.re, z.im) }
         if let channel { z = IQ(re: channel.0(z.re), im: channel.1(z.im)) }
         power = vDSP.meanSquare(z.re) + vDSP.meanSquare(z.im)
+        if measures {
+            // While the filters fill, the phase jumps about.
+            let s = Self.swing(z, after: &measuredLast)
+            measured += 1; swing = measured > 2 ? s : (0, 0)
+        }
         switch mode {
         case .lrpt:
             baseband = z
@@ -270,6 +281,31 @@ final class Demodulator {
             leveler.apply(&y)
             return y
         }
+    }
+
+    /// Each as a variance, the strength relative to its mean, and both without the slow drift of a carrier that is a little off.
+    private static func swing(_ z: IQ, after last: inout (re: Float, im: Float)) -> (am: Float, fm: Float) {
+        let n = z.count
+        var strength = vDSP.hypot(z.re, z.im)
+        let mean = vDSP.mean(strength)
+        guard n > 8, mean > 0 else { return (0, 0) }
+        vDSP.multiply(1 / mean, strength, result: &strength)
+        var phase = [Float](repeating: 0, count: n), turned: Float = 0, (pr, pi) = last
+        for i in 0..<n {
+            let r = z.re[i], m = z.im[i]
+            turned += atan2(m * pr - r * pi, r * pr + m * pi)
+            phase[i] = turned
+            (pr, pi) = (r, m)
+        }
+        last = (pr, pi)
+        return (leftOver(strength), leftOver(phase))
+    }
+    /// The variance of what the straight line that fits best leaves.
+    private static func leftOver(_ y: [Float]) -> Float {
+        let middle = Float(y.count - 1) / 2, mean = vDSP.mean(y)
+        var xy: Float = 0, xx: Float = 0, yy: Float = 0
+        for (i, v) in y.enumerated() { let dx = Float(i) - middle, dy = v - mean; xy += dx * dy; xx += dx * dx; yy += dy * dy }
+        return max(0, (yy - xy * xy / xx) / Float(y.count))
     }
 
     private func discriminate(_ z: IQ, gain: Float) -> [Float] {

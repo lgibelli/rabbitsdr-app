@@ -87,8 +87,20 @@ final class LoopTap {
     /// What a beacon calls itself, and how much had been heard when it was last looked for.
     private(set) var name: String?
     private var named = 0
+    /// CB radio is FM in most of Europe and AM in some countries, and nothing on the air says which. So on rounds and visits it
+    /// is demodulated both ways, and the sound waits until the signal has shown which it is.
+    private let twin: Demodulator?
+    private let reduceTwin = FIR(lowpass(cutoff: 10_500, rate: Rate.audio, taps: 65), by: 2)
+    /// Blocks of a hundredth of a second in which the strength clearly moved more than the phase, and the other way round.
+    private var votes = (am: 0, fm: 0), openFor = 0
+    /// Whether the sound has been chosen, and whether it's the twin's.
+    private var chosen = false, usesTwin = false
+    private var twinSamples: [Int16] = [], held: [Float] = [], heldTwin: [Float] = []
+    /// What the signal turned out to be, once that is clear.
+    private(set) var heardAs: Mode?
 
-    init(_ signal: Signal, centre: Double, decoders: [Decoder] = []) {
+    /// `measures`: whether CB radio may find out for itself whether it's AM or FM. Not while somebody listens, who chose.
+    init(_ signal: Signal, centre: Double, measures: Bool = true, decoders: [Decoder] = []) {
         self.signal = signal
         self.decoders = decoders
         demodulator = Demodulator(mode: signal.mode, offset: signal.hz - centre)
@@ -97,11 +109,15 @@ final class LoopTap {
         teletype = decoders.lazy.compactMap { $0 as? TeletypeReader }.first
         typing = decoders.lazy.compactMap { $0 as? TypingReader }.first
         morse = signal.mode == .cw && teletype == nil ? (MorseText(), FIR(lowpass(cutoff: 10_500, rate: Rate.audio, taps: 65), by: 2)) : nil
+        let both = measures && (signal.mode == .am || signal.mode == .nfm) && BandPlan.band(at: signal.hz)?.category == .cb
+        twin = both ? Demodulator(mode: signal.mode == .am ? .nfm : .am, offset: signal.hz - centre) : nil
+        // Measured where FM fits: AM's narrower filter would cut its sides away, and that looks like AM.
+        (twin?.mode == .nfm ? twin : twin != nil ? demodulator : nil)?.measures = true
     }
 
     /// `noise` is the power one hertz of empty spectrum carries.
     func process(_ x: IQ, noise: Float, at time: Date = Date()) -> [Float] {
-        let y = demodulator.process(x)
+        let y = demodulator.process(x), other = twin?.process(x)
         rds?.process(demodulator.multiplex, at: time)
         for d in decoders { d.process(demodulator, at: time) }
         let quiet = noise * Float(signal.mode == .wfm ? 190_000 : signal.mode.width)
@@ -109,7 +125,23 @@ final class LoopTap {
         let always = signal.mode == .wfm || signal.mode == .usb && signal.category.isData || signal.mode == .cw
         hang = demodulator.power > quiet * 3 ? 50 : max(0, hang - 1)   // stays open half a second after speech
         ear?.block(power: demodulator.power, quiet: quiet, plain: demodulator.plain)
+        let wasOpen = open
         open = always || hang > 0
+        if let twin, let other {
+            if open { judge(twin, strong: demodulator.power > quiet * 10) }
+            // The speech detector is asked 0.2 s after a turn, so the sound of a turn too weak to tell goes there at its end.
+            else if wasOpen, !chosen { choose() }
+            guard open else { return usesTwin ? other : y }
+            let small = reduce(y), smallTwin = reduceTwin(other)
+            if chosen {
+                let s = usesTwin ? smallTwin : small
+                hears(s); samples += Self.whole(s)
+            } else {
+                held += small; heldTwin += smallTwin; samples += Self.whole(small); twinSamples += Self.whole(smallTwin)
+            }
+            if samples.count > Int((Self.longest + 120) * LoopStore.rate) { samples.removeFirst(Int(60 * LoopStore.rate)) }
+            return usesTwin ? other : y
+        }
         // Evening out the loudness would lift the noise in every pause, so Morse code is read from the sound before that.
         if let morse { morse.text.hear(morse.reduce(demodulator.plain)) }
         let mayBeBeacon = signal.mode == .am && BandPlan.band(at: signal.hz)?.category == .beacon
@@ -123,7 +155,7 @@ final class LoopTap {
             guard open else { return y }
             hears(small)
             ear?.hear(demodulator.plain)
-            samples.append(contentsOf: small.map { Int16(max(-1, min(1, $0)) * 32_000) })
+            samples.append(contentsOf: Self.whole(small))
             if samples.count > Int((Self.longest + 120) * LoopStore.rate) { samples.removeFirst(Int(60 * LoopStore.rate)) }
         }
         return y
@@ -151,9 +183,42 @@ final class LoopTap {
     /// Reads all Morse code up to now.
     func readMorse() { morse?.text.read(waiting: true) }
 
-    /// A short silence, where a longer one was left out.
-    func pause(_ seconds: Double) { samples += [Int16](repeating: 0, count: Int(seconds * LoopStore.rate)) }
+    private static func whole(_ x: [Float]) -> [Int16] { x.map { Int16(max(-1, min(1, $0)) * 32_000) } }
 
-    func take() -> [Int16] { defer { samples = [] }; return samples }
+    /// Only strong blocks count: in weak ones a slip of the phase by a whole turn looks like a lot of FM. Each block has one
+    /// vote, so that the moment a radio keys up, when both jump, can't outweigh a voice.
+    private func judge(_ twin: Demodulator, strong: Bool) {
+        openFor += 1
+        if strong {
+            let m = twin.mode == .nfm ? twin.swing : demodulator.swing
+            if m.am > 2 * m.fm { votes.am += 1 } else if m.fm > 2 * m.am { votes.fm += 1 }
+        }
+        // A fifth of a second of a voice tells. Between words both move only by noise, and nobody votes.
+        if heardAs == nil, max(votes.am, votes.fm) >= 20, votes.am > 3 * votes.fm || votes.fm > 3 * votes.am {
+            heardAs = votes.am > votes.fm ? .am : .nfm
+            let switches = (heardAs == twin.mode) != usesTwin
+            usesTwin = heardAs == twin.mode
+            if !chosen || switches { choose() }
+        } else if !chosen, openFor >= 500 { choose() }      // five seconds are enough to wait
+    }
+    /// Gives the sound that was held back, the better of the two as far as can be told.
+    private func choose() {
+        guard let twin else { return }
+        if heardAs == nil { usesTwin = votes.am != votes.fm && (votes.am > votes.fm) == (twin.mode == .am) }
+        if !chosen {
+            if usesTwin { samples = twinSamples }
+            hears(usesTwin ? heldTwin : held)
+        }
+        chosen = true; held = []; heldTwin = []; twinSamples = []
+    }
+
+    /// A short silence, where a longer one was left out.
+    func pause(_ seconds: Double) {
+        let quiet = [Int16](repeating: 0, count: Int(seconds * LoopStore.rate))
+        samples += quiet
+        if twin != nil, !chosen { twinSamples += quiet }
+    }
+
+    func take() -> [Int16] { if twin != nil, !chosen { choose() }; defer { samples = [] }; return samples }
     var seconds: Double { Double(samples.count) / LoopStore.rate }
 }
