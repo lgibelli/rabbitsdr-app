@@ -10,7 +10,7 @@ The text for sdrspy.com/privacy, which the App Store needs as the privacy policy
 
 ### What stays on your Mac
 
-Everything the app receives stays on your Mac: recordings, the diary, transcripts, the signals it found, the planes, ships and sensors it heard, your bookmarks and your notes. So does your place, if you enter it to see when satellites come over. None of it is ever sent anywhere.
+Everything the app receives stays on your Mac: recordings, the diary, transcripts, the signals it found, the planes, ships and sensors it heard, your bookmarks and your notes. So does your place, if you enter it to see when satellites come over. None of it is ever sent anywhere, with one exception that you choose: looking up planes, below.
 
 Transcripts are made by the speech recogniser of macOS, on your Mac.
 
@@ -18,8 +18,9 @@ Transcripts are made by the speech recogniser of macOS, on your Mac.
 
 - **Map pictures.** While a map is open, the app loads its pictures from OpenStreetMap. Their servers see your internet address and which part of the map you look at, as with any website. See the [OpenStreetMap privacy policy](https://osmfoundation.org/wiki/Privacy_Policy).
 - **Lists that change.** Once a day the app asks sdrspy.com for the orbits of satellites, which of them still work, where aircraft beacons are, and when famous stations are on the air. The request says only which version of SDRSpy asks. If sdrspy.com doesn't answer, the orbits come from where they are published, [CelesTrak](https://celestrak.org). You can switch this off in Settings.
+- **Planes, if you ask.** When “Look up the planes you open” is on, opening a plane on the map sends its number and call sign to [adsbdb.com](https://www.adsbdb.com) and [Planespotters.net](https://www.planespotters.net), and sometimes to [adsb.lol](https://adsb.lol), for its type, owner, route and a photo. Only the plane you open is looked up, and the answers are kept in memory for an hour. These services see your internet address and which plane you opened, and since the plane is near you, roughly where you are. It stays off until you turn it on, in the plane's card or in Settings.
 - **Speech models.** If you press Download for a language, macOS gets it from Apple.
-- **Links** to other sites open in your browser, and only when you click them.
+- **Links** to other sites, such as QRZ.com and PSK Reporter for radio amateurs, open in your browser, and only when you click them.
 
 ### This website
 

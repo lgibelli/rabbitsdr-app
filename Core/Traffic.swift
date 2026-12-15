@@ -16,6 +16,12 @@ enum Locator {
 }
 
 extension Message {
+    /// The radio amateurs in a message, as QRZ.com knows them. Aircraft, ships and weather services aren't among them.
+    var calls: [String] {
+        guard ![.acars, .navtex, .teletype].contains(kind) else { return [] }
+        let all = [exchange?.from, exchange?.to, from, to].compactMap { $0 }.compactMap(CallSign.base)
+        return all.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+    }
     /// Who speaks to whom in FT8, FT4, PSK31 and RTTY, and the sender's locator if the message holds it. Nil for free text. In WSPR nobody speaks to anybody.
     var exchange: (from: String, to: String?, square: String?)? {
         if kind == .wspr { return spoken.map { ($0.from, nil, $0.square) } }

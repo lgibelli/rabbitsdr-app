@@ -187,6 +187,9 @@ final class AppModel {
     // MARK: Lists that change between versions of the app
 
     /// Whether the app asks for them. Nothing about the user is sent.
+    /// Asks services on the internet about the planes somebody opens. Off until asked for, because they learn which planes are near.
+    var looksUpPlanes = UserDefaults.standard.bool(forKey: "looksUpPlanes") { didSet { UserDefaults.standard.set(looksUpPlanes, forKey: "looksUpPlanes") } }
+    let planeLookup = PlaneLookup()
     var getsLists = UserDefaults.standard.object(forKey: "lists") as? Bool ?? true { didSet { UserDefaults.standard.set(getsLists, forKey: "lists"); updateLists() } }
     private var askedForLists = Date.distantPast
     private static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"

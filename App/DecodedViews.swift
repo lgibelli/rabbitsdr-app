@@ -9,6 +9,7 @@ struct MessagesView: View {
     /// What a click on a message does, if anything.
     var pick: ((Message) -> Void)?
     @State private var selected: UUID?
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         if messages.isEmpty { ContentUnavailableView(waiting, systemImage: "text.bubble", description: Text(detail)) } else {
@@ -22,6 +23,13 @@ struct MessagesView: View {
                     TableColumn("Message") { m in Text(m.line).fontWeight(.medium).lineLimit(1).help(m.text).textSelection(.enabled) }
                     TableColumn("What it means") { m in Text(m.meaning).foregroundStyle(.secondary).lineLimit(1).help(m.meaning) }
                     TableColumn("Strength") { m in Text(m.snr.map { "\(Int($0)) dB" } ?? "").monospacedDigit() }.width(58)
+                }
+                .contextMenu(forSelectionType: UUID.self) { ids in
+                    // Each radio amateur in the message: who holds the call, and where its signals are heard.
+                    let calls = messages.filter { ids.contains($0.id) }.flatMap(\.calls).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+                    ForEach(calls.prefix(4), id: \.self) { c in
+                        Section(c) { ForEach(CallSign.lookups(c), id: \.name) { l in Button(l.name == "QRZ.com" ? "Look Up \(c) on QRZ.com" : "Where \(c) Is Heard, on PSK Reporter") { openURL(l.url) } } }
+                    }
                 }
                 .onChange(of: selected) { if let pick, let m = messages.first(where: { $0.id == selected }) { pick(m) } }
                 .frame(minHeight: 60)

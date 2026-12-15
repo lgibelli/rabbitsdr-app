@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The card of a plane can show its type, registration, owner, route and a photo, from adsbdb.com, adsb.lol and Planespotters.net, each named beside what it said. It is off until you ask, looks up only the plane you open, and keeps the answers for an hour.
+- The card of a radio amateur on the messages map, and a right-click on a message, lead to QRZ.com and PSK Reporter.
 - A click on a message no longer hides all the others. It shows its station on the map, whose card has Only Its Messages for when that is wanted.
 - Messages read from FT8, WSPR, packet radio and the other digital modes are kept for 90 days, whatever the time for recordings: they are text and take almost no room. Their list can also show the last week.
 - Scan Bookmarks, on the Bookmarks page: the receiver goes round your bookmarks where people talk and records whoever does, like the memory scan of a scanner. Under Where to Listen, the voices can also be kept to the bookmarks while the receiver takes turns.

@@ -38,6 +38,23 @@ enum CallSign {
         for n in stride(from: min(3, c.count), through: 1, by: -1) { if let r = countries[String(c.prefix(n))] { return r } }
         return nil
     }
+    /// A radio amateur's call as the databases know it: without what portable stations add, and without the number
+    /// after a dash that packet radio uses for one station's several devices. Nil for what isn't a radio amateur's call.
+    static func base(_ call: String) -> String? {
+        var c = call.uppercased().trimmingCharacters(in: .whitespaces)
+        if let dash = c.firstIndex(of: "-") { c = String(c[..<dash]) }
+        guard let longest = c.split(separator: "/").map(String.init).max(by: { $0.count < $1.count }) else { return nil }
+        c = longest
+        guard c.range(of: "^[A-Z0-9]{1,3}[0-9][A-Z0-9]{0,3}[A-Z]$", options: .regularExpression) != nil, c.range(of: "^[A-R]{2}[0-9]{2}([A-X]{2})?$", options: .regularExpression) == nil, region(c) != nil else { return nil }
+        return c
+    }
+    /// Where to read more about a radio amateur: who holds the call, at QRZ.com, and where its signals were heard in
+    /// the last day, at PSK Reporter. They open in the browser, and only when somebody clicks them.
+    static func lookups(_ call: String) -> [(name: String, url: URL)] {
+        guard let c = base(call) else { return [] }
+        return [("QRZ.com", "https://www.qrz.com/db/\(c)"), ("PSK Reporter", "https://pskreporter.info/pskmap.html?preset&callsign=\(c)&txrx=tx&timerange=86400")]
+            .compactMap { n, u in URL(string: u).map { (n, $0) } }
+    }
     /// As it goes into a sentence, after “from”.
     static func country(_ call: String) -> String? {
         guard let r = region(call), let name = Locale.english.localizedString(forRegionCode: r) else { return nil }

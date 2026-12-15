@@ -33,6 +33,10 @@ struct SettingsView: View {
                 Toggle("Receive the newest map four times a day", isOn: $model.watchesMaps)
                 Text("The German weather service sends maps to ships by short-wave fax. The app takes the one with highs, lows and fronts over the North Atlantic and Europe, at \(WeatherMaps.mainTimes.map { $0.formatted(date: .omitted, time: .shortened) }.formatted()). Each takes twenty minutes, and nothing else is received meanwhile. While you use the receiver for something else, or a page keeps it, the map has to wait. It comes only if Satellites and pictures are switched on in the receiver’s plan.").font(.callout).foregroundStyle(.secondary)
             }
+            Section("Planes") {
+                Toggle("Look up the planes you open", isOn: $model.looksUpPlanes)
+                Text("The receiver hears a plane’s number, call sign, position, height and speed. Its type, registration, owner, route and a photo come from adsbdb.com, adsb.lol and Planespotters.net, only for the plane you open, and are kept for an hour. These sites learn which plane you looked at and your internet address. Since the plane is near you, that tells them roughly where you are.").font(.callout).foregroundStyle(.secondary)
+            }
             Section("Fresh lists") {
                 Toggle("Get them once a day", isOn: $model.getsLists)
                 Text("The orbits of satellites change from day to day, and other lists now and then: which satellites work, where the beacons for aircraft are, and when famous stations are on the air. The app gets them from sdrspy.com, or the orbits from celestrak.org if that doesn’t answer. It sends nothing about you or what you receive. New beacons count from the next start on.").font(.callout).foregroundStyle(.secondary)
