@@ -61,7 +61,8 @@ Names come from the band plan for Europe (ITU Region 1), so they say what a freq
 | Landing beams (ILS) | Which side of the runway line you are on | Generated signals |
 | DCF77 clock | Time and date, added up over several minutes when it is weak. You see every bit, what it counts, which ones were misheard, and how far this Mac’s clock is off, in thousandths of a second. | Generated signals |
 | RWM time signal, Moscow | The beginning of the minute, what is sent when, and how far the Earth has drifted from the atomic clocks, and its pulses next to this Mac’s clock, with the difference in thousandths of a second. It doesn’t send the time of day. | Generated signals |
-| Ham radio repeaters | The call sign they send in Morse code, their low tone (CTCSS), and keys pressed on a radio (DTMF) | Generated signals with noise and voices |
+| Ham radio repeaters | The call sign they send in Morse code, their low tone (CTCSS), and keys pressed on a radio (DTMF). Without a call sign, a repeater is known by how each turn ends: its carrier stays on for a moment, while a radio stops at once. | Generated signals with noise and voices |
+| Digital voice: DMR, D-STAR, Yaesu System Fusion | Which kind it is, from the pattern each sends at fixed moments. For DMR, whether a repeater or a radio sends it, and the colour code. For D-STAR, the repeater, who speaks and their text. The voices can't be played: their code belongs to one company. | Generated signals with noise, not yet on the air |
 | Aircraft positions (ADS-B, 1090 MHz) | Flight number, kind, height, speed and place of each aircraft, on a map. Needs an RTL-SDR. | On the air, published messages and generated signals |
 | Ship positions (AIS) | Name, kind, speed, destination and place of each ship, on a map. Not for navigation. | Published messages and generated signals |
 | Navy transmitters on very long waves | Whether it really is one. The messages are encrypted. | On the air |

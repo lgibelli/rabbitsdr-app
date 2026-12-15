@@ -2,7 +2,7 @@ import Accelerate
 import Foundation
 
 /// Hears what a repeater sends besides the voices: its call sign in Morse code, a low tone that receivers use to tell
-/// it from others, and the keys somebody presses to control it.
+/// it from others, and the keys somebody presses to control it. Also how each transmission ends, and digital voice.
 final class RepeaterEar {
     /// Tones below the voice, in hertz, as they are set in every radio (CTCSS).
     static let tones = [67.0, 69.3, 71.9, 74.4, 77.0, 79.7, 82.5, 85.4, 88.5, 91.5, 94.8, 97.4, 100.0, 103.5, 107.2, 110.9, 114.8, 118.8, 123.0, 127.3, 131.8, 136.5, 141.3, 146.2, 151.4, 156.7, 159.8, 162.2, 165.5,
@@ -21,8 +21,13 @@ final class RepeaterEar {
     private var keys = ""
     func takeKeys() -> String? { defer { keys = "" }; return keys.isEmpty ? nil : keys }
 
+    let digital = DigitalEar()
+    /// DMR, D-STAR or Fusion, once their patterns have kept their rhythm for a moment.
+    var heard: DigitalVoice.Heard? { digital.heard }
+
     /// `x` at 48 kHz, straight from the receiver, with its lowest tones.
     func hear(_ x: [Float]) {
+        digital.hear(x)
         slow += low(x)
         while slow.count >= 1_000 { vote(Array(slow[..<1_000])); slow.removeFirst(1_000) }
         quick += mid(x)
@@ -133,7 +138,61 @@ final class RepeaterEar {
 
     /// Call signs read since the last time, one for each time it was sent. With `waiting`, everything heard so far is read first.
     func takeCalls(waiting: Bool) -> [String] {
-        if waiting { if unread > 0 { read() }; queue.sync {} }
+        if waiting { if unread > 0 { read() }; queue.sync {}; digital.finish() }
         return lock.withLock { defer { names = [] }; return names }
+    }
+
+    // MARK: How each transmission ends
+
+    /// A repeater keeps sending for a moment after somebody stops talking, in case the next one answers. A radio stops as soon
+    /// as its button is let go. For each transmission with a voice: seconds from the end of the voice to the end of the carrier.
+    private var tails: [Double] = []
+    private var carrier = false, gone = 0, levels: [Float] = []
+    private var memory: (Float, Float, Float, Float) = (0, 0, 0, 0)
+    func takeTails() -> [Double] { defer { tails = [] }; return tails }
+
+    /// Every 10 ms: the strength of the signal, that of the noise in the same width, and the sound.
+    func block(power: Float, quiet: Float, plain: [Float]) {
+        let on = power > quiet * (carrier ? 3 : 10)
+        guard on || carrier else { return }
+        if on {
+            if !carrier { carrier = true; levels = [] }
+            // A moment of fading is no end, but nobody knows what was said in it.
+            levels += [Float](repeating: .infinity, count: gone); gone = 0
+            levels.append(loudness(plain))
+            if levels.count > 12_000 { levels.removeFirst(6_000) }
+        } else {
+            gone += 1
+            if gone >= 30 { carrier = false; gone = 0; if let t = Self.tail(levels) { tails.append(t) } }
+        }
+    }
+    /// Above the low tone, where voices are: a high pass of 300 Hz.
+    private func loudness(_ x: [Float]) -> Float {
+        let w = 2 * Float.pi * 300 / Float(Rate.audio), a = (1 - w / 2) / (1 + w / 2)
+        var sum: Float = 0
+        for v in x {
+            // Two first-order steps.
+            let y1 = a * (memory.1 + v - memory.0), y2 = a * (memory.3 + y1 - memory.2)
+            memory = (v, y1, y1, y2)
+            sum += y2 * y2
+        }
+        return (sum / Float(max(1, x.count))).squareRoot()
+    }
+    /// How long the carrier stayed after the voice, if there was a voice. The voice ends where, looking back from the end,
+    /// a fifth of a second is loud again: a short beep of a repeater, or a crackle, doesn't count.
+    static func tail(_ levels: [Float]) -> Double? {
+        guard levels.count >= 150 else { return nil }
+        let quietest = levels.sorted()[levels.count / 10], limit = max(quietest * 4, quietest + 0.02)
+        let loud = levels.map { $0 > limit }
+        guard loud.count(where: \.self) >= 50 else { return nil }
+        var inWindow = loud.suffix(100).count(where: \.self), end = loud.count - 1
+        while end >= 100, inWindow < 22 {
+            if loud[end] { inWindow -= 1 }
+            if loud[end - 100] { inWindow += 1 }
+            end -= 1
+        }
+        guard inWindow >= 22 else { return nil }
+        while !loud[end] { end -= 1 }
+        return Double(loud.count - 1 - end) * 0.01
     }
 }

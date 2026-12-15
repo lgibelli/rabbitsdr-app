@@ -198,6 +198,10 @@ final class DemoSource: RadioSource {
         .init(hz: 145_650_000, mode: .nfm, level: -66, tone: 600, every: 18, lasts: 12, text: "Q0DEMO", speech: "Hello from the demo repeater. This conversation is made up by your Mac, over.", low: 88.5, rest: 120),
         .init(hz: 156_800_000, mode: .nfm, level: -64, tone: 600, every: 31, lasts: 8, speech: "All ships, all ships. This is only a demonstration. There is no sea behind this message."),
         .init(hz: 145_725_000, mode: .nfm, level: -74, tone: 500),
+        // A repeater that never says its name, and is known by how each turn ends. Two digital ones.
+        .init(hz: 145_700_000, mode: .nfm, level: -64, tone: 0, every: 13, lasts: 8.5, speech: "This repeater never says its name. Listen to how my turn ends, over.", low: 71.9, rest: 90),
+        .init(hz: 145_775_000, mode: .nfm, level: -62, tone: 0, every: 24, lasts: 12, data: .dmr),
+        .init(hz: 145_612_500, mode: .nfm, level: -63, tone: 0, every: 20, lasts: 10, data: .dstar),
         .init(hz: 137_900_000, mode: .lrpt, level: -74, tone: 0, every: 420, lasts: 160),
     ]
     private var centre = 100e6
@@ -336,7 +340,7 @@ final class DemoSource: RadioSource {
 
 /// Digital transmissions for the demo. Callsigns starting with Q belong to no country, and the positions are in the empty ocean at 0° north, 0° east.
 enum DemoData: Equatable {
-    case ft8, wspr, psk, rtty, picture, map, packet, clock, pulses
+    case ft8, wspr, psk, rtty, picture, map, packet, clock, pulses, dmr, dstar
     case beacon(bearing: Double)
     case teletype(Teletype.Kind)
 
@@ -373,6 +377,9 @@ enum DemoData: Equatable {
             return Self.pick(p, utc.truncatingRemainder(dividingBy: 50) * Self.rate)
         case .map:
             return Self.paper.level(at: utc.truncatingRemainder(dividingBy: Self.mapEvery)).map { (1, 2 * .pi * (1_900 + 425 * (2 * $0 - 1))) } ?? (0, 0)
+        case .dmr, .dstar:
+            let w = self == .dmr ? Self.dmrWave : Self.dstarWave
+            return (1, 2 * .pi * Double(w[Int(utc * Rate.audio) % w.count]))
         case .packet:
             let t = utc.truncatingRemainder(dividingBy: 7) * Rate.audio, x = Self.packets[Int(utc / 7) % Self.packets.count]
             return Int(t) < x.count ? (1, 2 * .pi * 3_000 * Double(x[Int(t)])) : (0, 0)
@@ -447,6 +454,9 @@ enum DemoData: Equatable {
         for (text, hz, level) in slot { for (i, v) in FT8.sound(text, hz: hz).enumerated() where i < mix.count { mix[i] += v * level * 0.5 } }
         return sideband(mix, rate: FT8.rate)
     }
+    /// Digital voice, in hertz away from the middle. The DMR repeater's turns repeat after 2.4 s, the D-STAR transmission after 2.7 s.
+    private static let dmrWave = DigitalVoice.deviation(DigitalVoice.dmrRepeater(colour: 1, bursts: 80), kind: .dmr)
+    private static let dstarWave = DigitalVoice.deviation(DStar.bits(header: .init(flags: [0x40, 0, 0], second: "Q0DEMO G", first: "Q0DEMO B", me: "Q1NOT", note: "DEMO"), note: "Made up, not on air", superframes: 6), kind: .dstar)
     private static let mapEvery = 480.0
     private static let paper = DemoMap()
     /// Real maps take up to twenty minutes. This one is sent twice as fast and has fewer lines.

@@ -60,12 +60,13 @@ struct HowItWorks: Equatable {
         if mark?.isClock == true { return name.hasPrefix("RWM") ? rwm : clock }
         if name.hasPrefix("Standard time") { return standard }
         if band?.category == .cb { return citizens }
+        if s.digital != nil { return digitalVoice }
         switch s.mode {
         case .lrpt: return weatherSatellite
         case .wfm: return radio
         case .cw: return morse
         case .usb, .lsb: return sideband
-        case .nfm: return band?.isRepeaters == true || s.category == .ham && s.station != nil ? repeater : narrow
+        case .nfm: return band?.isRepeaters == true || s.category == .ham && (s.station != nil || s.text?.hasPrefix("Repeater") == true) ? repeater : narrow
         case .am:
             // Channels are 50 kHz apart. Up to 112 MHz, those with an odd tenth of a megahertz belong to runways.
             if (108e6..<111.975e6).contains(s.hz), Int((s.hz / 50_000).rounded()) / 2 % 2 == 1 { return landing }
@@ -304,7 +305,14 @@ struct HowItWorks: Equatable {
 
         By law a repeater has to say who it is. Most do it every few minutes with their call sign in Morse code.
         """,
-        reading: "The app looks at these frequencies more often than at others, and stays until nobody has answered for half a minute. It measures the low tone once a second and compares it with the 50 usual ones. It shows a call sign only after reading the same one twice. If somebody presses keys on their radio to control the repeater, it writes those down too.")
+        reading: "The app looks at these frequencies more often than at others, and stays until nobody has answered for half a minute. It measures the low tone once a second and compares it with the 50 usual ones. It shows a call sign only after reading the same one twice. If somebody presses keys on their radio to control the repeater, it writes those down too.\n\nSome repeaters never send their call sign where the app happens to listen. Then it watches how each turn ends. When somebody lets go of the button on a radio, the radio stops sending at once. A repeater goes on sending for a second or more, in case the next one answers. After three turns that end like that, the app calls it a repeater.")
+    static let digitalVoice = HowItWorks(name: "Digital voice", kind: "DMR, D-STAR or Fusion: a voice sent as numbers",
+        idea: """
+        These radios don't send the voice itself. They send numbers that describe it, 4,800 symbols a second. On an ordinary radio that sounds like a hoarse buzz. A radio of the same kind turns the numbers back into a voice. The code for that, called AMBE, belongs to one company, so the app doesn't play it.
+
+        Three kinds are used on the ham bands. DMR comes from radios for businesses and fits two conversations on one frequency, taking turns of 30 thousandths of a second each. D-STAR was designed by Japanese radio amateurs, and Fusion by Yaesu, a maker of radios. Many of these repeaters are connected over the internet, so the person speaking may be on another continent.
+        """,
+        reading: "Each kind sends a fixed pattern at fixed moments: DMR every 30 thousandths of a second, Fusion every tenth and D-STAR every 0.42 seconds. The app looks for these patterns and only believes them when they keep their rhythm. DMR uses one pattern for repeaters and another for radios. Next to it comes a colour code from 0 to 15, which keeps neighbouring repeaters apart. D-STAR slowly sends call signs and a short text alongside the voice, and the app reads them.")
     static let dab = HowItWorks(name: "DAB, digital radio", kind: "1,536 carriers side by side",
         idea: "One block carries a dozen or more stations at once, as data on 1,536 thin carriers, 1.5 MHz wide together.", reading: "That is wider than the app can take in at once, so it can’t play it.")
 
@@ -319,7 +327,7 @@ struct HowItWorks: Equatable {
     /// Everything the app can explain, for the page where it's all together.
     static let groups: [(name: String, all: [HowItWorks])] = [
         ("The air and the receiver", [reach, plan, finding, ownTone]),
-        ("Voices and radio stations", [radio, broadcast, dab, narrow, citizens, sideband, repeater, morse]),
+        ("Voices and radio stations", [radio, broadcast, dab, narrow, citizens, sideband, repeater, digitalVoice, morse]),
         ("Aircraft and ships", [planes, airband, airport, acars, vor, landing, beacon, ships, navtex]),
         ("Satellites and pictures", [orbits, weatherSatellite, sstv]),
         ("Messages and data", [ft8, ft4, wspr, psk31, rtty, packet, teletype, navy, unread]),

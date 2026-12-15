@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Recognises digital voice on the ham bands: DMR, D-STAR and Yaesu System Fusion. Each sends a fixed pattern at fixed moments, and the app checks that it keeps its rhythm. For DMR it also tells a repeater from radios talking to each other and reads the colour code, and for D-STAR the repeater’s call sign, who speaks and their text. The voices themselves can’t be played, and aren’t kept as conversations. Tried with generated signals, not on the air yet.
+- Recognises repeaters that never send their call sign where the app listens: after each turn their carrier stays on for a moment, waiting for an answer, while a radio stops at once. Three such turns are enough.
 - A new order for the whole app: by how far the waves come. The sidebar has thermometers and tyres close by, then what comes in line of sight (local radio, aircraft, ships, satellites), then what comes from over the horizon (world radio, beacons and clocks). People talking and messages come from near and far. Everything about a subject is on its page. For aircraft that’s the map, the voices, the text messages and the beacons.
 - Today shows on one page the latest from each, and draws how its waves travel.
 - Now shows the diary, and beside it what the receiver does, how it shared the last ten minutes, and what it takes turns between. Switch off what doesn’t interest you, or let the receiver stay with one thing. Before, these switches were in three places.

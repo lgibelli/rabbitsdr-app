@@ -20,6 +20,8 @@ struct Signal: Identifiable, Codable, Equatable {
     var loop: Loop?
     /// What the transmission itself says it is: a station's name, a beacon's identifier.
     var station: String?
+    /// Digital voice, which the app recognises but can't play.
+    var digital: DigitalVoice.Kind?
     /// The latest text it sent, and when that was. Something may be on the air again later without anything readable in it.
     var text: String? { didSet { said = text == nil ? nil : Date() } }
     private(set) var said: Date?

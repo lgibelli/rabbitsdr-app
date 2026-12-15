@@ -94,11 +94,11 @@ struct DetailView: View {
 
     // MARK: The repeater
 
-    private func isRepeater(_ s: Signal, _ r: Recording?) -> Bool { BandPlan.band(at: s.hz)?.isRepeaters == true || r?.tone != nil || r?.keys != nil }
+    private func isRepeater(_ s: Signal, _ r: Recording?) -> Bool { BandPlan.band(at: s.hz)?.isRepeaters == true || r?.tone != nil || r?.keys != nil || model.channel(of: s).map { $0.isRepeater || $0.digital != nil } == true }
     @ViewBuilder private func repeater(_ s: Signal, _ r: Recording?) -> some View {
-        let c = model.channel(of: s), call = c?.call, tone = r?.tone ?? c?.tone
-        if isRepeater(s, r), call != nil || tone != nil || r?.keys != nil {
-            part("What the repeater itself sent") {
+        let c = model.channel(of: s), call = c?.call, tone = r?.tone ?? c?.tone, ending = c?.ending, digital = c?.digital
+        if isRepeater(s, r), call != nil || tone != nil || r?.keys != nil || ending != nil || digital != nil {
+            part(digital.map { $0.repeater == false ? "What the radios sent besides the voice" : "What the repeater sent besides the voice" } ?? "What the repeater itself sent") {
                 Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 14, verticalSpacing: 6) {
                     if let call {
                         GridRow {
@@ -107,6 +107,18 @@ struct DetailView: View {
                         }
                     }
                     if let tone { GridRow { Text("Its low tone (CTCSS)").foregroundStyle(.secondary); Text(String(format: "%.1f Hz all the time, too low to notice", tone)).fixedSize(horizontal: false, vertical: true) } }
+                    if let digital {
+                        GridRow { Text("Digital voice").foregroundStyle(.secondary); Text(digital.kind.full + (digital.repeater == true ? ", sent by a repeater" : digital.repeater == false ? ", sent from radio to radio" : "")).fixedSize(horizontal: false, vertical: true) }
+                        if let colour = digital.colour { GridRow { Text("Colour code").foregroundStyle(.secondary); Text("\(colour), so radios set to another colour ignore it").fixedSize(horizontal: false, vertical: true) } }
+                        if let via = digital.via { GridRow { Text("Repeater").foregroundStyle(.secondary); Text(via).fontWeight(.semibold).textSelection(.enabled) } }
+                        if let speaker = digital.speaker { GridRow { Text("Last speaker").foregroundStyle(.secondary); Text(speaker).textSelection(.enabled) } }
+                        if let note = digital.note { GridRow { Text("Their text").foregroundStyle(.secondary); Text(note).textSelection(.enabled) } }
+                    }
+                    switch ending {
+                    case .lingers(let seconds)?: GridRow { Text("How each turn ends").foregroundStyle(.secondary); Text("The carrier stays on \(Channel.seconds(seconds)) after the voice stops, waiting for the next one to answer. A radio would stop at once.").fixedSize(horizontal: false, vertical: true) }
+                    case .stops?: GridRow { Text("How each turn ends").foregroundStyle(.secondary); Text("The carrier stops as soon as the voice does, so people here talk radio to radio, without a repeater.").fixedSize(horizontal: false, vertical: true) }
+                    case nil: EmptyView()
+                    }
                     if let keys = r?.keys { GridRow { Text("Keys pressed on a radio").foregroundStyle(.secondary); Text(keys).monospaced() } }
                 }
             }

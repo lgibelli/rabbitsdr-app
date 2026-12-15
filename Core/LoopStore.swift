@@ -108,6 +108,7 @@ final class LoopTap {
         guard signal.mode != .lrpt else { open = true; return y }       // nothing to hear
         let always = signal.mode == .wfm || signal.mode == .usb && signal.category.isData || signal.mode == .cw
         hang = demodulator.power > quiet * 3 ? 50 : max(0, hang - 1)   // stays open half a second after speech
+        ear?.block(power: demodulator.power, quiet: quiet, plain: demodulator.plain)
         open = always || hang > 0
         // Evening out the loudness would lift the noise in every pause, so Morse code is read from the sound before that.
         if let morse { morse.text.hear(morse.reduce(demodulator.plain)) }

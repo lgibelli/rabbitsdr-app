@@ -387,10 +387,16 @@ final class Scanner {
             if calls[k]![call]! >= 2 { c.call = call }
         }
         if let t = ear.tone { c.tone = t }
-        guard c.call != nil || c.tone != nil else { return }
+        let tails = ear.takeTails()
+        if !tails.isEmpty { c.tails = Array(((c.tails ?? []) + tails).suffix(9)) }
+        if let h = ear.heard { c.digital = h.adding(c.digital) }
+        guard let text = c.summary else { if !tails.isEmpty { channels[k] = c }; return }
         channels[k] = c
-        if let call = c.call { s.station = call }
-        if s.category == .ham { s.learnText((c.call != nil ? "Repeater" : "Ham radio") + (c.tone.map { String(format: ", sends a low tone of %.1f Hz", $0) } ?? "")) }
+        if let call = c.call { s.station = call } else if let via = c.digital?.via { s.station = via }
+        s.digital = c.digital?.kind
+        // A buzz that looked like nothing in particular turned out to be people talking.
+        if s.digital != nil, BandPlan.band(at: s.hz)?.category == .ham { s.category = .ham }
+        if s.category == .ham { s.learnText(text) }
     }
     private var calls: [Int: [String: Int]] = [:]
 

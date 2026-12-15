@@ -87,6 +87,38 @@ struct Channel: Codable, Identifiable, Equatable {
     var endless = 0
     /// Of a repeater: what it calls itself, and the low tone it sends all the time.
     var call: String?, tone: Double?
+    /// For the last transmissions: how long the carrier stayed on after the voice, in seconds.
+    var tails: [Double]?
+    /// DMR, D-STAR or Fusion, and what they said about themselves.
+    var digital: DigitalVoice.Heard?
+
+    /// How transmissions here end. A repeater waits a moment for the next one to speak, and a radio stops at once.
+    enum Ending: Equatable { case lingers(Double), stops }
+    var ending: Ending? {
+        guard let t = tails, t.count >= 3 else { return nil }
+        let long = t.filter { $0 >= 0.9 }.sorted(), short = t.count { $0 < 0.5 }
+        if long.count * 4 >= t.count * 3 { return .lingers(long[long.count / 2]) }
+        return short * 4 >= t.count * 3 ? .stops : nil
+    }
+    var isRepeater: Bool { call != nil || digital?.repeater == true || ending.map { if case .lingers = $0 { true } else { false } } == true }
+    /// In a few words, for the list of signals.
+    var summary: String? {
+        if let digital { return digital.summary }
+        guard call != nil || tone != nil || ending != nil else { return nil }
+        var parts = [isRepeater ? "Repeater" : "Ham radio"]
+        switch ending {
+        case .lingers(let s)? where call == nil: parts.append("its carrier stays on \(Self.seconds(s)) after each turn")
+        case .stops? where call == nil: parts.append("talking directly, without a repeater")
+        default: break
+        }
+        if let tone { parts.append(String(format: "sends a low tone of %.1f Hz", tone)) }
+        return parts.joined(separator: ", ")
+    }
+    /// To the nearest half second.
+    static func seconds(_ s: Double) -> String {
+        let h = (s * 2).rounded() / 2
+        return "about " + (h == h.rounded() ? "\(Int(h))" : String(format: "%.1f", h)) + (h == 1 ? " second" : " seconds")
+    }
     /// How many transmissions were received here and how long they took together, when the last one ended, and since when they're counted.
     private(set) var transmissions: Int?, airtime: Double?, lastUse: Date?, counted: Date?
 
@@ -318,7 +350,8 @@ final class Follower {
         if let pause = course.add(open: tap.open) { if pause > 1 { tap.pause(0.35); pauses.append((heard, Int(0.35 * LoopStore.rate))) } }
         else if course.parts > 0, abs(course.closedFor - 0.2) < 0.005 { detector.settle() }
     }
-    var speaks: Bool { detector.talks }
+    /// Digital voice can't be played, so it's never kept, whatever it sounds like.
+    var speaks: Bool { detector.talks && tap.ear?.heard == nil }
 
     /// The parts of the sound worth keeping, as sample numbers: where somebody speaks, and a little before and after.
     /// A carrier that stays on, or a noise on the same frequency, can keep the sound open for minutes after the last word.
