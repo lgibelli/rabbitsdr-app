@@ -38,12 +38,13 @@ struct ContentView: View {
         // Until a choice is made nothing is recorded, and the question comes back at the next start.
         .sheet(isPresented: Binding { !model.isDemo && model.recordingChoice == nil } set: { _ in }) { LawNotice { model.chooseRecording($0) } }
         // Listening live stops everything else, which isn't obvious the first time.
+        .sheet(isPresented: Binding { model.backToScanning != nil } set: { if !$0, model.backToScanning != nil { model.answerLongLive(.thisTime) } }) { LongLiveSheet() }
         .confirmationDialog("Listening live stops the scanning", isPresented: Binding { model.asksLive != nil } set: { if !$0 { model.stayScanning(warnAgain: !livesWithoutWarning) } },
                             presenting: model.asksLive) { s in
             Button("Listen Live") { model.goLive(s, warnAgain: !livesWithoutWarning) }
             Button("Cancel", role: .cancel) { model.stayScanning(warnAgain: !livesWithoutWarning) }
         } message: { s in
-            Text("While you listen to \(megahertz(s.hz)), the receiver can’t pick up anything on other frequencies: no planes, ships, voices, messages or sensors. It stays like this until you go back to scanning.")
+            Text("While you listen to \(megahertz(s.hz)), the receiver can’t pick up anything on other frequencies: no planes, ships, voices, messages or sensors. It stays like this until you go back to scanning" + (model.longLive == .stay ? "." : model.longLive == .goBack ? ", or for five minutes at most." : ". After five minutes it asks, and goes back by itself a minute later."))
         }
         .dialogSuppressionToggle(isSuppressed: $livesWithoutWarning)
     }
@@ -687,5 +688,29 @@ struct WaterfallView: View {
             .help("Click a bright streak to hear it")
         }
         .accessibilityLabel("Waterfall of the signals around \(megahertz(signal.hz))")
+    }
+}
+
+/// After five minutes live: the receiver goes back to scanning in a minute, unless told to stay. It closes by itself.
+private struct LongLiveSheet: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            TimelineView(.periodic(from: .now, by: 1)) { t in
+                let left = max(0, Int((model.backToScanning ?? t.date).timeIntervalSince(t.date).rounded(.up)))
+                Text("Going back to scanning in \(left) s").font(.title2.weight(.semibold)).monospacedDigit()
+            }
+            Text("You have been listening live" + (model.current.map { " to \(megahertz($0.hz))" } ?? "") + " for five minutes. Meanwhile the receiver picks up nothing else: no planes, ships, voices, messages or sensors. Keep listening live?")
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                Button("Always") { model.answerLongLive(.always) }.help("Keep listening, and never ask again")
+                Button("This Time") { model.answerLongLive(.thisTime) }.keyboardShortcut(.defaultAction).help("Keep listening, and ask again the next time you listen live")
+                Button("For Today") { model.answerLongLive(.today) }.help("Keep listening, and don’t ask again until tomorrow")
+                Button("Never") { model.answerLongLive(.never) }.help("Go back to scanning now, and from now on after five minutes without asking")
+            }
+            Text("You can change this again in Settings, under Receiver.").font(.callout).foregroundStyle(.secondary)
+        }
+        .padding(22).frame(width: 440)
     }
 }

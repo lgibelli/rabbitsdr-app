@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- After five minutes of listening live, a window says that the receiver goes back to scanning in a minute, counting down, and then closes and does so. Always, This Time and For Today keep listening, the first for good, the last until tomorrow; Never goes back at once and from then on without asking. Settings, under Receiver, has the same choice.
 - While you listen live, the page no longer jumps up and down. The strength beside the meter broke onto a second line whenever it reached 10 dB, which made the strip taller and pushed everything below it down. Where room is short, the station's name now gives way first and Back to Scanning shows only its icon.
 - Repeat is off when something starts playing, also for the last minute of a signal, which used to repeat. Each group of the sidebar remembers whether you last had it on or off for its recordings. Play All always starts with it off, so that it goes on to the next.
 - CB radio finds out whether a channel is AM or FM also when it arrives only about four times stronger than the noise, where it used to need ten. It measures the part of the signal at right angles to the carrier, which noise moves just as much as the strength, instead of the phase, which slips by whole turns in weak signals. Until a voice has shown which, the channel says "FM or AM?" instead of the band plan's guess.

@@ -9,6 +9,13 @@ struct SettingsView: View {
         Form {
             Section("Receiver") {
                 Text("What it takes turns between is lit in the sidebar. Each row has a switch: off, the receiver leaves it out and the row fades. Each page says whether the receiver comes there, and can let it stay.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Picker("After five minutes live", selection: $model.longLive) {
+                    Text("Ask, then go back to scanning").tag(AppModel.LongLive.ask)
+                    Text("Keep listening").tag(AppModel.LongLive.stay)
+                    Text("Go back to scanning").tag(AppModel.LongLive.goBack)
+                }
+                Text(model.longLive == .ask && model.staysLiveToday ? "Today it keeps listening, as you chose. Tomorrow it asks again." : "While you listen live, the receiver picks up nothing else. After five minutes it can say so and go back to scanning a minute later, unless you keep listening.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Section("Recordings") {
                 Toggle("Record conversations and write down what is said", isOn: Binding(get: { model.recordingChoice == true }, set: { model.chooseRecording($0) }))

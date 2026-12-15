@@ -21,7 +21,7 @@ final class AppModel {
     private(set) var level: (snr: Float, open: Bool) = (0, false)
 
     private(set) var current: Signal?
-    private(set) var playing: Playing? { didSet { if playing != nil { replay.stop() } else if oldValue != nil { still?.since = Date() }; if oldValue == .live, playing != .live { settle() } } }
+    private(set) var playing: Playing? { didSet { if playing != nil { replay.stop() } else if oldValue != nil { still?.since = Date() }; if oldValue == .live, playing != .live { settle(); endedLive() } } }
     /// What the column on the right is about. It stays there when the sound has stopped.
     private(set) var picked: Signal?
     /// Nil if it's about the signal itself and not about one of its recordings.
@@ -478,6 +478,53 @@ final class AppModel {
         if !warnAgain { UserDefaults.standard.set(true, forKey: "livesWithoutWarning") }
         asksLive = nil
     }
+    // MARK: Long live
+
+    /// After five minutes live the receiver goes back to scanning, a minute after saying so, unless told to stay.
+    enum LongLive: String, CaseIterable { case ask, stay, goBack }
+    static let liveLimit = 300.0, liveWarning = 60.0
+    var longLive = LongLive(rawValue: UserDefaults.standard.string(forKey: "longLive") ?? "") ?? .ask {
+        didSet { UserDefaults.standard.set(longLive.rawValue, forKey: "longLive") }
+    }
+    /// The answer For Today, kept as the day it was given.
+    var staysLiveToday: Bool {
+        get { _ = longLiveChanged; return (UserDefaults.standard.object(forKey: "liveStaysOn") as? Date).map(Calendar.current.isDateInToday) ?? false }
+        set { UserDefaults.standard.set(newValue ? Date() : nil, forKey: "liveStaysOn"); longLiveChanged.toggle() }
+    }
+    /// So that Settings sees `staysLiveToday` change.
+    private var longLiveChanged = false
+    /// When the receiver goes back to scanning, while it says so.
+    private(set) var backToScanning: Date?
+    @ObservationIgnored private var liveSince: Date?
+    @ObservationIgnored private var staysThisTime = false
+    @ObservationIgnored private var liveClock: Timer?
+    enum LiveAnswer { case always, thisTime, today, never }
+    func answerLongLive(_ a: LiveAnswer) {
+        backToScanning = nil
+        switch a {
+        case .always: longLive = .stay
+        case .thisTime: staysThisTime = true
+        case .today: staysLiveToday = true
+        case .never: longLive = .goBack; stopPlaying()
+        }
+    }
+    private func startedLive() {
+        liveSince = Date(); staysThisTime = false; backToScanning = nil
+        liveClock?.invalidate()
+        liveClock = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.checkLongLive() } }
+    }
+    private func endedLive() { liveClock?.invalidate(); liveClock = nil; liveSince = nil; backToScanning = nil }
+    private func checkLongLive() {
+        guard playing == .live, let since = liveSince else { return endedLive() }
+        if let b = backToScanning { if Date() >= b { backToScanning = nil; stopPlaying() }; return }
+        guard Date().timeIntervalSince(since) >= Self.liveLimit, !staysThisTime, !staysLiveToday else { return }
+        switch longLive {
+        case .stay: staysThisTime = true
+        case .goBack: stopPlaying()
+        case .ask: backToScanning = Date().addingTimeInterval(Self.liveWarning)
+        }
+    }
+
     /// Back to the last frequency listened to live.
     func goBackLive() { if let t = lastTuned { listen(hz: t.hz, mode: t.mode) } }
     var canGoBackLive: Bool { lastTuned.map { canListen(hz: $0.hz) } ?? false }
@@ -488,6 +535,7 @@ final class AppModel {
         guard s.playable, running else { return }
         if playing != .live, warnsLive { asksLive = s; return }
         lastTuned = Tuned(hz: s.hz, mode: s.mode)
+        if playing != .live { startedLive() }      // tuning elsewhere while live doesn't start the five minutes again
         pickedID = nil
         current = s
         picked = s

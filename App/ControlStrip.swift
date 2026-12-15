@@ -210,7 +210,7 @@ private struct LiveTuner: View {
                         back.labelStyle(.iconOnly)
                     }
                 }
-                Text("Nothing else is received while you listen: no planes, ships, voices, messages or sensors. It stays here until you go back to scanning.")
+                Text("Nothing else is received while you listen: no planes, ships, voices, messages or sensors. It stays here until you go back to scanning" + (model.longLive == .stay || model.staysLiveToday ? "." : model.longLive == .goBack ? ", or for five minutes at most." : ", or asks after five minutes."))
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             .onAppear { typed = mhz(s.hz) }
