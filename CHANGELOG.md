@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The app opens on Now. In the Go menu, Now is ⌘1 and Today ⌘2, as in the sidebar.
 - DAB digital radio, with an RTL-SDR: when the receiver takes its turn at radio stations, it stays with one DAB block for up to 25 seconds and reads the name of the block, of each station, and what DAB+ stations say is playing. A block in the list opens to show them. The sound isn't played: DAB+ uses a kind of AAC that macOS can't decode.
 - After five minutes of listening live, a window says that the receiver goes back to scanning in a minute, counting down, and then closes and does so. Always, This Time and For Today keep listening, the first for good, the last until tomorrow; Never goes back at once and from then on without asking. Settings, under Receiver, has the same choice.
 - While you listen live, the page no longer jumps up and down. The strength beside the meter broke onto a second line whenever it reached 10 dB, which made the strip taller and pushed everything below it down. Where room is short, the station's name now gives way first and Back to Scanning shows only its icon.

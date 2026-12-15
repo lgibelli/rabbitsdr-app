@@ -29,7 +29,8 @@ final class AppModel {
     var pickedRecording: Recording? { pickedID.flatMap { id in recordings.first { $0.id == id } } }
     func pick(_ s: Signal?) { if s == nil, playing != nil { stopPlaying() }; picked = s; pickedID = nil }
 
-    var page: Page? = .today { didSet { if page != oldValue { sought = nil; goal = nil; if playing == nil { pick(nil) }; arrangeAgain() } } }
+    /// The app opens on what is happening now.
+    var page: Page? = .now { didSet { if page != oldValue { sought = nil; goal = nil; if playing == nil { pick(nil) }; arrangeAgain() } } }
     var subject: Subject? { if case .subject(let s) = page { s } else { nil } }
 
     /// What the receiver is doing, in one line.

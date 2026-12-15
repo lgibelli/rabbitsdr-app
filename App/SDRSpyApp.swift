@@ -20,7 +20,7 @@ struct SDRSpyApp: App {
         .defaultLaunchBehavior(.presented)      // also when it was closed the last time
         .commands {
             CommandMenu("Go") {
-                ForEach(Array([("Today", AppModel.Page.today), ("Now", .now), ("People Talking", .subject(.people)), ("Bookmarks", .bookmarks), ("All Signals", .everything), ("How It Works", .howItWorks)].enumerated()), id: \.offset) { i, p in
+                ForEach(Array([("Now", AppModel.Page.now), ("Today", .today), ("People Talking", .subject(.people)), ("Bookmarks", .bookmarks), ("All Signals", .everything), ("How It Works", .howItWorks)].enumerated()), id: \.offset) { i, p in
                     Button(p.0) { model.page = p.1 }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
                 }
             }
