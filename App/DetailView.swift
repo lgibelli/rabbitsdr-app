@@ -96,7 +96,21 @@ struct DetailView: View {
     // MARK: Digital radio
 
     @ViewBuilder private func stations(_ s: Signal) -> some View {
-        if s.band == Detector.dabBand {
+        if s.isDABStation {
+            if let playing = s.text, !playing.isEmpty {
+                part("What it says is playing") { Text(playing).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
+            }
+            part("Its block") {
+                let station = s.dabStation, all = s.ensemble?.stations.count ?? 1
+                let kind = [station?.plus.map { $0 ? "DAB+" : "the old DAB" }, station?.kbps.map { "\($0) kbit/s" }].compactMap { $0 }.joined(separator: ", ")
+                Text("One of \(all) stations on \(s.title)" + (s.ensemble?.name.map { ", which calls itself \($0)" } ?? "") + "." + (kind.isEmpty ? "" : " Sent as \(kind)."))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(s.playable
+                     ? "A block carries all its stations together on one frequency, 1.5 MHz wide. To play one, the receiver takes in the whole block and picks out this station’s part."
+                     : station?.plus == false ? "The old DAB codes its sound differently, and the app can’t play it." : "It isn’t known yet how this station is sent. That is read with the names.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        } else if s.band == Detector.dabBand {
             part("Its stations") {
                 if let e = s.ensemble, !e.stations.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
@@ -111,7 +125,7 @@ struct DetailView: View {
                             }
                         }
                     }
-                    Text((s.said.map { "Read at \(clock($0)). " } ?? "") + "What a station says is playing is its own text; not all send one, and the old DAB ones aren’t read. The sound can’t be played.")
+                    Text((s.said.map { "Read at \(clock($0)). " } ?? "") + "What a station says is playing is its own text; not all send one, and the old DAB ones aren’t read. Each station is listed on its own, where Tune In plays it.")
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text(model.receiver == .rtlsdr
@@ -230,7 +244,7 @@ private struct SoundView: View {
                 }
                 if !live, s.playable { Button("Tune In", systemImage: "antenna.radiowaves.left.and.right") { if let r = recording { model.listen(hz: r.hz, mode: r.mode) } else { model.listen(s) } }.disabled(!model.running).help("Go to this frequency and listen live") }
                 save(s)
-                if live { tuning(s) }
+                if live, !s.isDABStation { tuning(s) }
             }
             if live || plays {
                 HStack(spacing: 10) {
@@ -268,12 +282,15 @@ private struct SoundView: View {
     private func state(_ s: Signal) -> String {
         if playback == .live {
             if !model.level.open, s.mode == .nfm || s.mode == .am { return "Quiet now. You’ll hear the next transmission." }
+            if !model.level.open, s.isDABStation { return "Nothing comes through yet. If it stays silent, the block is too weak here: a better antenna helps." }
             return "Live, \(Int(max(0, model.level.snr))) dB above the noise"
         }
         if let r = recording { return "Recorded at \(r.start.formatted(date: Calendar.current.isDateInToday(r.start) ? .omitted : .abbreviated, time: .standard)), \(length(r.seconds)), \(Int(r.snr)) dB above the noise" }
         if let l = s.loop { return "The last \(length(l.seconds)) heard, until \(clock(l.recorded)), \(ago(l.recorded)). \(Int(s.snr)) dB above the noise." }
         if s.isAway { return "Not received lately. The bookmark stays." }
-        return "Last heard \(ago(s.lastSeen)), \(Int(s.snr)) dB above the noise. " + (s.isFMRadio ? "FM stations play all day, so they aren’t recorded. Tune In plays it live." : s.playable ? "There is no recording of it yet." : s.band == Detector.dabBand ? "DAB can’t be played." : "It’s too wide for this receiver to play.")
+        return "Last heard \(ago(s.lastSeen)), \(Int(s.snr)) dB above the noise. " + (s.isFMRadio ? "FM stations play all day, so they aren’t recorded. Tune In plays it live."
+                : s.isDABStation ? (s.playable ? "DAB stations play all day, so they aren’t recorded. Tune In plays it live." : "The app can’t play this one.")
+                : s.playable ? "There is no recording of it yet." : s.band == Detector.dabBand ? "Its stations are listed once the receiver has read them." : "It’s too wide for this receiver to play.")
     }
 }
 

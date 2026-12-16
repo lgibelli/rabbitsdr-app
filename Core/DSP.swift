@@ -123,7 +123,8 @@ final class Spectrum {
 }
 
 enum Mode: String, Codable, CaseIterable {
-    case wfm, nfm, am, usb, lsb, cw, lrpt, none
+    /// `dab` is one station of a DAB block, played from the whole block, not by a demodulator of its own.
+    case wfm, nfm, am, usb, lsb, cw, lrpt, dab, none
 
     var title: String {
         switch self {
@@ -134,6 +135,7 @@ enum Mode: String, Codable, CaseIterable {
         case .lsb: "LSB"
         case .cw: "CW"
         case .lrpt: "Weather picture"
+        case .dab: "DAB+"
         case .none: "Not playable"
         }
     }
@@ -146,6 +148,7 @@ enum Mode: String, Codable, CaseIterable {
         case .usb, .lsb: 2_700
         case .cw: 500
         case .lrpt: 115_000
+        case .dab: 1_536_000
         case .none: 0
         }
     }
@@ -171,12 +174,12 @@ final class Demodulator {
     private(set) var multiplex: [Float] = []
     /// The sound before its loudness is evened out, which is what decoders want.
     private(set) var plain: [Float] = []
-    /// AM only: strength of the signal within 12 kHz either side, wide enough for what navigation beacons send.
-    private(set) var envelope: [Float] = []
-    /// Weather satellites only: the whole signal at 192 kHz, its frequency at zero.
     /// Narrow FM only: what the FM detector gives before the filter for voices. Data sent at 4,800 symbols a second
     /// reaches 2.9 kHz, and that filter would smear one symbol into the next.
     private(set) var wide: [Float] = []
+    /// AM only: strength of the signal within 12 kHz either side, wide enough for what navigation beacons send.
+    private(set) var envelope: [Float] = []
+    /// Weather satellites only: the whole signal at 192 kHz, its frequency at zero.
     private(set) var baseband = IQ()
     /// Whether to measure `swing`, which costs a little.
     var measures = false
@@ -202,7 +205,7 @@ final class Demodulator {
         func pair(_ taps: [Float], by n: Int = 1) -> (FIR, FIR) { (FIR(taps, by: n), FIR(taps, by: n)) }
         let toAudio = lowpass(cutoff: 12_000, rate: Rate.radio, taps: 193)
         switch mode {
-        case .wfm, .none:
+        case .wfm, .none, .dab:
             mixer = Mixer(shift: offset, rate: Rate.radio)
             first = pair(lowpass(cutoff: 95_000, rate: Rate.radio, taps: 65), by: 4)
             channel = nil
@@ -258,7 +261,7 @@ final class Demodulator {
         case .lrpt:
             baseband = z
             return [Float](repeating: 0, count: x.count / 16)    // it sounds like noise, so it stays silent
-        case .wfm, .none:
+        case .wfm, .none, .dab:
             multiplex = discriminate(z, gain: Float(192_000 / (2 * Double.pi * 75_000)))
             var y = audio!(multiplex)
             smooth(&y, seconds: 50e-6)   // European de-emphasis

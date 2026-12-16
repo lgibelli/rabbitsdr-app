@@ -7,6 +7,8 @@ final class AppModel {
     enum Sort: String, CaseIterable { case strength = "Strength", frequency = "Frequency", recent = "Last heard", busy = "Transmissions" }
 
     private(set) var signals: [Signal] = []
+    /// What the lists show: the signals, but each DAB block whose stations have been read as a row for each station.
+    private(set) var rows: [Signal] = []
     private(set) var activity: Scanner.Activity = .stopped("") { didSet { if Job.of(activity) != turns.job || turns.isEmpty { turns.note(Job.of(activity), at: Date()) } } }
     /// Which job had the receiver when, in the last minutes.
     private(set) var turns = TurnLog()
@@ -37,7 +39,7 @@ final class AppModel {
     /// Whether the receiver scans by itself or somebody listens live. "Listening" is only ever said of the second.
     var mode: ReceiverMode {
         if !running { return .off }
-        if playing == .live, let c = current { return .live("\(megahertz(c.hz)) \(c.mode.title)") }
+        if playing == .live, let c = current { return .live(c.isDABStation ? "\(c.station ?? c.title), DAB+" : "\(megahertz(c.hz)) \(c.mode.title)") }
         return paused ? .paused : .scanning
     }
     /// What goes beside `mode`.
@@ -313,6 +315,7 @@ final class AppModel {
         messages = Message.adding(mail.newest(Self.messagesShown), to: []).list; picture = nil; satellite = nil; guidance = [:]; clock = nil; ticking = [:]
         project = demo ? ["OH2B": .init(at: Date().addingTimeInterval(-700), hz: 14.1e6, snr: 14, dashes: 3), "CS3B": .init(at: Date().addingTimeInterval(-690), hz: 14.1e6, snr: 9, dashes: 2), "4X6TU": .init(at: Date().addingTimeInterval(-3_100), hz: 21.15e6, snr: 6, dashes: 1), "ZS6DN": .init(at: Date().addingTimeInterval(-19_000), hz: 18.11e6, snr: 7, dashes: 2), "JA2IGY": .init(at: Date().addingTimeInterval(-260_000), hz: 14.1e6, snr: 4)] : ((try? JSONDecoder().decode([String: BeaconProject.Heard].self, from: Data(contentsOf: savedProject))) ?? [:])
         for i in signals.indices where signals[i].isOnlyText { signals[i].loop = nil }      // kept by an earlier version
+        rows = signals.flatMap(\.rows)
         said = demo ? [:] : ((try? JSONDecoder().decode([String: Said].self, from: Data(contentsOf: savedWords))) ?? [:])
         loops.removeAll(except: Set(signals.filter { !$0.isOnlyText }.map(\.id)))
         hf.clear()
@@ -431,16 +434,17 @@ final class AppModel {
 
     private func received(_ s: [Signal]) {
         signals = s.filter { !$0.isByHand }
+        rows = signals.flatMap(\.rows)
         tell { [signals, place] in $0.heard(signals, from: place, at: Date()) }
         if playing == nil, let still, Date().timeIntervalSince(still.since) > 120 { self.still = nil }
         let newest = signals.compactMap(\.loop?.recorded).max()
         if newest != lastSample { lastSample = newest; scribe.wake() }
         // What was tuned to by hand may turn out to be a signal that is in the list.
-        if let c = current, let fresh = s.first(where: { $0.id == c.id && (!c.isByHand || $0.hz == c.hz && $0.mode == c.mode) }) ?? (c.isByHand && playing == .live ? signals.nearest(to: c.hz, c.mode) : nil) {
+        if let c = current, let fresh = (s + rows.filter(\.isDABStation)).first(where: { $0.id == c.id && (!c.isByHand || $0.hz == c.hz && $0.mode == c.mode) }) ?? (c.isByHand && playing == .live ? signals.nearest(to: c.hz, c.mode) : nil) {
             if picked?.id == c.id { picked = fresh }
             current = fresh
         }
-        if let p = picked, let fresh = signals.first(where: { $0.id == p.id }) { picked = fresh }
+        if let p = picked, let fresh = rows.first(where: { $0.id == p.id }) ?? signals.first(where: { $0.id == p.id }) { picked = fresh }
         if Date().timeIntervalSince(lastSave) > 30 { save() }
     }
 
@@ -458,7 +462,7 @@ final class AppModel {
     // MARK: Listening
 
     /// Where Live goes: the last frequency listened to live.
-    struct Tuned: Codable, Equatable { var hz: Double, mode: Mode }
+    struct Tuned: Codable, Equatable { var hz: Double, mode: Mode, service: UInt32? = nil }
     /// The demo's frequencies are made up, so it keeps its own and forgets them.
     private(set) var lastTuned: Tuned? = AppModel.savedTuned {
         didSet { if !isDemo { UserDefaults.standard.set(lastTuned.flatMap { try? JSONEncoder().encode($0) }, forKey: "lastTuned") } }
@@ -527,15 +531,21 @@ final class AppModel {
     }
 
     /// Back to the last frequency listened to live.
-    func goBackLive() { if let t = lastTuned { listen(hz: t.hz, mode: t.mode) } }
-    var canGoBackLive: Bool { lastTuned.map { canListen(hz: $0.hz) } ?? false }
+    func goBackLive() {
+        guard let t = lastTuned else { return }
+        if t.mode == .dab { if let s = station(t) { listen(s) } } else { listen(hz: t.hz, mode: t.mode) }
+    }
+    var canGoBackLive: Bool { lastTuned.map { $0.mode == .dab ? station($0).map(canPlay) ?? false : canListen(hz: $0.hz) } ?? false }
+    private func station(_ t: Tuned) -> Signal? { rows.first { $0.service == t.service && abs($0.hz - t.hz) < 1_000 } }
+    /// DAB needs the whole block of 1.5 MHz at once, which only the RTL-SDR takes in.
+    func canPlay(_ s: Signal) -> Bool { s.playable && (s.mode != .dab || receiver == .rtlsdr) }
 
     func listen(_ s: Signal) {
         // A bookmark only stands in for a signal. What is received there belongs to a real one.
         if s.isAway { return listen(hz: s.hz, mode: s.mode) }
-        guard s.playable, running else { return }
+        guard canPlay(s), running else { return }
         if playing != .live, warnsLive { asksLive = s; return }
-        lastTuned = Tuned(hz: s.hz, mode: s.mode)
+        lastTuned = Tuned(hz: s.hz, mode: s.mode, service: s.service)
         if playing != .live { startedLive() }      // tuning elsewhere while live doesn't start the five minutes again
         pickedID = nil
         current = s
@@ -545,7 +555,7 @@ final class AppModel {
         waterfall.clear()
         applySound()
         speaker.startLive()
-        scanner?.listen(s.hz, s.mode)
+        scanner?.listen(s.hz, s.mode, service: s.service)
         keepStill { $0.signals.contains(s.id) || $0.bookmarks.contains(s.id) }
     }
 
@@ -565,8 +575,8 @@ final class AppModel {
         picked = s; pickedID = nil
         if s.loop == nil { listen(s) } else if playing == .loop, current?.id == s.id { stopPlaying() } else { playLoop(s) }
     }
-    /// A DAB block opens to show its stations, though it can't be played.
-    func canOpen(_ s: Signal) -> Bool { s.loop != nil || s.playable && running || s.band == Detector.dabBand }
+    /// A DAB block, or a station of it that can't be played, opens to show what was read.
+    func canOpen(_ s: Signal) -> Bool { s.loop != nil || canPlay(s) && running || s.band == Detector.dabBand }
 
     func playLoop(_ s: Signal) {
         let again = repeatsIn(Subject.of(s))
@@ -1190,19 +1200,19 @@ final class AppModel {
     /// How many signals there are of each subject, for all at once, because the list on the left shows them all.
     var counts: [Subject: Int] {
         var n: [Subject: Int] = [:]
-        for s in signals { let c = Subject.of(s); if isStrong(s, on: c), showsAll || isWorthListing(s) { n[c, default: 0] += 1 } }
+        for s in rows { let c = Subject.of(s); if isStrong(s, on: c), showsAll || isWorthListing(s) { n[c, default: 0] += 1 } }
         return n
     }
     /// What the dial shows.
-    func listed(_ c: Choice) -> [Signal] { signals.filter { c.fits($0) && isStrong($0, on: c.subject) && (showsAll || isWorthListing($0)) } }
+    func listed(_ c: Choice) -> [Signal] { rows.filter { c.fits($0) && isStrong($0, on: c.subject) && (showsAll || isWorthListing($0)) } }
     /// Everything that was received as a picture, newest first.
     var images: [Recording] { recordings.filter { $0.kind == .picture }.sorted { $0.start > $1.start } }
     /// The one that is coming in right now.
     var incoming: Picture? { picture.flatMap { $0.picture.progress < 1 && Date().timeIntervalSince($0.at) < 30 ? $0.picture : nil } }
     /// How many the list leaves out because there is nothing to hear or read.
-    func unlisted(_ c: Choice) -> Int { matching(signals, c).count { isStrong($0, on: c.subject) && !isWorthListing($0) } }
+    func unlisted(_ c: Choice) -> Int { matching(rows, c).count { isStrong($0, on: c.subject) && !isWorthListing($0) } }
     /// And how many because they are too weak.
-    func weaker(_ c: Choice) -> Int { strengths[c.subject] == Strengths.any ? 0 : matching(signals, c).count { !isStrong($0, on: c.subject) && (showsAll || isWorthListing($0)) } }
+    func weaker(_ c: Choice) -> Int { strengths[c.subject] == Strengths.any ? 0 : matching(rows, c).count { !isStrong($0, on: c.subject) && (showsAll || isWorthListing($0)) } }
 
     private func matching(_ list: [Signal], _ c: Choice) -> [Signal] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
@@ -1211,8 +1221,8 @@ final class AppModel {
                 && (q.isEmpty || bookmarks.at(s)?.name?.lowercased().contains(q) == true || s.title.lowercased().contains(q) || s.station?.lowercased().contains(q) == true || s.text?.lowercased().contains(q) == true || words(s)?.lowercased().contains(q) == true || s.band.lowercased().contains(q) || megahertz(s.hz).contains(q))
         }
     }
-    private func worthShowing(_ c: Choice) -> [Signal] { sorted(matching(signals, c).filter { isStrong($0, on: c.subject) && (showsAll || isWorthListing($0)) }) }
-    func shown(_ c: Choice) -> [Signal] { held(c).map { $0.signals.arrange(signals.filter(c.fits)) } ?? worthShowing(c) }
+    private func worthShowing(_ c: Choice) -> [Signal] { sorted(matching(rows, c).filter { isStrong($0, on: c.subject) && (showsAll || isWorthListing($0)) }) }
+    func shown(_ c: Choice) -> [Signal] { held(c).map { $0.signals.arrange(rows.filter(c.fits)) } ?? worthShowing(c) }
     private func sorted(_ list: [Signal]) -> [Signal] {
         switch sort {
         case .strength: return list.sorted { ($0.bare ? 0 : 1, $0.snr, $0.hz) > ($1.bare ? 0 : 1, $1.snr, $1.hz) }

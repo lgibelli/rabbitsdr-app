@@ -196,11 +196,17 @@ private struct LiveTuner: View {
                     .fixedSize()
                     .background(.background, in: .rect(cornerRadius: 7))
                     .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(typing ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.red.opacity(0.3))) }
-                    tuning(s)
+                    // A station of a DAB block is not tuned to: the whole block comes in, and the station is picked from it.
+                    if !s.isDABStation { tuning(s) }
                     // Where room is short, the name gives way first. The meter and the way back keep their size.
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(s.isByHand || s.title.isEmpty ? "Tuned by hand" : s.title).fontWeight(.semibold).lineLimit(1)
-                        if !s.band.isEmpty { Text(s.band).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
+                        if s.isDABStation {
+                            Text(s.station ?? "A DAB station").fontWeight(.semibold).lineLimit(1)
+                            Text(s.text ?? [s.title, s.ensemble?.name].compactMap { $0 }.joined(separator: ", ")).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                        } else {
+                            Text(s.isByHand || s.title.isEmpty ? "Tuned by hand" : s.title).fontWeight(.semibold).lineLimit(1)
+                            if !s.band.isEmpty { Text(s.band).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
+                        }
                     }
                     .frame(minWidth: 40, alignment: .leading).layoutPriority(-1)
                     Meter(snr: model.level.snr, open: model.level.open).fixedSize()

@@ -479,14 +479,20 @@ struct SignalRow: View {
             .buttonStyle(.plain).disabled(!model.canOpen(s))
             .accessibilityLabel("\(s.loop.map { "\(replays ? "Stop" : "Play") \(length($0.seconds)) recorded of" } ?? "Tune in to") \(megahertz(s.hz)), \(mark?.name ?? s.station ?? s.name), " + (s.isAway ? "not received lately" : "\(Int(s.snr)) dB, heard \(ago(s.lastSeen))"))
             .help(s.loop.map { "Play the last \(length($0.seconds)) heard. They may come from several visits, the latest at \(clock($0.recorded))." }
-                  ?? (s.playable ? "Nothing recorded here, so a click tunes in" : s.ensemble != nil ? "Show its stations and what they say is playing. DAB can’t be played."
-                      : model.receiver == .rtlsdr ? "Its stations are read when the receiver comes by. DAB can’t be played." : "DAB blocks are 1.5 MHz wide; this receiver hears 0.77 MHz at once"))
+                  ?? (s.isDABStation ? (model.canPlay(s) ? "A station of a DAB block. A click tunes in" : s.playable ? "DAB blocks are 1.5 MHz wide; this receiver hears 0.77 MHz at once. An RTL-SDR can play it"
+                                        : "An old DAB station, which the app can’t play. Show what was read")
+                      : s.playable ? "Nothing recorded here, so a click tunes in" : s.ensemble != nil ? "Show its stations and what they say is playing"
+                      : model.receiver == .rtlsdr ? "Its stations are read when the receiver comes by" : "DAB blocks are 1.5 MHz wide; this receiver hears 0.77 MHz at once"))
             Group {
                 if live { Button("Stop", systemImage: "stop.fill") { model.stopPlaying() }.help("Stop listening here") }
-                else if s.playable { Button("Tune In", systemImage: "antenna.radiowaves.left.and.right") { model.listen(s) }.disabled(!model.running).help("Go to this frequency and listen live") }
+                else if s.playable {
+                    Button("Tune In", systemImage: "antenna.radiowaves.left.and.right") { model.listen(s) }.disabled(!model.running || !model.canPlay(s))
+                        .help(model.canPlay(s) ? (s.isDABStation ? "Go to this station and listen live" : "Go to this frequency and listen live") : "Only an RTL-SDR takes in a whole DAB block")
+                }
             }
             .buttonStyle(.bordered).fixedSize().frame(width: 92, alignment: .trailing)
-            BookmarkButton(signal: s).font(.title3)
+            // A bookmark keeps a frequency, and all stations of a DAB block share theirs.
+            if s.isDABStation { Color.clear.frame(width: 20) } else { BookmarkButton(signal: s).font(.title3) }
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
         .alignmentGuide(.listRowSeparatorLeading) { _ in 48 }
@@ -495,10 +501,12 @@ struct SignalRow: View {
         .onHover { over = $0 }
         .contextMenu {
             Button("Show Details") { model.pick(s) }
-            Button(mark == nil ? "Bookmark" : "Remove Bookmark") { model.bookmark(s, mark == nil) }
-            Button(mark?.name == nil ? "Bookmark with a Name…" : "Rename…") { name = mark?.name ?? ""; editsName = true }
-            EarlierRecordings(signal: s)
-            if model.plan.blocks(s.hz) { Button("Record Conversations Here Again") { model.unblock(s.hz) } } else { Button("Never Record Conversations Here") { model.block(s.hz, s.station ?? s.name) } }
+            if !s.isDABStation {
+                Button(mark == nil ? "Bookmark" : "Remove Bookmark") { model.bookmark(s, mark == nil) }
+                Button(mark?.name == nil ? "Bookmark with a Name…" : "Rename…") { name = mark?.name ?? ""; editsName = true }
+                EarlierRecordings(signal: s)
+                if model.plan.blocks(s.hz) { Button("Record Conversations Here Again") { model.unblock(s.hz) } } else { Button("Never Record Conversations Here") { model.block(s.hz, s.station ?? s.name) } }
+            }
         }
         .alert("Name of the bookmark", isPresented: $editsName) {
             TextField("Who or what is it?", text: $name)
@@ -510,6 +518,7 @@ struct SignalRow: View {
     private func title(_ s: Signal, _ given: String?) -> String {
         let name: String
         if model.isAirport(s) { name = "\(s.title), airport information" }
+        else if s.isDABStation { name = (s.station ?? "Name not read yet") + (s.playable ? "" : s.dabStation?.plus == false ? ", old DAB, can’t be played" : ", not known yet how it’s sent") }
         else if let t = s.station {
             if s.mode == .wfm { name = t }
             else if s.band == Detector.dabBand { name = "\(s.name): \(t)" }

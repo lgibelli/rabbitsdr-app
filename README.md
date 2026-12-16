@@ -42,7 +42,7 @@ Names come from the band plan for Europe (ITU Region 1), so they say what a freq
 | --- | --- | --- |
 | FM station data (RDS) | Station name, song text | On the air |
 | | Kind of programme, traffic news, alarms, other frequencies, the station’s clock | Generated signals |
-| DAB and DAB+ digital radio, with an RTL-SDR | The name of each block and of its stations, DAB or DAB+, the bit rate, and the text DAB+ stations send about what is playing | Generated signals, built bit by bit as a transmitter does, with noise, an echo and a frequency error. Not yet on the air. |
+| DAB and DAB+ digital radio, with an RTL-SDR | The name of each block and of its stations, DAB or DAB+, the bit rate, the text DAB+ stations send about what is playing, and the sound of DAB+ stations | Generated signals, built bit by bit as a transmitter does, with noise, an echo and a frequency error. On the air, the names of a weak block. The sound, from a public recording of a block in Sydney. |
 | Morse code | The text of both sides of a conversation, also when it is weak, fades or is sent unevenly by hand. In a recording, each dot and dash lights up while you hear it. | [Practice recordings of the ARRL](http://www.arrl.org/code-practice-files), as they are and with noise and fading added, and generated signals |
 | Names of aircraft beacons | Their Morse identifier, also through interference | On the air on VHF. Generated signals on medium wave, which needs the Airspy HF+. |
 | FT8, FT4 | Every message, also in plain words | On the air, and 60 reference recordings from ft8_lib |
@@ -74,7 +74,7 @@ Names come from the band plan for Europe (ITU Region 1), so they say what a freq
 ## What it doesn't do
 
 - It can follow conversations only within 600 kHz at a time, so while it listens in one place it misses the others.
-- DAB isn't played. With an RTL-SDR the app reads the names and texts of a block, but DAB+ packs the sound in a kind of AAC that macOS can't decode. The Airspy HF+ hears too little at once even for the names, since a block is 1.5 MHz wide. Amateur television is too wide for either.
+- Only DAB+ is played, and only with an RTL-SDR. The old DAB codes its sound differently. The Airspy HF+ hears too little at once even for the names, since a block is 1.5 MHz wide. Amateur television is too wide for either.
 - VDL2 is not decoded, and the voice of DMR, D-STAR and Fusion isn't played.
 - While a weather satellite passes, up to a quarter of an hour, nothing else is received. Switch Satellites off in the sidebar to stop this. The app doesn't look for satellites while you listen to a frequency, to the sensors, or to planes and ships.
 - The newest weather map for the North Atlantic and Europe is received four times a day, for twenty minutes each. Nothing else comes in meanwhile, and a satellite that rises in the middle is missed. This has its own switch in Settings.

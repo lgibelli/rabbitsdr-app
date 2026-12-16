@@ -13,6 +13,25 @@ struct Ensemble: Codable, Equatable {
     var id: UInt16?
     var name: String?
     var stations: [Station] = []
+
+    /// This reading, with what an older one knew that this one didn't read. While somebody listens to one station, only
+    /// its text is read, and the others keep theirs.
+    func keeping(_ older: Ensemble?) -> Ensemble {
+        guard let older else { return self }
+        var e = self
+        e.id = e.id ?? older.id; e.name = e.name ?? older.name
+        let old = Dictionary(older.stations.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        e.stations = e.stations.map { s in
+            guard let o = old[s.id] else { return s }
+            var s = s
+            s.name = s.name ?? o.name; s.plus = s.plus ?? o.plus; s.kbps = s.kbps ?? o.kbps; s.nowPlaying = s.nowPlaying ?? o.nowPlaying
+            return s
+        }
+        let read = Set(e.stations.map(\.id))
+        e.stations += older.stations.filter { !read.contains($0.id) }
+        e.stations.sort { ($0.name ?? "~", $0.id) < ($1.name ?? "~", $1.id) }
+        return e
+    }
 }
 
 /// Reads an ensemble from the frames of a `DABDemodulator`: the names from the fast information channel, and the
@@ -30,8 +49,16 @@ final class EnsembleDecoder {
     private var streams: [Int: PlusStream] = [:]
     /// Whether to read what the stations say is playing, which costs much more than their names.
     let readsTexts: Bool
+    /// The station being listened to. Then only its subchannel is decoded, and its audio units are kept for `units()`.
+    let playing: UInt32?
+    private let unitLock = NSLock()
+    private var heard: [(au: [UInt8], header: UInt8)] = []
 
-    init(readsTexts: Bool = true) { self.readsTexts = readsTexts }
+    init(readsTexts: Bool = true, playing: UInt32? = nil) { self.readsTexts = readsTexts; self.playing = playing }
+
+    /// The audio units of the station being listened to that arrived since the last call, each with the header byte of
+    /// its superframe, which says how the sound is coded.
+    func units() -> [(au: [UInt8], header: UInt8)] { unitLock.withLock { defer { heard = [] }; return heard } }
 
     func take(_ f: DABDemodulator.Frame) {
         f.fic.withUnsafeBufferPointer { p in
@@ -49,7 +76,7 @@ final class EnsembleDecoder {
                 }
             }
         }
-        if readsTexts { listen(f.msc) }
+        if readsTexts || playing != nil { listen(f.msc) }
         refresh()
     }
 
@@ -137,12 +164,17 @@ final class EnsembleDecoder {
         // What the air says can be wrong, or made to be: only DAB+ subchannels a station is on, side by side within the
         // frame, are decoded. So the work never exceeds one whole frame's worth.
         var taken = [Bool](repeating: false, count: DAB.units), wanted: Set<Int> = []
-        for id in Set(components.values.filter { $0.audio == 63 }.map(\.subchannel)).sorted() {
+        let candidates = playing.map { p in components[p].map { [$0] } ?? [] } ?? Array(components.values)
+        for id in Set(candidates.filter { $0.audio == 63 }.map(\.subchannel)).sorted() {
             guard let sub = subchannels[id], let p = sub.protection, sub.size > 0, sub.start + sub.size <= DAB.units,
                   !taken[sub.start..<(sub.start + sub.size)].contains(true) else { continue }
             for u in sub.start..<(sub.start + sub.size) { taken[u] = true }
             wanted.insert(id)
-            if streams[id]?.matches(sub.start, sub.size, p) != true { streams[id] = PlusStream(start: sub.start, size: sub.size, protection: p) }
+            if streams[id]?.matches(sub.start, sub.size, p) != true {
+                let stream = PlusStream(start: sub.start, size: sub.size, protection: p)
+                if playing != nil { stream.onUnit = { [unowned self] au, header in unitLock.withLock { heard.append((Array(au), header)) } } }
+                streams[id] = stream
+            }
         }
         streams = streams.filter { wanted.contains($0.key) }
         let all = Array(streams.values)
@@ -164,6 +196,8 @@ final class PlusStream {
     private let pad = PAD()
     /// Frames of 24 ms a superframe ends up with, after Reed-Solomon. Counted for the tests.
     private(set) var superframes = 0, units = 0
+    /// Each audio unit that arrives whole, with the header byte of its superframe.
+    var onUnit: ((ArraySlice<UInt8>, UInt8) -> Void)?
 
     /// How many frames later each of 16 bits arrives.
     static let delays = [0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15]
@@ -218,6 +252,7 @@ final class PlusStream {
             let au = all[a..<b]
             guard DAB.checks(au) else { continue }
             units += 1
+            onUnit?(au.dropLast(2), all[2])
             pad.audioUnit(au.dropLast(2))
         }
         return true

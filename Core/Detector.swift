@@ -40,6 +40,8 @@ struct Signal: Identifiable, Codable, Equatable {
     var about: StationInfo?
     /// DAB only: the name of the block, and its stations.
     var ensemble: Ensemble?
+    /// DAB only: which of the block's stations this row is. The block itself has none.
+    var service: UInt32?
     /// Aircraft navigation only: where the receiver is, as seen from there, when it was measured last.
     var guidance: Guidance?
     /// When that was.
@@ -72,6 +74,27 @@ struct Signal: Identifiable, Codable, Equatable {
     var playable: Bool { mode != .none }
     /// In the FM band, where stations play all day. Nothing there is recorded, whatever it is listened to as: Tune In plays it live.
     var isFMRadio: Bool { (87.5e6..<108e6).contains(hz) }
+    /// One station of a DAB block. Like FM radio it plays all day, so it isn't recorded either.
+    var isDABStation: Bool { service != nil }
+    /// What a DAB row's station was last read as.
+    var dabStation: Ensemble.Station? { service.flatMap { id in ensemble?.stations.first { $0.id == id } } }
+    /// How it is listed: a DAB block whose stations have been read, as a row for each station; anything else as itself.
+    /// The rows are made afresh from the block, so they are never saved and the scanner never sees them.
+    var rows: [Signal] {
+        guard band == Detector.dabBand, service == nil, let e = ensemble, !e.stations.isEmpty else { return [self] }
+        return e.stations.map { station in
+            var r = self
+            r.id = "\(id)#\(station.id)"
+            r.service = station.id
+            r.station = station.name
+            // Only DAB+ can be played. The old DAB, and a station whose kind isn't known yet, can't.
+            r.mode = station.plus == true ? .dab : .none
+            r.loop = nil
+            r.text = station.nowPlaying
+            r.said = said
+            return r
+        }
+    }
     /// There is something to hear or to read, or at least it is known what it is. The rest is mostly interference.
     var hasContent: Bool { own != true && (loop != nil || text != nil || station != nil || !bare && !name.isEmpty && name != band) }
     /// On the air now, and found more than once. It may still get its recording.

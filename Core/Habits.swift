@@ -20,6 +20,7 @@ struct Habits: Codable, Equatable {
         case .am, .nfm: 2_000
         case .usb, .lsb: 500
         case .cw, .lrpt, .none: 150
+        case .dab: 1_000         // a block is always at the middle of its channel
         }
     }
     private func index(_ hz: Double, _ mode: Mode) -> Int? {

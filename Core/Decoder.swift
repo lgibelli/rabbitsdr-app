@@ -156,7 +156,7 @@ enum Decoders {
             if mark?.isProject == true { return [BeaconTurns(hz: s.hz, emit: emit)] }
             return mark?.isClock == true ? [TimeSignal(.init(hz: s.hz), emit: emit)] : []
         case .lrpt: return [WeatherSatellite(emit: emit)]
-        case .wfm, .none: return []
+        case .wfm, .none, .dab: return []
         }
     }
 }

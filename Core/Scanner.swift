@@ -41,7 +41,8 @@ final class Scanner {
     private let callbacks: Callbacks
     private let fft = Spectrum()
     private let lock = NSCondition()
-    private var target: (hz: Double, mode: Mode)?
+    /// What somebody listens to live. `service` is the station, for a DAB block.
+    private var target: (hz: Double, mode: Mode, service: UInt32?)?
     private var targetChanged = false
     // A changed schedule also interrupts a long conversation or decode.
     private var scheduleChanged = false
@@ -106,7 +107,7 @@ final class Scanner {
         t.stackSize = 4 << 20
         t.start()
     }
-    func listen(_ hz: Double, _ mode: Mode) { lock.withLock { target = (hz, mode); wantsSensors = false; wantsCrafts = nil; targetChanged = true } }
+    func listen(_ hz: Double, _ mode: Mode, service: UInt32? = nil) { lock.withLock { target = (hz, mode, service); wantsSensors = false; wantsCrafts = nil; targetChanged = true } }
     func stopListening() { lock.withLock { target = nil; targetChanged = true } }
     /// Stay where the sensors are until told otherwise, and perhaps look for one in particular.
     func listenForSensors(_ on: Bool, converted hz: Double? = nil, for one: Homing? = nil) {
@@ -141,7 +142,7 @@ final class Scanner {
             if Date().timeIntervalSince(sincePublish) > 0.4 { publish(); sincePublish = Date() }
             var ok = true
             if let wanted {
-                ok = live(wanted.hz, wanted.mode)
+                ok = wanted.mode == .dab ? liveDAB(wanted.hz, wanted.service) : live(wanted.hz, wanted.mode)
             } else if sensors {
                 ok = watchSensors()
             } else if let crafts {
@@ -525,6 +526,39 @@ final class Scanner {
         take(.ensemble(decoder.goodBlocks > 0 ? decoder.ensemble : Ensemble()), from: block)
         callbacks.decoded(signals[block.id] ?? block, .ensemble(decoder.ensemble))
         publish()
+        return true
+    }
+
+    // MARK: A DAB station, live
+
+    /// One station of a DAB block: the whole block comes in, only that station's subchannel is decoded, and its sound goes
+    /// out. What the station says is playing, and anything else read meanwhile, goes to the block.
+    private func liveDAB(_ hz: Double, _ service: UInt32?) -> Bool {
+        func wanted() -> Bool { lock.withLock { !(targetChanged || isPaused || isStopped) } }
+        callbacks.activity(.listening(hz), nil)
+        guard let service, let rate = source.tuneWide(hz) else {
+            // This receiver can't take in a whole block, so there is nothing to do until something else is wanted.
+            while wanted() { Thread.sleep(forTimeInterval: 0.2) }
+            return true
+        }
+        let demodulator = DABDemodulator(rate: rate), decoder = EnsembleDecoder(playing: service), sound = DABSound()
+        var told = Date(), heard = Date.distantPast, last: Ensemble?
+        while wanted() {
+            guard let x = source.read() else { return false }
+            for f in demodulator.feed(x) { decoder.take(f) }
+            // Broadcasts come at full loudness. Turned down, they match voices, which are evened out to half.
+            let pcm = sound.take(decoder.units()).map { $0 * 0.7 }
+            if !pcm.isEmpty { callbacks.audio(pcm); heard = Date() }
+            guard Date().timeIntervalSince(told) > 1 else { continue }
+            told = Date()
+            let block = signals.values.first { $0.band == Detector.dabBand && abs($0.hz - hz) < 1_000 }
+            callbacks.level(block?.snr ?? 0, Date().timeIntervalSince(heard) < 1)
+            if let block, decoder.goodBlocks > 0, decoder.ensemble != last {
+                last = decoder.ensemble
+                take(.ensemble(decoder.ensemble.keeping(block.ensemble)), from: block)
+                publish()
+            }
+        }
         return true
     }
 

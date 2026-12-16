@@ -93,6 +93,28 @@ final class DABTests: XCTestCase {
         XCTAssertEqual(e.stations.map(\.nowPlaying), [nil, "Hello from Radio Due", "Now: Test Song - The Testers"])
     }
 
+    /// Listening to one station: only its subchannel is decoded, and its audio units are kept for the sound.
+    func testFollowsOneStationAndKeepsItsAudioUnits() {
+        let air = Transmitter(seed: 6)
+        var signal = IQ()
+        for _ in 0..<40_000 { signal.re.append(0.02 * .random(in: -1...1)); signal.im.append(0.02 * .random(in: -1...1)) }
+        for _ in 0..<14 { let f = air.frame(); signal.re += f.re; signal.im += f.im }
+        let heard = Self.channel(signal, offset: -1_200, snr: 15, seed: 7)
+        let demodulator = DABDemodulator(rate: DAB.rate), decoder = EnsembleDecoder(playing: 0x5002)
+        var units: [(au: [UInt8], header: UInt8)] = []
+        for start in stride(from: 0, to: heard.count, by: 7_680) {
+            let end = min(start + 7_680, heard.count)
+            for f in demodulator.feed(IQ(re: Array(heard.re[start..<end]), im: Array(heard.im[start..<end]))) { decoder.take(f) }
+            units += decoder.units()
+        }
+        XCTAssertGreaterThanOrEqual(units.count, 12)
+        XCTAssertTrue(units.allSatisfy { $0.header == 0x70 })        // 48 kHz, rebuilt treble, stereo
+        XCTAssertTrue(units.allSatisfy { $0.au.first == 0x80 })      // each begins with its PAD
+        let playing = Dictionary(uniqueKeysWithValues: decoder.ensemble.stations.map { ($0.name ?? "", $0.nowPlaying) })
+        XCTAssertEqual(playing["Radio Due"], "Hello from Radio Due")
+        XCTAssertEqual(playing["Radio Uno"], .some(nil))             // not decoded
+    }
+
     /// The RTL-SDR delivers 2.304 million samples a second, which have to become 2.048.
     func testReadsTheNamesAtTheRateOfTheRTLSDR() {
         let air = Transmitter(seed: 4)
