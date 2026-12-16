@@ -40,6 +40,7 @@ extension AppModel {
             case .sensors: return .sensors
             case .planes: return .aircraft
             case .ships: return .ships
+            case .masts: return .masts
             case .messages: return .data
             case .beacons: return .beacons
             case .pictures: return .satellites

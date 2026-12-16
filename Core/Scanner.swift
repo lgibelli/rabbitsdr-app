@@ -22,6 +22,8 @@ final class Scanner {
         var decoded: (Signal, Decoded) -> Void = { _, _ in }
         var channels: ([Channel]) -> Void = { _ in }
         var crafts: ([Craft]) -> Void = { _ in }
+        /// What phone masts send, one range after the other as each is measured.
+        var masts: (Masts.Sweep) -> Void = { _ in }
     }
 
     static let step = 2 * Detector.usable
@@ -210,6 +212,25 @@ final class Scanner {
         if isOn(.voices), !lookAtRepeaters() { return false }
         if isOn(.beacons) { guard satelliteLook(), beaconTurn(), !isOn(.voices) || lookAtRepeaters() else { return false } }
         if isOn(.stations) { guard recordNext(), dabVisit() else { return false } }
+        // Masts stay where they are, so once an hour is enough, unless somebody stays with them.
+        if isOn(.masts), Date() > mastsDue || jobs == [.masts], !mastsVisit() { return false }
+        return true
+    }
+
+    // MARK: Phone masts
+
+    private var mastsDue = Date.distantPast
+    /// About 40 seconds for the three ranges. False once the receiver is gone.
+    private func mastsVisit() -> Bool {
+        mastsDue = Date().addingTimeInterval(3_600)
+        for r in Masts.ranges where source.reaches(whole: r) {
+            callbacks.activity(.turn(.masts), nil)
+            switch Masts.measure(r, with: source, until: { interrupted }) {
+            case .measured(let s): callbacks.masts(s)
+            case .stopped: mastsDue = .distantPast; return true      // the rest next time
+            case .gone: return false
+            }
+        }
         return true
     }
 

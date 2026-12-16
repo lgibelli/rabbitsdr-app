@@ -21,7 +21,7 @@ struct TodayPage: View {
                     .padding(.bottom, 16)
                     let counts = model.counts
                     group("Close by", .close, "Small transmitters in and around the house. After a hundred metres or so their signal is gone.") { thermometer; tyres }
-                    group("In line of sight", .sight, "Above 30 MHz, waves travel straight. You receive what your antenna could see: towers, ships, planes, satellites.") { localRadio(counts); aircraft(counts); ships(counts); satellites }
+                    group("In line of sight", .sight, "Above 30 MHz, waves travel straight. You receive what your antenna could see: towers, ships, planes, satellites.") { localRadio(counts); masts; aircraft(counts); ships(counts); satellites }
                     group("Over the horizon", .horizon, "Below 30 MHz, waves follow the ground or bounce off layers high in the air. How far depends on the hour.") { worldRadio(counts); beacons; famous(time.date) }
                     group("Near and far", nil, "People and computers use every kind of wave.") { people; data; images; unknown(counts) }
                 }
@@ -101,6 +101,13 @@ struct TodayPage: View {
                     text: left(.ships) ?? near.map { "\($0.title) is the nearest, \(kilometres($0.away!.distance)) to the \(Compass.name($0.away!.direction))." } ?? (all.isEmpty ? "Far from the sea and from large rivers there is nothing to hear." : "None of them said where it is yet.")) {
             if left(.ships) != nil { include(.ships) }
         } open: { go(.ships) }
+    }
+    private var masts: some View {
+        let all = model.carriers, phones = all.filter { $0.kind == .lte }, strongest = phones.max { $0.level < $1.level }
+        return Tile(.masts, big: !model.canHear(.masts) ? "Out of reach" : left(.masts) != nil ? "Left out" : model.masts.isEmpty ? "Not measured yet" : plural(phones.count, "LTE or 5G carrier", "LTE or 5G carriers"),
+                    text: !model.canHear(.masts) ? "They send between 700 and 1500 MHz, and the Airspy HF+ stops at 260 MHz. This needs an RTL-SDR." : left(.masts) ?? strongest.map { "The strongest at \(Masts.megahertz(($0.centre / 1e5).rounded() / 10)) MHz, \(Int($0.level)) dB above the noise. \(plural(all.count, "carrier", "carriers")) in all." } ?? (model.masts.isEmpty ? "The receiver measures the bands phones use once an hour." : "No phone network sends where this receiver can hear.")) {
+            if left(.masts) != nil { include(.masts) }
+        } open: { go(.masts) }
     }
     private var satellites: some View {
         let p = model.nextPass, last = model.recordings.first { $0.kind == .picture && $0.category == .satellite }, here = p.map { $0.rises <= Date() } == true

@@ -69,6 +69,7 @@ struct SubjectPage: View {
         case .sensors: SensorsView().visits(.sensors)
         case .aircraft: AircraftPage()
         case .ships: ShipsPage()
+        case .masts: MastsPage()
         case .satellites: SatellitePage()
         case .beacons: BeaconPage(isForAircraft: false)
         case .people: PeoplePage()
@@ -284,6 +285,7 @@ extension Subject {
         case .cb: Category.cb.symbol
         case .aircraft: "airplane"
         case .ships: "ferry"
+        case .masts: Job.masts.symbol
         case .satellites: Category.satellite.symbol
         case .worldRadio: "globe"
         case .beacons: Category.beacon.symbol
@@ -300,6 +302,7 @@ extension Subject {
         case .cb: Category.cb.color
         case .aircraft: Category.aircraft.color
         case .ships: Job.ships.color
+        case .masts: Job.masts.color
         case .satellites: Category.satellite.color
         case .beacons: Category.beacon.color
         case .people: Category.ham.color

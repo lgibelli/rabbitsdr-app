@@ -64,6 +64,7 @@ final class AppModel {
         case .listening(let hz): return "You’re listening live at \(mhz(hz))"
         case .sensors, .turn(.sensors): return "Waiting for thermometers, tyres and remote controls"
         case .crafts(.planes), .turn(.planes): return "Receiving planes at 1090 MHz"
+        case .turn(.masts): return "Measuring phone masts, 700 to 1500 MHz"
         case .crafts(.ships), .turn: return "Receiving ships at 162 MHz"
         case .idle: return "Waiting for the next turn"
         case .paused: return "Paused"
@@ -328,7 +329,7 @@ final class AppModel {
         hf.clear()
         vhf = Strip(range: (chosen == .rtlsdr ? 48e6 : 60e6)...260e6)
         uhf = chosen == .rtlsdr ? Strip(range: 430e6...450e6) : nil
-        sensors = []; strangers = []; remoteLog = RemoteLog(); cars = []; crafts = []; watched = nil; hunt = nil; applied = nil; turns = TurnLog()
+        sensors = []; strangers = []; remoteLog = RemoteLog(); cars = []; crafts = []; masts = []; watched = nil; hunt = nil; applied = nil; turns = TurnLog()
         session += 1
         let id = session, speaker = speaker
         // Everything from the scanner's thread is handed to the main thread, and ignored once a newer session began.
@@ -360,7 +361,8 @@ final class AppModel {
             tyre: { t in main { self.received(t) } },
             decoded: { s, d in main { self.received(d, from: s) } },
             channels: { c in main { self.channels = c } },
-            crafts: { c in main { self.received(c) } }))
+            crafts: { c in main { self.received(c) } },
+            masts: { m in main { self.masts.removeAll { $0.start == m.start }; self.masts.append(m); self.masts.sort { $0.start < $1.start } } }))
         running = true
         scanner?.watchSatellites(watchesSatellites)
         readOrbits()
@@ -941,6 +943,12 @@ final class AppModel {
     var beeps = UserDefaults.standard.object(forKey: "beeps") as? Bool ?? true { didSet { UserDefaults.standard.set(beeps, forKey: "beeps") } }
     private let beeper = Beeper()
 
+    // MARK: Phone masts
+
+    /// What phone masts sent when the bands were last measured, a range at a time. Not saved: they are measured again within minutes.
+    private(set) var masts: [Masts.Sweep] = []
+    var carriers: [Masts.Carrier] { masts.flatMap(\.carriers) }
+
     // MARK: Planes and ships
 
     /// Those heard within the last minutes. The diary keeps a line for each, and the archive where planes were.
@@ -1066,6 +1074,7 @@ final class AppModel {
         switch j {
         case .sensors: canReachSensors || hasSensorReceiver
         case .planes: isDemo || receiver == .rtlsdr || hasSensorReceiver
+        case .masts: isDemo || receiver == .rtlsdr
         default: true
         }
     }

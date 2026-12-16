@@ -2,7 +2,7 @@ import Foundation
 
 /// What one receiver takes turns between. The names are saved, so they stay as they are.
 enum Job: String, CaseIterable, Identifiable {
-    case sweep = "New signals", voices = "Voices", messages = "Messages", beacons = "Beacons and clocks", stations = "Radio stations", pictures = "Satellites and pictures", sensors = "Sensors", planes = "Planes", ships = "Ships"
+    case sweep = "New signals", voices = "Voices", messages = "Messages", beacons = "Beacons and clocks", stations = "Radio stations", pictures = "Satellites and pictures", sensors = "Sensors", planes = "Planes", ships = "Ships", masts = "Phone masts"
     var id: String { rawValue }
 
     /// How long the receiver stays with sensors, planes and ships at a time, in seconds. Thermometers send about once a

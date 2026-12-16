@@ -175,6 +175,7 @@ private struct Sidebar: View {
         case .sensors: return number(model.sensors.count + model.cars.count)
         case .aircraft: return number(model.canHear(.planes) && model.isOn(.planes) ? model.inSight(.planes).count : counts[s] ?? 0)
         case .ships: return number(model.crafts(.ships).count)
+        case .masts: return number(model.carriers.count)
         case .satellites: return model.nextPass.map { $0.rises <= Date() ? "now" : moment($0.rises) }
         case .people: let new = model.newConversations; return new > 0 ? "\(new) new" : nil   // shown as a blue count
         case .data: return number(model.messages.count)

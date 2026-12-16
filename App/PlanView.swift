@@ -97,6 +97,7 @@ extension Job {
         case .sensors: "thermometer.medium"
         case .planes: "airplane"
         case .ships: "ferry"
+        case .masts: "cellularbars"
         }
     }
     var color: Color {
@@ -110,6 +111,7 @@ extension Job {
         case .sensors: pair(0x9A6A3C, 0xC48F5C)
         case .planes: Category.aircraft.color
         case .ships: pair(0x1795BD, 0x34AFD6)
+        case .masts: pair(0x6E5BBF, 0x9583E0)
         }
     }
     /// For the middle of a sentence.
@@ -126,6 +128,7 @@ extension Job {
         case .sensors: "Thermometers, tyres and remotes at 433.92, 868.3 and 315 MHz, a minute at a time"
         case .planes: "At 1090 MHz, twelve seconds at a time"
         case .ships: "At 162 MHz, twenty seconds at a time"
+        case .masts: "What they send between 700 and 1500 MHz, about 40 seconds once an hour"
         }
     }
 }

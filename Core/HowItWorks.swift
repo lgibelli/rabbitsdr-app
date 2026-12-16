@@ -209,6 +209,19 @@ struct HowItWorks: Equatable {
         Where somebody jams satellite navigation, an aircraft may not know where it is. It then says exactly that, and goes on sending its name, height and speed. The pilots have other ways to find theirs.
         """,
         reading: "The app looks for the four pulses at the start of every message, reads the bits and works out the checksum of 24 bits. From an aircraft it already knows, it can repair up to four wrong ones. These waves travel in straight lines, so you receive a plane 300 km away if it’s high and nothing is in between, but not one behind the next house.")
+    static let masts = HowItWorks(name: "Phone masts", kind: "Flat blocks 5 to 20 MHz wide, between 700 and 1500 MHz",
+        idea: """
+        A phone mast sends towards the phones around it all the time, also when nobody calls: phones have to be able to find it. Each network sends on its own frequencies, bought at auction, in carriers of a fixed width. Phones answer on other frequencies nearby, far more weakly.
+
+        LTE, 4G, and 5G spread what they send over hundreds of tones 15 kHz apart, all at once. Side by side they make a flat block that fills about nine tenths of its channel: 4.5 MHz of a 5 MHz channel, 9 of 10, 18 of 20. 3G sends one signal 3.84 MHz wide with soft edges. GSM, the 2G network, uses narrow carriers 0.2 MHz apart. So the width says which kind it is, but LTE and 5G look alike.
+        """,
+        reading: """
+        Once an hour the receiver steps through the bands 0.6 MHz at a time, about 40 seconds in all, with its amplification held still so that the steps can be joined into one picture. The quietest twentieth of each range counts as the noise, and what stands more than 6 dB above it is a carrier. Its width, measured 6 dB below its middle, says what kind it is. Strength is how far it stands above the noise: the strongest come from the nearest mast, or from the one your antenna sees best.
+
+        The app doesn’t read which network or which mast a carrier belongs to. Every carrier says so, but to read it a receiver first has to find the signals that mark where each frame begins and the block that says how the carrier is set up, and ways to do that are patented until the end of 2028. The app leaves out what is patented. sdrspy.com/lte explains how it works and how to read it with another program. Above 1766 MHz the RTL-SDR hears nothing, so the bands at 1800, 2100 and 2600 MHz, and 5G at 3.5 GHz, are out of its reach.
+        """,
+        table: [.init(what: "Band", value: "Masts send at"), .init(what: "700 MHz, band 28", value: "758 to 788 MHz"), .init(what: "800 MHz, band 20", value: "791 to 821 MHz"),
+                .init(what: "900 MHz, band 8", value: "925 to 960 MHz, with GSM and 3G"), .init(what: "1500 MHz, band 32", value: "1452 to 1496 MHz, only towards phones")])
     static let ships = HowItWorks(name: "AIS, ships that say where they are", kind: "Two pitches, 9,600 bits a second",
         idea: """
         Large ships have to say by radio who and where they are, and many small ones do it too. In narrow waters they see each other this way behind a bend or in fog. Buoys and lighthouses also use it.
@@ -378,6 +391,7 @@ struct HowItWorks: Equatable {
         ("The air and the receiver", [reach, antenna, plan, finding, ownTone, unknown]),
         ("Voices and radio stations", [radio, broadcast, dab, narrow, citizens, sideband, repeater, digitalVoice, morse]),
         ("Aircraft and ships", [planes, airband, airport, acars, vor, landing, beacon, ships, navtex]),
+        ("Phones", [masts]),
         ("Satellites and pictures", [orbits, weatherSatellite, sstv, weatherMap]),
         ("Messages and data", [ft8, ft4, wspr, psk31, rtty, packet, teletype, navy, unread]),
         ("Beacons and clocks", [dcf77, rwm, clock, standard, beaconProject]),

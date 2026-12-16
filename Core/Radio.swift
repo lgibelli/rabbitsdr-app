@@ -29,6 +29,8 @@ protocol RadioSource: AnyObject {
     var crystal: Double? { get }
     /// From another thread: whoever reads gives up waiting for a receiver that went away, so that Stop works at once.
     func interrupt()
+    /// Whether it reaches all of a range, to measure what phone masts send there.
+    func reaches(whole range: ClosedRange<Double>) -> Bool
 }
 
 extension RadioSource {
@@ -39,6 +41,7 @@ extension RadioSource {
     func turn(to reach: Reach) -> Bool { false }
     var crystal: Double? { nil }
     func covers(_ hz: Double) -> Bool { coverage.contains { $0.contains(hz) } }
+    func reaches(whole range: ClosedRange<Double>) -> Bool { coverage.contains { $0.contains(range.lowerBound) && $0.contains(range.upperBound) } }
     /// Whether everything around this centre arrives. The lowest window reaches below what any receiver hears.
     func reaches(_ centre: Double) -> Bool { covers(centre) && covers(centre + Detector.usable) && (centre < 2 * Detector.usable || covers(centre - Detector.usable)) }
 }
@@ -237,6 +240,8 @@ final class DemoSource: RadioSource {
     func tuneToSensors(converted: Double?) -> Bool { tune(433.92e6 + PulseCatcher.offset); return true }
     func tuneToGadgets(_ band: GadgetBand) -> Bool { tune(band.rawValue + PulseCatcher.offset); return true }
     var coverage: [ClosedRange<Double>] { AirspySource.coverage }
+    /// Its phone masts are as made up as everything else, wherever they are.
+    func reaches(whole range: ClosedRange<Double>) -> Bool { true }
 
     private struct DemoSensor { var every: Double, level: Float, offset: Double, band = GadgetBand.mhz433; var pulses: (Double) -> [Pulse] }
     private static let sensors: [DemoSensor] = [
@@ -343,6 +348,7 @@ final class DemoSource: RadioSource {
             phases[k].formTruncatingRemainder(dividingBy: 2 * .pi)
         }
         if GadgetBand.allCases.contains(where: { abs(centre - $0.rawValue) < 300_000 }) { addSensors(&x) }
+        if centre > 700e6, centre < 1_600e6 { DemoPhones.add(&x, centre: centre) }
         if abs(centre - 162e6) < 250_000 { traffic.addShips(&x, at: clock, centre: centre) }
         wait(Double(n) / Rate.radio)
         return x

@@ -18,13 +18,14 @@ enum Distance: CaseIterable {
 
 /// What there is to find, whatever technique carries it. Every signal belongs to exactly one.
 enum Subject: String, CaseIterable, Identifiable {
-    case sensors, localRadio, cb, aircraft, ships, satellites, worldRadio, beacons, people, data, images, unknown
+    case sensors, localRadio, masts, cb, aircraft, ships, satellites, worldRadio, beacons, people, data, images, unknown
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .sensors: "Sensors and remotes"
         case .localRadio: "Local radio"
+        case .masts: "Phone masts"
         case .cb: "CB radio"
         case .aircraft: "Aircraft"
         case .ships: "Ships"
@@ -41,7 +42,7 @@ enum Subject: String, CaseIterable, Identifiable {
     var distance: Distance? {
         switch self {
         case .sensors: .close
-        case .localRadio, .cb, .aircraft, .ships, .satellites: .sight
+        case .localRadio, .masts, .cb, .aircraft, .ships, .satellites: .sight
         case .worldRadio, .beacons: .horizon
         case .people, .data, .images, .unknown: nil
         }
@@ -85,6 +86,7 @@ extension Subject {
         switch self {
         case .sensors: Turnable(jobs: [.sensors])
         case .localRadio, .worldRadio: Turnable(jobs: [.stations])
+        case .masts: Turnable(jobs: [.masts])
         case .cb: Turnable(places: [.cb])
         case .aircraft: Turnable(jobs: [.planes], places: [.airband, .military, .shortwave])
         case .ships: Turnable(jobs: [.ships], places: [.marine])
