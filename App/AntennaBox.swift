@@ -10,24 +10,30 @@ struct AntennaBox: View {
         let a = model.antennaAdvice
         Group {
             if isOpen {
-                HStack(alignment: .top, spacing: 10) {
-                    AntennaPicture(stance: a.stance).frame(width: 40, height: 52)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(a.title).font(.callout.weight(.semibold)).padding(.trailing, 14)
-                        Text(a.why).font(.caption).foregroundStyle(.secondary)
-                        Link("More about antennas", destination: URL(string: "https://sdrspy.com/antenna/")!).font(.caption)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "antenna.radiowaves.left.and.right").foregroundStyle(.tint)
+                        Text("Antenna Setup").fontWeight(.semibold).foregroundStyle(.secondary)
+                        Spacer(minLength: 4)
+                        Button { withAnimation(.snappy) { isOpen = false } } label: { Image(systemName: "chevron.down").fontWeight(.semibold).frame(width: 18, height: 18) }
+                            .buttonStyle(.borderless).help("Fold the advice on the antenna").accessibilityLabel("Fold")
                     }
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .font(.caption)
+                    HStack(alignment: .top, spacing: 10) {
+                        AntennaPicture(stance: a.stance).frame(width: 40, height: 52)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(a.title).font(.callout.weight(.semibold))
+                            Text(a.why).font(.caption).foregroundStyle(.secondary)
+                            Link("More about antennas", destination: URL(string: "https://sdrspy.com/antenna/")!).font(.caption)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
-                .padding(10)
+                .padding(.horizontal, 10).padding(.top, 6).padding(.bottom, 10)
                 .background(.background, in: .rect(cornerRadius: 10))
                 .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.separator) }
-                .overlay(alignment: .topTrailing) {
-                    Button { withAnimation(.snappy) { isOpen = false } } label: { Image(systemName: "chevron.down").font(.caption.weight(.semibold)).frame(width: 18, height: 18) }
-                        .buttonStyle(.borderless).padding(6).help("Fold the advice on the antenna").accessibilityLabel("Fold")
-                }
-                .accessibilityElement(children: .contain).accessibilityLabel("Your antenna")
+                .accessibilityElement(children: .contain).accessibilityLabel("Antenna Setup")
             } else {
                 Button { withAnimation(.snappy) { isOpen = true } } label: {
                     HStack(spacing: 6) {
