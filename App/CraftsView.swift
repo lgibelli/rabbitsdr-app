@@ -110,7 +110,7 @@ struct CraftsView: View {
             if let way = c.way { Text(way) }
             if let a = c.away {
                 Text("\(kilometres(a.distance)) from \(model.harbour?.name ?? "you"), to the \(Compass.name(a.direction))")
-                if model.place?.name != nil, !model.isDemo { SettingsLink { Text("Set My Place") }.controlSize(.small) }
+                if model.place?.name != nil, !model.isDemo { SettingsButton(title: "Set My Place", tab: .general).controlSize(.small) }
             }
             if c.isLost { Text(c.placed.map { "Since \(clock($0)) it says it doesn’t know where it is." } ?? "It says it doesn’t know where it is.") }
             if let v = c.climb, abs(v) >= 1 { Text(String(format: "%@ %.0f m a second", v > 0 ? "Climbing" : "Descending", abs(v))) }

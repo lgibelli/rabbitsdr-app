@@ -13,7 +13,7 @@ struct PassesView: View {
                         InfoButton(about: .weatherSatellite)
                         Text(explanation).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         Spacer()
-                        if model.place?.name != nil, !model.isDemo { SettingsLink { Text("Set My Place") } }
+                        if model.place?.name != nil, !model.isDemo { SettingsButton(title: "Set My Place", tab: .general) }
                     }
                     if model.place != nil {
                         ScrollView(.horizontal) {

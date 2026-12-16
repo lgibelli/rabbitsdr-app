@@ -32,6 +32,9 @@ struct ContentView: View {
                         Button("Start Receiver", systemImage: "play.fill") { model.toggleReceiver() }.help("Start the receiver")
                     }
                 }
+                ToolbarItem {
+                    SettingsLink { Label("Settings", systemImage: "gearshape") }.help("Settings: where you are, recordings, sound, what goes online (⌘,)")
+                }
             }
             .searchable(text: $model.query, prompt: "Name, band or frequency")
         }
