@@ -140,6 +140,8 @@ private struct Sidebar: View {
     @Environment(AppModel.self) private var model
     /// A row of only voices, while recording them hasn't been chosen.
     @State private var asksToRecord: (name: String, turnable: Turnable)?
+    /// Messages count over the time their page shows, so that the number beside the row is the number on the page.
+    @AppStorage("mapSpan") private var messageSpan = MessagesPage.Span.day
 
     var body: some View {
         @Bindable var model = model
@@ -192,7 +194,7 @@ private struct Sidebar: View {
         case .masts: return number(model.carriers.count)
         case .satellites: return model.nextPass.map { $0.rises <= Date() ? "now" : moment($0.rises) }
         case .people: let new = model.newConversations; return new > 0 ? "\(new) new" : nil   // shown as a blue count
-        case .data: return number(model.messages.count)
+        case .data: let since = messageSpan.start; return number(model.messages.count { $0.time >= since })
         case .images: return number(model.images.count)
         default: return number(counts[s] ?? 0)
         }

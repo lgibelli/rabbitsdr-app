@@ -165,11 +165,12 @@ private struct DataPage: View {
     enum Part: String, CaseIterable { case messages = "Messages", signals = "Signals" }
     @Environment(AppModel.self) private var model
     @AppStorage("dataPart") private var part = Part.messages
+    @AppStorage("mapSpan") private var span = MessagesPage.Span.day
 
     var body: some View {
         VStack(spacing: 0) {
             PageHeader(Subject.data.title, "Radio amateurs on FT8, WSPR, PSK31, RTTY and packet radio, the German weather service, and navies that write to their submarines.", about: .ft8) {
-                PartPicker(part: $part) { $0 == .messages ? model.messages.count : model.listed(Choice(subject: .data)).count }
+                PartPicker(part: $part) { $0 == .messages ? model.messages.count { $0.time >= span.start } : model.listed(Choice(subject: .data)).count }
             }
             Divider()
             ReceiverBar(job: .messages)

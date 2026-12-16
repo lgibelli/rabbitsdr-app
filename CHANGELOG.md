@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The number beside Messages and data counts the messages of the time chosen on its page, such as the last day, so that it is the number the list shows. It counted every message kept, up to 90 days.
 - Settings has tabs, as other Mac apps do: General (where you are, and the look of the status), Receiver (which one, listening live, weather maps), Recordings, Transcripts, Sound, and Online, which gathers all that goes online with what each sends. What each choice means is written under it. The last tab open comes back, and Set My Place opens General. A gear in the toolbar, beside the pause button, opens Settings from the window; ⌘, still works. Which receiver to use, until now only in the Receiver menu, is under Receiver too.
 - Scan, above the rows of the sidebar, says how many of them the receiver takes turns between, such as 5 of 12 on, and its button switches all of them on or off at once. It's a heading, not a page, so it can't be selected. With all of them off the receiver rests and says so.
 - At the foot of the sidebar, a card titled Antenna Setup says how to set up the antenna for the page that is open: upright or lying flat in a V, and how far to pull out each arm, such as 6.5 cm for planes, with why. On Now, Today and the other pages of everything it gives one length for all that is switched on, the one that suits the most of it, and names what it doesn't suit. Before a satellite pass it says when. Its arrow folds it to one line. Advice, not a measurement.
