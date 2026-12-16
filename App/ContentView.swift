@@ -3,6 +3,7 @@ import SwiftUI
 struct ContentView: View {
     @Environment(AppModel.self) private var model
     @State private var livesWithoutWarning = false
+    @AppStorage("statusSkin") private var skin = StatusSkin.plain
 
     var body: some View {
         @Bindable var model = model
@@ -23,7 +24,13 @@ struct ContentView: View {
             }
             .navigationTitle(model.isDemo ? "SDRSpy Demo" : "SDRSpy").toolbar(removing: .title)     // the room is for what the receiver does
             .toolbar {
-                ToolbarItem(placement: .navigation) { StatusLine() }
+                // A radio has its display in the middle, in a frame of its own.
+                if skin == .plain {
+                    ToolbarItem(placement: .navigation) { StatusLine() }
+                } else {
+                    ToolbarSpacer(.flexible)
+                    ToolbarItem { StatusLine() }.sharedBackgroundVisibility(.hidden)
+                }
                 ToolbarSpacer(.flexible)
                 ToolbarItem {
                     if model.running {
