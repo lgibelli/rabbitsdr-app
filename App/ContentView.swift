@@ -140,7 +140,7 @@ private struct Sidebar: View {
         List(selection: $model.page) {
             Label("Now", systemImage: "book.pages").tag(AppModel.Page.now)
             Label("Today", systemImage: "sun.max").tag(AppModel.Page.today)
-            EverythingRow()
+            ScanRow()
             ForEach(Distance.allCases, id: \.self) { r in
                 Section { ForEach(Subject.all(r)) { row($0, counts, here) } } header: { HStack(spacing: 5) { Text(r.title); Text(r.hint).fontWeight(.regular).foregroundStyle(.tertiary) } }
             }
@@ -186,22 +186,24 @@ private struct Sidebar: View {
     }
 }
 
-/// One switch for all the rows below: what the receiver takes turns between while it scans. On when every row it
-/// reaches is on; when only some are, it says how many, and a click switches on the rest.
-private struct EverythingRow: View {
+/// Above the rows with switches: how many of them the receiver takes turns between, and a button for all of them at once.
+/// Not a page, so it can't be selected, and it looks like a heading rather than a row.
+private struct ScanRow: View {
     @Environment(AppModel.self) private var model
     var body: some View {
         let n = model.turnedOn, all = n.of > 0 && n.on == n.of
         HStack(spacing: 6) {
-            Label("Everything", systemImage: "switch.2")
+            Text("Scan").fontWeight(.semibold)
+            Text(n.on == 0 ? "nothing on" : all ? "all \(n.of) on" : "\(n.on) of \(n.of) on").monospacedDigit()
             Spacer(minLength: 4)
-            if n.on > 0, !all { Text("\(n.on) of \(n.of)").foregroundStyle(.secondary).monospacedDigit() }
-            Toggle("Everything", isOn: Binding(get: { all }, set: { model.turnAll(on: $0) }))
-                .toggleStyle(.switch).controlSize(.mini).labelsHidden()
-                .help(all ? "The receiver takes turns with everything below. Switch off to leave it all out." : "Switch on to let the receiver take turns with everything below")
-                .accessibilityLabel("Take turns with everything")
+            Button(all ? "All Off" : "All On") { model.turnAll(on: !all) }
+                .controlSize(.small)
+                .help(all ? "Switch off every row below. The receiver then waits until you switch one on." : "Switch on every row below, so the receiver takes turns between all of them")
         }
-        .help("Every row below on or off at once, for scanning")
+        .font(.callout).foregroundStyle(.secondary)
+        .padding(.top, 6)
+        .selectionDisabled()
+        .accessibilityElement(children: .contain).accessibilityLabel("Scan, \(n.on) of \(n.of) rows on")
     }
 }
 
