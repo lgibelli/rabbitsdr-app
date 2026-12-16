@@ -108,7 +108,7 @@
 
 ## [0.1.0] - 2026-12-14
 
-The first version to download. It works with the Airspy HF+ and the RTL-SDR Blog V3. Other RTL-SDR receivers with an R820T tuner should work too, but weren't tried. The [README](https://github.com/lgibelli/SDRSpy#what-it-can-read) says which of the signals below were checked on the air, and which only with generated signals.
+The first version to download. It works with the Airspy HF+ and the RTL-SDR Blog V3. Other RTL-SDR receivers with an R820T tuner should work too, but weren't tried. The [README](https://github.com/lgibelli/sdrspy-app#what-it-can-read) says which of the signals below were checked on the air, and which only with generated signals.
 
 **Finding and listening**
 
@@ -146,4 +146,4 @@ The first version to download. It works with the Airspy HF+ and the RTL-SDR Blog
 
 - What it hears stays on the Mac. It goes online for map tiles from OpenStreetMap while a map is open, and once a day for the satellites' orbits from CelesTrak.
 
-[0.1.0]: https://github.com/lgibelli/SDRSpy/releases/tag/v0.1.0
+[0.1.0]: https://github.com/lgibelli/sdrspy-app/releases/tag/v0.1.0

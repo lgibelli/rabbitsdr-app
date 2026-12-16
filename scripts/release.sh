@@ -13,7 +13,7 @@ say() { printf '\n==> %s\n' "$*"; }
 die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
 [ -f release.env ] && source release.env
 
-REPO=lgibelli/SDRSpy
+REPO=lgibelli/sdrspy-app
 OUT=build/release
 version=$(sed -n 's/^ *MARKETING_VERSION: "\([0-9.]*\)".*/\1/p' project.yml)
 tag="v$version"

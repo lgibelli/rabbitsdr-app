@@ -10,7 +10,7 @@ More at [sdrspy.com](https://sdrspy.com). SDRSpy is an independent project, not 
 
 ## Download
 
-**[SDRSpy.dmg](https://github.com/lgibelli/SDRSpy/releases/latest/download/SDRSpy.dmg)** is the latest release, signed and notarised by Apple. It needs a Mac with Apple silicon and macOS 27. What the [changelog](CHANGELOG.md) lists as unreleased isn’t in it yet.
+**[SDRSpy.dmg](https://github.com/lgibelli/sdrspy-app/releases/latest/download/SDRSpy.dmg)** is the latest release, signed and notarised by Apple. It needs a Mac with Apple silicon and macOS 27. What the [changelog](CHANGELOG.md) lists as unreleased isn’t in it yet.
 
 ## What it does
 
@@ -92,7 +92,7 @@ Only one program can use the receiver at a time, so close other radio apps first
 | Receiver | Works? |
 | --- | --- |
 | Airspy HF+ | Yes. The app was made with one. |
-| Airspy HF+ Discovery | It should, because it uses the same driver library, but nobody has tried it. [Tell us](https://github.com/lgibelli/SDRSpy/issues) if you do. |
+| Airspy HF+ Discovery | It should, because it uses the same driver library, but nobody has tried it. [Tell us](https://github.com/lgibelli/sdrspy-app/issues) if you do. |
 | Airspy R2, Airspy Mini | No |
 | RTL-SDR Blog V3 | Yes, since December 2026. It was tried with one. |
 | Other RTL-SDR dongles | Those with an R820T or R820T2 tuner should work. Other tuners, and the V4, don't. Short wave needs a dongle made for it, such as the V3. |

@@ -28,6 +28,6 @@ sdrspy.com runs on Cloudflare, which handles every request and so sees your inte
 
 ### Questions
 
-Open an issue at [github.com/lgibelli/SDRSpy](https://github.com/lgibelli/SDRSpy/issues).
+Open an issue at [github.com/lgibelli/sdrspy-app](https://github.com/lgibelli/sdrspy-app/issues).
 
 *Last changed: [DATE]*
