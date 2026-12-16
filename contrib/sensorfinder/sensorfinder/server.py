@@ -195,8 +195,18 @@ def make_handler(app: App):
         def do_POST(self):
             if not self._allowed():
                 return
-            length = int(self.headers.get("Content-Length") or 0)
-            raw = self.rfile.read(min(length, 10_000))
+            # read(-1) would read until the sender stops, past any cap, so the length is checked
+            # first. The body of a refused request stays unread: close rather than parse it as
+            # the next request.
+            try:
+                length = int(self.headers.get("Content-Length", ""))
+            except ValueError:
+                self.close_connection = True
+                return self._json({"error": "Send a Content-Length."}, 411)
+            if not 0 <= length <= 10_000:
+                self.close_connection = True
+                return self._json({"error": "Requests are limited to 10,000 bytes."}, 413)
+            raw = self.rfile.read(length)
             if "application/json" not in self.headers.get("Content-Type", ""):
                 return self._json({"error": "Send JSON."}, 415)
             try:

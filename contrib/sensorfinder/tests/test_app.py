@@ -2,6 +2,7 @@ import io
 import threading
 import json
 import plistlib
+import socket
 import stat
 import tempfile
 import time
@@ -120,6 +121,44 @@ class Tracking(unittest.TestCase):
         again = Tracker(Path(self.dir.name) / "t.sqlite")
         self.assertEqual(again.summaries()[0]["packets"], 1)
         again.db.close()
+
+
+class Requests(unittest.TestCase):
+    """The API reads at most 10,000 bytes, whatever Content-Length says."""
+
+    def setUp(self):
+        from sensorfinder.server import serve
+        self.app = mock.Mock()
+        self.app.post.return_value = {"ok": True}
+        self.server = serve(self.app, "127.0.0.1", 0)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+    def status(self, *headers):
+        port = self.server.server_address[1]
+        lines = ["POST /api/targets HTTP/1.1", f"Host: 127.0.0.1:{port}", "Content-Type: application/json", *headers]
+        # The timeout makes a server that waits for the sender to stop fail the test, not hang it.
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
+            s.sendall(("\r\n".join(lines) + "\r\n\r\n{}").encode())
+            return int(s.recv(100).split(b" ")[1])
+
+    def test_negative_length_is_refused_at_once(self):
+        self.assertEqual(self.status("Content-Length: -1"), 413)
+
+    def test_length_over_the_limit_is_refused(self):
+        self.assertEqual(self.status("Content-Length: 20000"), 413)
+
+    def test_missing_or_garbled_length_is_refused(self):
+        self.assertEqual(self.status(), 411)
+        self.assertEqual(self.status("Content-Length: lots"), 411)
+        self.app.post.assert_not_called()
+
+    def test_a_normal_request_still_works(self):
+        self.assertEqual(self.status("Content-Length: 2"), 200)
+        self.app.post.assert_called_once_with("/api/targets", {})
 
 
 class LivePath(unittest.TestCase):
