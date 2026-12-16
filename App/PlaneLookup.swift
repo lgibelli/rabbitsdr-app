@@ -68,18 +68,25 @@ final class PlaneLookup {
     }
 }
 
-/// A picture shown from where it is, without keeping it.
+/// A picture shown from where it is, without keeping it. It keeps its size: where room is short, what holds it scrolls.
 struct RemotePicture: View {
     let url: URL
     @State private var image: NSImage?
+    @State private var failed = false
     var body: some View {
         Group {
-            if let image { Image(nsImage: image).resizable().aspectRatio(contentMode: .fit) }
-            else { Rectangle().fill(.quaternary).aspectRatio(1.5, contentMode: .fit).overlay { ProgressView().controlSize(.small) } }
+            if let image, image.size.width > 0, image.size.height > 0 {
+                Image(nsImage: image).resizable().aspectRatio(image.size.width / image.size.height, contentMode: .fit)
+            } else if failed {
+                Text("The photo didn’t load.").font(.caption).foregroundStyle(.secondary)
+            } else {
+                Rectangle().fill(.quaternary).aspectRatio(1.5, contentMode: .fit).overlay { ProgressView().controlSize(.small) }
+            }
         }
+        .fixedSize(horizontal: false, vertical: true)
         .task(id: url) {
-            image = nil
-            if let (data, _) = try? await PlaneLookup.session.data(from: url) { image = NSImage(data: data) }
+            image = nil; failed = false
+            if let (data, answer) = try? await PlaneLookup.session.data(from: url), (answer as? HTTPURLResponse)?.statusCode ?? 200 == 200, let i = NSImage(data: data) { image = i } else { failed = true }
         }
     }
 }

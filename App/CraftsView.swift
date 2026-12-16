@@ -88,11 +88,22 @@ struct CraftsView: View {
         .font(.caption).padding(.horizontal, 8).padding(.vertical, 5).background(.background.opacity(0.85), in: .rect(cornerRadius: 6))
     }
 
+    /// Its name stays at the top. What follows scrolls when the map is too short for all of it, rather than squeezing the photo.
     private func card(_ c: Craft) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack { Text(c.title).font(.headline).textSelection(.enabled); Spacer(minLength: 12); Button("Close", systemImage: "xmark") { chosen = nil }.labelStyle(.iconOnly).buttonStyle(.borderless) }
+            ViewThatFits(in: .vertical) {
+                about(c)
+                ScrollView { about(c) }
+            }
+        }
+        .font(.callout).padding(12).frame(maxWidth: 260, alignment: .leading).background(.regularMaterial, in: .rect(cornerRadius: 8))
+    }
+
+    private func about(_ c: Craft) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
             if let t = c.type { Text(t) }
-            if c.name != nil { Text(c.kind == .plane ? "Number \(c.id), which belongs to the aircraft and never changes" : "Number \(c.id)").fixedSize(horizontal: false, vertical: true) }
+            if c.name != nil { Text(c.kind == .plane ? "Number \(c.id), which belongs to the aircraft and never changes" : "Number \(c.id)") }
             if let call = c.call { Text("Call sign \(call)") }
             if let d = c.doing { Text(d) }
             if let d = c.destination { Text("Going to \(d)") }
@@ -101,7 +112,7 @@ struct CraftsView: View {
                 Text("\(kilometres(a.distance)) from \(model.harbour?.name ?? "you"), to the \(Compass.name(a.direction))")
                 if model.place?.name != nil, !model.isDemo { SettingsLink { Text("Set My Place") }.controlSize(.small) }
             }
-            if c.isLost { Text(c.placed.map { "Since \(clock($0)) it says it doesn’t know where it is." } ?? "It says it doesn’t know where it is.").fixedSize(horizontal: false, vertical: true) }
+            if c.isLost { Text(c.placed.map { "Since \(clock($0)) it says it doesn’t know where it is." } ?? "It says it doesn’t know where it is.") }
             if let v = c.climb, abs(v) >= 1 { Text(String(format: "%@ %.0f m a second", v > 0 ? "Climbing" : "Descending", abs(v))) }
             if let r = replay {
                 Text(r.clock.timeIntervalSince(c.lastSeen) < 5 ? "Heard at this moment" : "Last heard at \(c.lastSeen.formatted(date: .omitted, time: .standard)), \(ago(c.lastSeen, at: r.clock))")
@@ -111,7 +122,9 @@ struct CraftsView: View {
             if c.kind == .plane, !model.isDemo { PlaneFactsView(craft: c) }
             if !model.isDemo { LinkRow(links: c.links) }
         }
-        .font(.callout).padding(12).frame(maxWidth: 260, alignment: .leading).background(.regularMaterial, in: .rect(cornerRadius: 8))
+        // Every line at its full height, so that nothing is cut or squeezed: if they don't all fit, the card scrolls.
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var table: some View {
