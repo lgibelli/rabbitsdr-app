@@ -66,7 +66,7 @@ final class AppModel {
         case .crafts(.planes), .turn(.planes): return "Receiving planes at 1090 MHz"
         case .turn(.masts): return "Measuring phone masts, 700 to 1500 MHz"
         case .crafts(.ships), .turn: return "Receiving ships at 162 MHz"
-        case .idle: return "Waiting for the next turn"
+        case .idle: return turnedOn.on == 0 ? "Every row in the sidebar is switched off" : "Waiting for the next turn"
         case .paused: return "Paused"
         case .stopped: return "The receiver is off"
         }

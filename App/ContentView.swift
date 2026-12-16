@@ -140,6 +140,7 @@ private struct Sidebar: View {
         List(selection: $model.page) {
             Label("Now", systemImage: "book.pages").tag(AppModel.Page.now)
             Label("Today", systemImage: "sun.max").tag(AppModel.Page.today)
+            EverythingRow()
             ForEach(Distance.allCases, id: \.self) { r in
                 Section { ForEach(Subject.all(r)) { row($0, counts, here) } } header: { HStack(spacing: 5) { Text(r.title); Text(r.hint).fontWeight(.regular).foregroundStyle(.tertiary) } }
             }
@@ -182,6 +183,25 @@ private struct Sidebar: View {
         case .images: return number(model.images.count)
         default: return number(counts[s] ?? 0)
         }
+    }
+}
+
+/// One switch for all the rows below: what the receiver takes turns between while it scans. On when every row it
+/// reaches is on; when only some are, it says how many, and a click switches on the rest.
+private struct EverythingRow: View {
+    @Environment(AppModel.self) private var model
+    var body: some View {
+        let n = model.turnedOn, all = n.of > 0 && n.on == n.of
+        HStack(spacing: 6) {
+            Label("Everything", systemImage: "switch.2")
+            Spacer(minLength: 4)
+            if n.on > 0, !all { Text("\(n.on) of \(n.of)").foregroundStyle(.secondary).monospacedDigit() }
+            Toggle("Everything", isOn: Binding(get: { all }, set: { model.turnAll(on: $0) }))
+                .toggleStyle(.switch).controlSize(.mini).labelsHidden()
+                .help(all ? "The receiver takes turns with everything below. Switch off to leave it all out." : "Switch on to let the receiver take turns with everything below")
+                .accessibilityLabel("Take turns with everything")
+        }
+        .help("Every row below on or off at once, for scanning")
     }
 }
 

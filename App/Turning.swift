@@ -29,6 +29,18 @@ extension AppModel {
         return true
     }
 
+    /// The rows of the sidebar with a switch: what the receiver takes turns between while it scans.
+    var turnables: [Turnable] { Subject.allCases.compactMap(\.turnable) + [.sweep] }
+    /// How many of the rows this receiver reaches are on, of how many.
+    var turnedOn: (on: Int, of: Int) {
+        let states = turnables.map(state).filter { $0 != .cannot }
+        return (states.count { $0 == .on }, states.count)
+    }
+    /// Every row at once. Rows of only voices stay off while recording them hasn't been chosen.
+    func turnAll(on: Bool) {
+        for t in turnables where state(t) != .cannot && (state(t) == .on) != on { flip(t) }
+    }
+
     /// The row the receiver is at right now. Voices belong to the page of their place, a recording to the radio it comes from.
     var subjectNow: Subject? {
         guard running else { return nil }
