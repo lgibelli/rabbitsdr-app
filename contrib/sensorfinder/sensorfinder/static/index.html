@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sensor finder</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <a class="name" href="#">Sensor finder</a>
+  <p id="listening" class="listening"></p>
+  <form id="receiver" class="receiver">
+    <label>Source
+      <select id="mode">
+        <option value="live">Live receiver</option>
+        <option value="sim">Simulation</option>
+        <option value="stopped">Off</option>
+      </select>
+    </label>
+    <label>Frequency
+      <select id="freq">
+        <option value="433.92">433.92 MHz</option>
+        <option value="868.3">868.3 MHz</option>
+        <option value="433.92,868.3">Alternate 433.92 and 868.3</option>
+        <option value="other">Other…</option>
+      </select>
+    </label>
+    <label id="otherFreq" hidden>MHz <input id="freqMhz" type="number" min="24" max="1766" step="0.001"></label>
+    <label>Gain <select id="gain" class="gain"></select></label>
+  </form>
+</header>
+
+<div id="banner" class="banner" role="status" hidden>
+  <p id="bannerText"></p>
+  <button id="goLive" type="button" hidden>Start live reception</button>
+</div>
+
+<main id="list">
+  <form id="targets" class="clock">
+    <span>My clock shows</span>
+    <span class="reading a"><input id="t0" type="number" step="0.1" aria-label="First clock reading in °C"> °C</span>
+    <span>or</span>
+    <span class="reading b"><input id="t1" type="number" step="0.1" aria-label="Second clock reading in °C"> °C,</span>
+    <span>give or take</span>
+    <span class="reading"><input id="tol" type="number" step="0.5" min="0.5" max="20" aria-label="Tolerance in °C"> °C</span>
+  </form>
+
+  <p id="empty" class="empty" hidden></p>
+  <table id="sensors" class="sensors" hidden>
+    <thead><tr>
+      <th>Temperature</th><th>Transmitter</th><th class="n">Humidity</th><th class="n">RSSI</th><th class="n">SNR</th>
+      <th class="n">Interval</th><th class="n">Last seen</th><th class="n">Packets</th><th><span class="sr">Action</span></th>
+    </tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <details id="others" hidden>
+    <summary></summary>
+    <ul id="otherRows"></ul>
+  </details>
+  <p class="foot">RSSI is in dB below the receiver’s full scale. It depends on gain and is not a distance.
+    <a href="/api/export.csv">Download all packets as CSV</a></p>
+</main>
+
+<main id="locate" hidden>
+  <div class="who">
+    <a href="#" class="back">All sensors</a>
+    <h1 id="who"></h1>
+    <p id="whoMore"></p>
+  </div>
+
+  <section id="gauge" class="gauge" aria-label="Signal strength">
+    <div id="fill" class="fill"></div>
+    <div id="medianMark" class="mark median" hidden><span></span></div>
+    <div id="peakMark" class="mark peak" hidden><span></span></div>
+    <p class="big"><output id="big" aria-live="off">–</output><span class="unit">dB</span></p>
+    <p id="next" class="next"></p>
+    <div class="ticks" id="ticks" aria-hidden="true"></div>
+  </section>
+  <p id="alert" class="alert" role="alert" hidden></p>
+
+  <div class="controls">
+    <button id="sound" type="button" aria-pressed="false">Turn sound on</button>
+    <div class="stepper" role="group" aria-label="Receiver gain">
+      <button id="gainDown" type="button" aria-label="Lower gain">−</button>
+      <span>Gain <b id="gainNow"></b></span>
+      <button id="gainUp" type="button" aria-label="Raise gain">+</button>
+    </div>
+    <dl class="stats">
+      <div><dt>Current</dt><dd id="sNow">–</dd></div>
+      <div><dt>Median</dt><dd id="sMed">–</dd></div>
+      <div><dt>Peak</dt><dd id="sPeak">–</dd></div>
+      <div><dt>SNR</dt><dd id="sSnr">–</dd></div>
+    </dl>
+    <button id="reset" type="button" class="quiet">Reset statistics</button>
+  </div>
+
+  <section class="where">
+    <h2>Where is the receiver now?</h2>
+    <div id="chips" class="chips"></div>
+    <form id="addPlace" class="add">
+      <input id="place" maxlength="40" placeholder="Another place" aria-label="Name of another place">
+      <button type="submit">Measure here</button>
+    </form>
+    <p id="whereHint" class="hint"></p>
+  </section>
+
+  <section>
+    <div class="head"><h2>Signal by location</h2></div>
+    <div id="places"></div>
+  </section>
+
+  <section>
+    <div class="head">
+      <h2>Signal over time</h2>
+      <label>Show <select id="window">
+        <option value="300">last 5 minutes</option>
+        <option value="900">last 15 minutes</option>
+        <option value="3600">last hour</option>
+      </select></label>
+    </div>
+    <div id="plot" class="plot"></div>
+    <details><summary>Show these packets as a table</summary>
+      <table class="packets"><thead><tr><th>Time</th><th class="n">RSSI</th><th class="n">SNR</th><th class="n">Gain</th><th class="n">Temperature</th><th>Location</th></tr></thead><tbody id="packetRows"></tbody></table>
+    </details>
+  </section>
+</main>
+<script src="/app.js" type="module"></script>
+</body>
+</html>
