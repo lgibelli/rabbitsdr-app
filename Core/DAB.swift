@@ -1,7 +1,7 @@
 import Foundation
 
-/// Digital radio, DAB and DAB+, in transmission mode I, the only one used in Band III. Enough of it to read the names of
-/// the stations and what they say is playing. The sound of DAB+ is AAC in a form macOS can't decode, so it isn't played.
+/// Digital radio, DAB and DAB+, in transmission mode I, the only one used in Band III: enough of it to read the names of
+/// the stations and what they say is playing, and to hand the sound of a DAB+ station to `DABSound`.
 /// The numbers are those of ETSI EN 300 401 (DAB) and TS 102 563 (DAB+).
 enum DAB {
     // MARK: The signal
@@ -30,6 +30,33 @@ enum DAB {
             if p >= 256, p <= 1_792, p != 1_024 { out.append(p - 1_024) }
         }
         return out
+    }()
+
+    /// The phase of each carrier in the reference symbol that follows the null, in quarter turns, by carrier from −768
+    /// to 768 (index k + 768; the middle one is unused). It is the same in every frame of every transmitter, so a
+    /// receiver finds by it how far off it is, to the carrier. EN 300 401, 14.3.2: the carriers go in blocks of 32, each
+    /// with a row of `h` and a number to add, and the phase is a quarter turn times their sum.
+    static let reference: [Int] = {
+        let h: [[Int]] = [
+            [0, 2, 0, 0, 0, 0, 1, 1, 2, 0, 0, 0, 2, 2, 1, 1, 0, 2, 0, 0, 0, 0, 1, 1, 2, 0, 0, 0, 2, 2, 1, 1],
+            [0, 3, 2, 3, 0, 1, 3, 0, 2, 1, 2, 3, 2, 3, 3, 0, 0, 3, 2, 3, 0, 1, 3, 0, 2, 1, 2, 3, 2, 3, 3, 0],
+            [0, 0, 0, 2, 0, 2, 1, 3, 2, 2, 0, 2, 2, 0, 1, 3, 0, 0, 0, 2, 0, 2, 1, 3, 2, 2, 0, 2, 2, 0, 1, 3],
+            [0, 1, 2, 1, 0, 3, 3, 2, 2, 3, 2, 1, 2, 1, 3, 2, 0, 1, 2, 1, 0, 3, 3, 2, 2, 3, 2, 1, 2, 1, 3, 2],
+        ]
+        // For each block of 32 carriers, from the lowest: the row of h, and the number added.
+        let blocks: [(i: Int, n: Int)] = [
+            (0, 1), (1, 2), (2, 0), (3, 1), (0, 3), (1, 2), (2, 2), (3, 3), (0, 2), (1, 1), (2, 2), (3, 3),
+            (0, 1), (1, 2), (2, 3), (3, 3), (0, 2), (1, 2), (2, 2), (3, 1), (0, 1), (1, 3), (2, 1), (3, 2),
+            (0, 3), (3, 1), (2, 1), (1, 1), (0, 2), (3, 2), (2, 1), (1, 0), (0, 2), (3, 2), (2, 3), (1, 3),
+            (0, 0), (3, 2), (2, 1), (1, 3), (0, 3), (3, 3), (2, 3), (1, 0), (0, 3), (3, 0), (2, 1), (1, 1),
+        ]
+        var phase = [Int](repeating: 0, count: 2 * 768 + 1)
+        for k in -768...768 where k != 0 {
+            // Below the middle the blocks begin at −768, −736, …; above it at 1, 33, ….
+            let b = k < 0 ? (k + 768) / 32 : 24 + (k - 1) / 32, first = k < 0 ? -768 + 32 * b : 1 + 32 * (b - 24)
+            phase[k + 768] = (h[blocks[b].i][k - first] + blocks[b].n) % 4
+        }
+        return phase
     }()
 
     // MARK: Error protection

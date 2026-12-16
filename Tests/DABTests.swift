@@ -150,6 +150,32 @@ final class DABTests: XCTestCase {
         XCTAssertEqual(decoder.ensemble.stations.compactMap(\.nowPlaying), ["Hello from Radio Due", "Now: Test Song - The Testers"])
     }
 
+    /// Weak, far off frequency, and uneven across the band, as a block with echoes is: the whole carriers come from the
+    /// reference symbol. (On a real weak block, finding them from where the band begins and ends once went 21 off.)
+    func testFindsTheCarriersOfAnUnevenBlockFarOff() {
+        let air = Transmitter(seed: 9)
+        var signal = IQ()
+        for _ in 0..<10 { let f = air.frame(); signal.re += f.re; signal.im += f.im }
+        // An echo three samples late, nearly as strong: one end of the band strong, the other nearly gone.
+        let heard = Self.channel(signal, offset: 21_400, snr: 2, seed: 13, echo: (samples: 3, strength: 0.85))
+        let demodulator = DABDemodulator(rate: DAB.rate), decoder = EnsembleDecoder(readsTexts: false)
+        for start in stride(from: 0, to: heard.count, by: 7_680) {
+            let end = min(start + 7_680, heard.count)
+            for f in demodulator.feed(IQ(re: Array(heard.re[start..<end]), im: Array(heard.im[start..<end]))) { decoder.take(f) }
+        }
+        XCTAssertEqual(demodulator.offset, 21.4, accuracy: 0.1)
+    }
+
+    /// Some carriers of the reference symbol, worked out by hand from the tables of EN 300 401. The table was also
+    /// checked against a real broadcast, where every block of 32 carriers matched.
+    func testReferenceSymbolIsTheStandardOne() {
+        XCTAssertEqual(DAB.reference[-768 + 768], 1)     // the first block: row 0, plus 1
+        XCTAssertEqual(DAB.reference[-767 + 768], 3)     // h0,1 = 2, plus 1
+        XCTAssertEqual(DAB.reference[1 + 768], 3)        // the first above the middle: row 0, plus 3
+        XCTAssertEqual(DAB.reference[33 + 768], 1)       // row 3, plus 1
+        XCTAssertEqual(DAB.reference[768 + 768], 1)      // the last: row 1, position 31, plus 1
+    }
+
     /// The receiver doesn't wait: a full ensemble has to be read faster than it arrives, at the rate of the RTL-SDR.
     func testKeepsUpWithAFullEnsemble() {
         let air = Transmitter(seed: 21, services: Transmitter.full)
@@ -228,7 +254,13 @@ private final class Transmitter {
         // A FIG fits in an information block of 30 bytes, so the lists go out a few services at a time.
         let groups = stride(from: 0, to: services.count, by: 5).map { Array(services[$0..<min($0 + 5, services.count)]) }
         figs = groups.map(fig01) + groups.map(fig02) + [fig1(0, id: 0x6001, "Demo Ensemble")] + services.map { fig1(1, id: $0.id, $0.name) }
-        reference = (0..<DAB.useful).map { _ in let p = Float(Int(random() % 4)) * .pi / 2 + .pi / 4; return (cos(p), sin(p)) }
+        // The reference symbol of the standard, which the receiver checks itself by.
+        reference = (0..<DAB.useful).map { b in
+            let k = b <= DAB.useful / 2 ? b : b - DAB.useful
+            guard k != 0, abs(k) <= 768 else { return (0, 0) }
+            let p = Float(DAB.reference[k + 768]) * .pi / 2
+            return (cos(p), sin(p))
+        }
     }
 
     private func random() -> UInt64 {
