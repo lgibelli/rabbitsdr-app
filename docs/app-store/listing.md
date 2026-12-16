@@ -49,7 +49,7 @@ Apple's search doesn't read it, but Google does, and people decide by it. So it 
 > For each kind of signal, SDRSpy explains what travels through the air, why it is done that way, and how the app decodes it. The diary tells what happens as it happens: a thermometer that got warmer, a plane and how far away it is, a station on the other side of the world.
 >
 > It stays on your Mac
-> What you receive stays on your Mac. SDRSpy has no account and collects no data. It goes online for map pictures and, once a day, for lists that change, like the orbits of satellites. If you ask, it also looks up the planes you open. You can switch each of these off.
+> What you receive stays on your Mac. SDRSpy has no account and collects no data. It goes online for map pictures and, once a day, for lists that change, like the orbits of satellites. If you ask, it also looks up the planes you open, and finds the town you type. You can switch each of these off.
 >
 > What you need
 > • An RTL-SDR with an R820T or R820T2 tuner, such as the RTL-SDR Blog V3, or an Airspy HF+. The RTL-SDR Blog V4 doesn't work yet.
@@ -110,13 +110,13 @@ App Store Connect works out the age from these answers.
 
 ## App privacy ("nutrition label")
 
-Data not collected. OpenStreetMap, which serves the map pictures, sees the Mac's internet address like any website would; that is not collection by the app. Looking up planes, which is off until the user turns it on, sends only an aircraft's number and call sign to adsbdb.com, adsb.lol and Planespotters.net, to show their answer at once: nothing about the user, and nothing that SDRSpy's developer receives.
+Data not collected. OpenStreetMap, which serves the map pictures, sees the Mac's internet address like any website would; that is not collection by the app. Looking up planes, which is off until the user turns it on, sends only an aircraft's number and call sign to adsbdb.com, adsb.lol and Planespotters.net, to show their answer at once: nothing about the user, and nothing that SDRSpy's developer receives. A town typed in Settings goes to Apple's maps through MapKit, Apple's own framework, to find where it is; the developer receives nothing.
 
 ## Notes for App Review
 
 > The app needs an Airspy HF+ or RTL-SDR radio receiver connected by USB. Without one, choose Receiver, Open Demo, to see every function with made-up stations. The demo needs no network and no account. At the first start, a note says that the law about listening differs from country to country and asks whether to record conversations. Listen Without Recording is the default; then no sound of a conversation is kept and nothing is transcribed. Recording can be switched on later in Settings.
 >
-> The USB entitlement is for the receiver. The network entitlement is for map pictures from OpenStreetMap, for lists of satellite orbits and beacons from sdrspy.com, or, when that doesn't answer, orbits from celestrak.org, and, when the user turns it on, for the type, route and photo of a plane from adsbdb.com, adsb.lol and Planespotters.net.
+> The USB entitlement is for the receiver. The network entitlement is for map pictures from OpenStreetMap, for lists of satellite orbits and beacons from sdrspy.com, or, when that doesn't answer, orbits from celestrak.org, and, when the user turns it on, for the type, route and photo of a plane from adsbdb.com, adsb.lol and Planespotters.net. A town typed in Settings is found with MapKit.
 
 ## Screenshots
 

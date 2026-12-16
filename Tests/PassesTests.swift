@@ -105,4 +105,16 @@ final class PassesTests: XCTestCase {
         XCTAssertEqual(york.longitude, -74.007, accuracy: 0.01); XCTAssertEqual(york.name, "New York")
         XCTAssertNil(Globe(zone: "GMT"))
     }
+    /// A locator or degrees count as typed; a town counts once Apple's maps found it for what is typed now; else the time zone.
+    func testATownCountsOnlyForWhatWasTyped() throws {
+        let zone = try XCTUnwrap(Globe(zone: "Europe/Warsaw"))
+        let found = FoundPlace(typed: "Berlin, Germany", latitude: 52.519, longitude: 13.408, name: "Berlin", about: "Berlin, Germany")
+        XCTAssertEqual(FoundPlace.place(typed: " berlin, germany ", found: found, zone: zone)?.name, "Berlin")
+        XCTAssertEqual(FoundPlace.place(typed: "Paris", found: found, zone: zone)?.name, "Warsaw")
+        XCTAssertEqual(FoundPlace.place(typed: "", found: found, zone: zone)?.name, "Warsaw")
+        let typed = try XCTUnwrap(FoundPlace.place(typed: "JO62QN", found: found, zone: zone))
+        XCTAssertNil(typed.name); XCTAssertEqual(typed.latitude, 52.5625, accuracy: 0.001)
+        // Kept between starts as it was found.
+        XCTAssertEqual(try JSONDecoder().decode(FoundPlace.self, from: JSONEncoder().encode(found)), found)
+    }
 }

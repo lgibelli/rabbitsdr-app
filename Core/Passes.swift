@@ -60,6 +60,7 @@ struct Globe: Equatable {
     /// What to call it, if it wasn't typed in.
     var name: String?
 
+    init(latitude: Double, longitude: Double, name: String? = nil) { self.latitude = latitude; self.longitude = longitude; self.name = name }
     /// A locator such as JO62 or JO62QN, or degrees such as 52.5, 13.4.
     init?(_ typed: String) {
         let s = typed.trimmingCharacters(in: .whitespaces)
@@ -90,6 +91,25 @@ struct Globe: Equatable {
         let up = d.x * cos(y) * cos(x) + d.y * cos(y) * sin(x) + d.z * sin(y), east = d.y * cos(x) - d.x * sin(x), north = d.z * cos(y) - sin(y) * (d.x * cos(x) + d.y * sin(x))
         let way = atan2(east, north) / rad, distance = (d * d).sum().squareRoot()
         return (asin(up / distance) / rad, way < 0 ? way + 360 : way, distance)
+    }
+}
+
+/// A town found by its name in Apple's maps, for what was typed.
+struct FoundPlace: Codable, Equatable {
+    /// What was typed, for which this was found.
+    var typed: String
+    var latitude: Double, longitude: Double
+    /// What to call it, such as Genova, and where that is, such as Genova, Liguria, Italy.
+    var name: String, about: String
+    var globe: Globe { Globe(latitude: latitude, longitude: longitude, name: name) }
+    func fits(_ typed: String) -> Bool { self.typed.caseInsensitiveCompare(typed.trimmingCharacters(in: .whitespaces)) == .orderedSame }
+
+    /// Where distances count from: a locator or degrees as typed, else the town found for what was typed, else the
+    /// city of the time zone.
+    static func place(typed: String, found: FoundPlace?, zone: Globe?) -> Globe? {
+        if let g = Globe(typed) { return g }
+        if let found, found.fits(typed) { return found.globe }
+        return zone
     }
 }
 

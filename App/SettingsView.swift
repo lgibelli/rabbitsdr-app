@@ -27,12 +27,9 @@ struct SettingsView: View {
             }
             Section("Transcripts") { SpeechSettings() }
             Section("Where you are") {
-                TextField("Locator or degrees", text: $model.typedPlace, prompt: Text("JO62QN or 52.5, 13.4"))
-                Group {
-                    if !model.typedPlace.isEmpty, Globe(model.typedPlace) == nil { Text("Type a locator such as JO62QN, or latitude and longitude such as 52.5, 13.4.").foregroundStyle(.red) }
-                    else if model.typedPlace.isEmpty, let city = model.place?.name { Text("Distances and the times when satellites pass are worked out for \(city), the city of your time zone. With your own place they are exact.") }
-                    else { Text("For the times when satellites pass, and for how far planes, ships and stations are from you. It stays on this Mac.") }
-                }.font(.callout).foregroundStyle(.secondary)
+                TextField("Town, locator or degrees", text: $model.typedPlace, prompt: Text("Berlin, JO62QN or 52.5, 13.4"))
+                    .onSubmit { Task { await model.findPlace() } }
+                PlaceNote()
             }
             Section("Weather maps") {
                 Toggle("Receive the newest map four times a day", isOn: $model.watchesMaps)
@@ -63,4 +60,39 @@ struct SettingsView: View {
         .onAppear { sizes = model.sizes() }
     }
     private func size(_ bytes: Int) -> String { bytes.formatted(.byteCount(style: .file)) }
+}
+
+/// What the place typed in Settings counts as, and whether a town still has to be looked up.
+private struct PlaceNote: View {
+    @Environment(AppModel.self) private var model
+    private let use = "For the times when satellites pass, and for how far planes, ships and stations are from you."
+
+    var body: some View {
+        let typed = model.typedPlace.trimmingCharacters(in: .whitespaces)
+        Group {
+            if typed.isEmpty, let city = model.place?.name {
+                Text("Distances and the times when satellites pass are worked out for \(city), the city of your time zone. Type your town, locator or latitude and longitude, and they are worked out for you.")
+            } else if Globe(typed) != nil {
+                Text("\(use) It stays on this Mac.")
+            } else if let f = model.foundPlace, f.fits(typed) {
+                Text("**\(f.about)**, at \(String(format: "%.2f, %.2f", f.latitude, f.longitude)). \(use) It stays on this Mac. Not the right one? Add the country.")
+            } else {
+                switch model.placeSearch {
+                case .searching:
+                    HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Asking Apple’s maps where it is…") }
+                case .notFound:
+                    Text("Apple’s maps don’t know “\(typed)”. Add the country, or type a locator such as JO62QN, or latitude and longitude such as 52.5, 13.4.").foregroundStyle(.red)
+                case .failed:
+                    Text("Apple’s maps didn’t answer. Is this Mac online? A locator or latitude and longitude work without a connection.").foregroundStyle(.red)
+                case .idle:
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Press Return or Find to look it up in Apple’s maps. macOS sends what you typed to Apple, nothing else, and the place found stays on this Mac.")
+                        Spacer()
+                        Button("Find") { Task { await model.findPlace() } }
+                    }
+                }
+            }
+        }
+        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
 }

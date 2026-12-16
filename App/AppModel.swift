@@ -212,9 +212,28 @@ final class AppModel {
     private(set) var sky: [Flying] = []
     private(set) var famous: [Famous] = []
     /// Where the user is, as typed in: a locator or degrees. Never leaves this Mac.
-    var typedPlace = UserDefaults.standard.string(forKey: "place") ?? "" { didSet { UserDefaults.standard.set(typedPlace, forKey: "place"); planPasses() } }
+    var typedPlace = UserDefaults.standard.string(forKey: "place") ?? "" { didSet { UserDefaults.standard.set(typedPlace, forKey: "place"); placeSearch = .idle; planPasses() } }
+    /// The town found in Apple's maps for what was typed, when that isn't a locator or degrees. Kept on this Mac.
+    private(set) var foundPlace = UserDefaults.standard.data(forKey: "foundPlace").flatMap { try? JSONDecoder().decode(FoundPlace.self, from: $0) } {
+        didSet { UserDefaults.standard.set(foundPlace.flatMap { try? JSONEncoder().encode($0) }, forKey: "foundPlace"); planPasses() }
+    }
+    enum PlaceSearch: Equatable { case idle, searching, notFound, failed }
+    private(set) var placeSearch = PlaceSearch.idle
+    /// Asks Apple's maps where the town typed is. Only when asked: what was typed goes to Apple.
+    func findPlace() async {
+        let typed = typedPlace.trimmingCharacters(in: .whitespaces)
+        guard !typed.isEmpty, Globe(typed) == nil, placeSearch != .searching else { return }
+        placeSearch = .searching
+        do {
+            let found = try await PlaceFinder.find(typed)
+            guard typedPlace.trimmingCharacters(in: .whitespaces) == typed else { return }     // typed on meanwhile
+            if let found { foundPlace = found; placeSearch = .idle } else { placeSearch = .notFound }
+        } catch {
+            if typedPlace.trimmingCharacters(in: .whitespaces) == typed { placeSearch = .failed }
+        }
+    }
     private static let zone = Globe(zone: TimeZone.current.identifier)
-    var place: Globe? { isDemo ? Globe(zone: "Europe/Berlin") : Globe(typedPlace) ?? Self.zone }
+    var place: Globe? { isDemo ? Globe(zone: "Europe/Berlin") : FoundPlace.place(typed: typedPlace, found: foundPlace, zone: Self.zone) }
 
     /// The pass going on, or the next one that climbs high enough for a picture. Worked out once a minute, because many places show it.
     private(set) var nextPass: Pass?
