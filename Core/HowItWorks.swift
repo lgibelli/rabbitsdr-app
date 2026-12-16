@@ -345,6 +345,7 @@ struct HowItWorks: Equatable {
                 Row(what: "Planes, 1090 MHz", value: "6.5 cm"),
                 Row(what: "Sensors, 868 MHz", value: "8 cm"),
                 Row(what: "Sensors and remotes, 433 MHz", value: "16.5 cm"),
+                Row(what: "DAB digital radio, 174 to 240 MHz", value: "34 cm"),
                 Row(what: "Ships, 156 to 162 MHz", value: "45 cm"),
                 Row(what: "Radio amateurs, 145 MHz", value: "49 cm"),
                 Row(what: "Weather satellites, 137 MHz", value: "53 cm"),
@@ -354,7 +355,7 @@ struct HowItWorks: Equatable {
         more: """
         Within a tenth either way is close enough. For receiving, the wrong length costs less than you’d think: a few dB, which a strong signal doesn’t notice. It counts for weak ones, such as planes far away, a satellite low over the horizon or a CB station across town. No single length suits everything the app goes round, from 27 to 1090 MHz, so set it for what you care about most. Around 50 cm an arm is a good middle for pilots, ships and radio amateurs. Many kits come with a short pair of arms and a long pair: the short pair is for sensors and planes.
 
-        Stand it upright. The antennas of planes, ships, walkie-talkies, CB radios and most radio amateurs are upright too, so their waves are vertical, and an antenna turned the same way often hears them ten times stronger than one lying flat. Upright, it hears all around equally well.
+        Stand it upright. The antennas of planes, ships, walkie-talkies, CB radios, most radio amateurs and most DAB transmitters are upright too, so their waves are vertical, and an antenna turned the same way often hears them ten times stronger than one lying flat. Upright, it hears all around equally well.
 
         Weather satellites are the exception. They pass overhead, where an upright antenna hears least. For them, lay it flat, open the arms to a V of about 120°, 53 cm each, and turn it so that it lies north and south. Never fold the arms towards each other into a narrow V: the closer they come, the more the two cancel out.
 
