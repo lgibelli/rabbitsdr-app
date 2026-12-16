@@ -614,9 +614,9 @@ struct Since<Content: View>: View {
         }
     }
 }
-/// For example "3 min ago". It belongs inside `Since`, so that it stays true.
-func ago(_ d: Date) -> String {
-    let s = Int(Date().timeIntervalSince(d))
+/// For example "3 min ago". It belongs inside `Since`, so that it stays true. In a replay, `now` is the moment shown.
+func ago(_ d: Date, at now: Date = Date()) -> String {
+    let s = Int(now.timeIntervalSince(d))
     return s < 5 ? "now" : s < 60 ? "\(s) s ago" : s < 3_600 ? "\(s / 60) min ago" : s < 86_400 ? "\(s / 3_600) h ago" : "\(s / 86_400) d ago"
 }
 

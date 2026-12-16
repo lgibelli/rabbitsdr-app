@@ -11,7 +11,7 @@ struct WorldMap: NSViewRepresentable {
         var filled = true
         /// Where it gets crowded, only the names with the highest rank are written.
         var rank = 0.0
-        /// What is written beside it, if not its id.
+        /// What is written beside it, if not its id. Nothing if empty.
         var label: String?
         /// Where it is going, in degrees. It's drawn as an arrow then.
         var heading: Double?
@@ -38,6 +38,8 @@ struct WorldMap: NSViewRepresentable {
     let remote: Remote
     /// How many windows side by side would show the whole world when everything there is lies close together.
     var closest = 24.0
+    /// What the map keeps in sight while nobody has moved it, if not everything on it.
+    var area: [(Double, Double)]?
 
     func makeNSView(context: Context) -> Canvas { let v = Canvas(); remote.view = v; return v }
     /// As large as there is room for, never more.
@@ -46,7 +48,7 @@ struct WorldMap: NSViewRepresentable {
         remote.view = v
         v.choose = { chosen = $0 }
         v.closest = closest
-        v.show(places, lines, trails.map { $0.map { MapWindow.project($0.0, $0.1) } }, chosen)
+        v.show(places, lines, trails.map { $0.map { MapWindow.project($0.0, $0.1) } }, chosen, area: area?.map { MapWindow.project($0.0, $0.1) })
     }
 
     // MARK: Drawing
@@ -55,7 +57,8 @@ struct WorldMap: NSViewRepresentable {
         var choose: (String?) -> Void = { _ in }
         private var places: [Place] = [], lines: [Line] = [], trails: [[CGPoint]] = [], chosen: String?
         fileprivate var closest = 24.0
-        private var spots: [String: CGPoint] = [:], ways: [String: [CGPoint]] = [:]
+        private var spots: [String: CGPoint] = [:], ways: [String: [CGPoint]] = [:], area: [CGPoint]?
+        private var fitting: [CGPoint] { area ?? Array(spots.values) }
         fileprivate var camera = MapWindow()
         private var before: MapWindow?            // what was shown before one station was picked out
         private var untouched = true              // until somebody moves the map, it shows all there is
@@ -78,12 +81,13 @@ struct WorldMap: NSViewRepresentable {
             super.setFrameSize(s)
             guard s.width > 1, s.height > 1 else { return }
             camera.size = s; before?.size = s; glide = nil
-            if untouched { camera.fit(Array(spots.values), closest: closest) }
+            if untouched { camera.fit(fitting, closest: closest) }
             needsDisplay = true
         }
 
-        func show(_ p: [Place], _ l: [Line], _ t: [[CGPoint]], _ c: String?) {
-            guard p != places || l != lines || t != trails || c != chosen else { return }
+        func show(_ p: [Place], _ l: [Line], _ t: [[CGPoint]], _ c: String?, area a: [CGPoint]? = nil) {
+            guard p != places || l != lines || t != trails || c != chosen || a != area else { return }
+            area = a
             let new = c != chosen
             if p != places { spots = Dictionary(p.map { ($0.id, MapWindow.project($0.latitude, $0.longitude)) }, uniquingKeysWith: { a, _ in a }) }
             let at = Dictionary(p.map { ($0.id, ($0.latitude, $0.longitude)) }, uniquingKeysWith: { a, _ in a })
@@ -95,7 +99,7 @@ struct WorldMap: NSViewRepresentable {
                     if before == nil { before = camera }
                     if !spots.values.allSatisfy(camera.shows) { var to = camera; to.fit(Array(spots.values), closest: closest); move(to) }
                 } else if let b = before { before = nil; move(b) }
-            } else if untouched, c == nil { camera.fit(Array(spots.values), closest: closest) }
+            } else if untouched, c == nil { camera.fit(fitting, closest: closest) }
             window?.invalidateCursorRects(for: self)
             needsDisplay = true
         }
@@ -143,7 +147,7 @@ struct WorldMap: NSViewRepresentable {
             var taken = spots.values.map { p in let c = camera.at(p); return CGRect(x: c.x - 6, y: c.y - 6, width: 12, height: 12) }       // names don't cover stations
             for p in places.sorted(by: { ($0.id == chosen ? 1 : 0, $0.rank, $0.id) > ($1.id == chosen ? 1 : 0, $1.rank, $1.id) }) {
                 let c = camera.at(spots[p.id]!), text = Self.tag(p.label ?? p.id, .black), s = text.size()
-                guard bounds.contains(c) else { continue }
+                guard bounds.contains(c), p.label != "" else { continue }
                 // To the right, or wherever else there is room.
                 let w = s.width + 6, h = s.height + 2
                 let boxes = [(c.x + 9, c.y - h / 2), (c.x - 9 - w, c.y - h / 2), (c.x - w / 2, c.y - 9 - h), (c.x - w / 2, c.y + 9)].map { CGRect(x: $0.0, y: $0.1, width: w, height: h) }

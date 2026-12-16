@@ -57,6 +57,29 @@ final class DemoTraffic {
         return x
     }
 
+    /// Where the planes were on a day before the demo began, `start`, for the replay: as if the receiver had taken planes
+    /// from 7:00 to 8:30, 12:00 to 12:45 and 18:00 to 21:00 in universal time, and in the 50 minutes before the demo. The
+    /// live demo goes on from where they are then.
+    static func history(day: Int, before start: Date) -> [PlaneLog.Fix] {
+        let begin = PlaneLog.start(ofDay: day), end = min(begin.addingTimeInterval(86_400), start)
+        let times = [(7.0, 8.5), (12, 12.75), (18, 21)].map { (begin.addingTimeInterval($0.0 * 3_600), begin.addingTimeInterval($0.1 * 3_600)) } + [(start.addingTimeInterval(-3_000), start)]
+        var out: [PlaneLog.Fix] = []
+        for (from, to) in times {
+            var t = max(from, begin)
+            while t < min(to, end) {
+                let since = t.timeIntervalSince(start), k = (since.truncatingRemainder(dividingBy: 2 * turn) + 2 * turn).truncatingRemainder(dividingBy: 2 * turn), back = k >= turn ? -1.0 : 1
+                for p in planes {
+                    let (y, x) = place(p.y, p.x, Double(p.east), Double(p.north), at: k)
+                    let course = atan2(Double(p.east) * back, Double(p.north) * back) * 180 / .pi
+                    out.append(.init(time: t, id: UInt32(p.id), latitude: y, longitude: x, height: Double(p.feet) * 0.3048, speed: hypot(Double(p.east), Double(p.north)) * 1.852,
+                                     course: (course + 360).truncatingRemainder(dividingBy: 360), climb: Double(p.climb) * 0.3048 / 60, snr: 80 + p.level, name: p.name, type: ModeS.kinds[p.kind]))
+                }
+                t.addTimeInterval(PlaneLog.calm)
+            }
+        }
+        return out
+    }
+
     // MARK: Ships
 
     private var calls: [(at: Double, ship: Int, details: Bool)] = DemoTraffic.ships.indices.flatMap { [(0.5 + 0.9 * Double($0), $0, false), (0.9 + 0.9 * Double($0), $0, true)] } + [(2.2, -1, false)]

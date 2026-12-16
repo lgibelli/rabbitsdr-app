@@ -1,24 +1,29 @@
 import SwiftUI
 
-/// Planes or ships around here, on a map and as a list.
+/// Planes or ships around here, on a map and as a list. Planes can also be replayed as they flew.
 struct CraftsView: View {
     @Environment(AppModel.self) private var model
     let kind: Craft.Traffic
     @State private var chosen: String?
     @State private var remote = WorldMap.Remote()
     @State private var order = [KeyPathComparator(\Craft.title)]
+    @State private var replay: SkyReplay?
 
-    private var crafts: [Craft] { model.crafts(kind) }
-    /// Planes not heard for five minutes. They stay listed for an hour, greyed and last, and leave the map unless chosen.
-    private func isQuiet(_ c: Craft) -> Bool { AppModel.isQuiet(c) }
+    private var crafts: [Craft] { replay?.crafts ?? model.crafts(kind) }
+    /// The moment shown: now, or where the replay is.
+    private var now: Date { replay?.clock ?? Date() }
+    /// Planes not heard for five minutes. They stay for an hour, grey, last in the list and without a name on the map.
+    private func isQuiet(_ c: Craft) -> Bool { AppModel.isQuiet(c, at: now) }
     private func ink(_ c: Craft) -> HierarchicalShapeStyle { isQuiet(c) ? .secondary : .primary }
     /// Between turns of the receiver, the others have flown on.
-    private func isFresh(_ c: Craft) -> Bool { Date().timeIntervalSince(c.lastSeen) < (kind == .planes ? 90 : 600) }
+    private func isFresh(_ c: Craft) -> Bool { now.timeIntervalSince(c.lastSeen) < (kind == .planes ? 90 : 600) }
 
     var body: some View {
         VStack(spacing: 0) {
             ReceiverBar(job: kind == .planes ? .planes : .ships)
-            if crafts.isEmpty { empty.frame(maxWidth: .infinity, maxHeight: .infinity) } else {
+            if kind == .planes { SkyReplayBar(replay: $replay); Divider() }
+            if let replay, replay.isEmpty { nothingToReplay(replay).frame(maxWidth: .infinity, maxHeight: .infinity) }
+            else if crafts.isEmpty && replay == nil { empty.frame(maxWidth: .infinity, maxHeight: .infinity) } else {
                 VSplitView {
                     // What was heard some minutes ago fades also when nothing new arrives.
                     TimelineView(.periodic(from: .now, by: 15)) { _ in map }.frame(maxWidth: .infinity, minHeight: 140, idealHeight: 420, maxHeight: .infinity)
@@ -28,6 +33,8 @@ struct CraftsView: View {
         }
         .onAppear { if let e = model.arrive(kind == .planes ? .plane : .ship) { chosen = e.about } }
         .onChange(of: crafts.contains { $0.id == chosen }) { _, there in if !there { chosen = nil } }
+        .onChange(of: model.isDemo) { replay?.pause(); replay = nil }
+        .onDisappear { replay?.pause() }
     }
 
     @ViewBuilder private var empty: some View {
@@ -37,25 +44,46 @@ struct CraftsView: View {
         } else {
             let last = model.lastHeard(kind), noun = kind == .planes ? "plane" : "ship"
             ContentUnavailableView(last != nil ? "No \(noun) at the moment" : model.focus == job ? "Waiting for the first \(noun)" : "Nothing heard yet", systemImage: kind == .planes ? "airplane" : "ferry",
-                                   description: Text((last.map { "The last one, \($0.title), was heard at \(clock($0.lastSeen)). The diary under Now keeps them all.\n\n" } ?? "") + (kind == .planes
+                                   description: Text((last.map { "The last one, \($0.title), was heard at \(clock($0.lastSeen)). The diary under Now keeps them all\(kind == .planes ? ", and Replay shows them flying again" : "").\n\n" } ?? "") + (kind == .planes
                                        ? "Every aircraft with the usual equipment sends several times a second. Their waves travel in straight lines, so an antenna at a window sees only part of the sky."
                                        : "Moving ships send every few seconds, those at anchor every three minutes. Far from the sea and from large rivers there is nothing to hear.")))
         }
     }
 
-    private var map: some View {
-        let placed = crafts.filter { $0.latitude != nil && (!isQuiet($0) || $0.id == chosen) }
-        return WorldMap(places: placed.map { .init(id: $0.id, latitude: $0.latitude!, longitude: $0.longitude!, filled: $0.kind != .mark && isFresh($0), rank: $0.height ?? $0.speed ?? 0, label: $0.title, heading: $0.kind == .mark ? nil : $0.course) },
-                        lines: [], trails: placed.filter { c in c.id == chosen || !placed.contains { $0.id == chosen } }.map { $0.track.map { ($0.latitude, $0.longitude) } }, chosen: $chosen, remote: remote, closest: 110)
-            .overlay(alignment: .topLeading) { if let c = crafts.first(where: { $0.id == chosen }) { card(c).padding(12) } else if placed.contains(where: { !isFresh($0) }) { legend.padding(12) } }
-            .modifier(MapFurniture(remote: remote, all: "Show All", isEmpty: placed.isEmpty))
-            .overlay { if placed.isEmpty { Text(crafts.allSatisfy(isQuiet) ? "No plane was heard in the last five minutes. Those heard in the last hour are listed below, greyed." : model.crafts.whyNowhere).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 340).padding(10).background(.regularMaterial, in: .rect(cornerRadius: 6)) } }
+    private func nothingToReplay(_ r: SkyReplay) -> some View {
+        let since = r.archive.firstDay().map(PlaneLog.start(ofDay:)).flatMap { $0 > r.start ? $0 : nil }
+        return ContentUnavailableView("Nothing to replay", systemImage: "clock.arrow.circlepath",
+                                      description: Text("No plane was heard in the last \(r.span.words)." + (since.map { " Where planes flew has been kept since \($0.formatted(date: .long, time: .omitted)), and from then on for a month." } ?? " Where planes fly is kept for a month, from the moment they are heard.")))
     }
 
-    private var legend: some View {
+    private var map: some View {
+        // The grey ones first, so that those still around are drawn over them.
+        let placed = crafts.filter { $0.latitude != nil }.sorted { (isQuiet($0) ? 0 : 1, $0.id) < (isQuiet($1) ? 0 : 1, $1.id) }
+        let around = placed.filter { !isQuiet($0) }
+        return WorldMap(places: placed.map { c in
+                            let quiet = isQuiet(c)
+                            return .init(id: c.id, latitude: c.latitude!, longitude: c.longitude!, filled: c.kind != .mark && isFresh(c), rank: quiet ? -1 : c.height ?? c.speed ?? 0,
+                                         label: quiet && c.id != chosen ? "" : c.title, heading: c.kind == .mark ? nil : c.course, color: quiet ? .systemGray : .controlAccentColor)
+                        },
+                        lines: [], trails: (chosen.flatMap { id in placed.filter { $0.id == id } } ?? around).map { $0.track.map { ($0.latitude, $0.longitude) } },
+                        chosen: $chosen, remote: remote, closest: 110,
+                        // A replay keeps everywhere planes flew in sight; live, it follows those still around.
+                        area: replay.map { $0.area } ?? (around.isEmpty ? nil : around.map { ($0.latitude!, $0.longitude!) }))
+            .overlay(alignment: .topLeading) { if let c = crafts.first(where: { $0.id == chosen }) { card(c).padding(12) } else if placed.contains(where: { !isFresh($0) }) { legend(placed).padding(12) } }
+            .modifier(MapFurniture(remote: remote, all: "Show All", isEmpty: placed.isEmpty))
+            .overlay {
+                if placed.isEmpty, replay?.isReading != true {
+                    Text(replay.map { "Nothing was heard at \(clock($0.clock)). Press play, or click where the bars below the buttons are." } ?? model.crafts.whyNowhere)
+                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 340).padding(10).background(.regularMaterial, in: .rect(cornerRadius: 6))
+                }
+            }
+    }
+
+    private func legend(_ placed: [Craft]) -> some View {
         HStack(spacing: 14) {
-            HStack(spacing: 5) { Circle().fill(Color.accentColor).frame(width: 8, height: 8); Text("Heard just now") }
-            HStack(spacing: 5) { Circle().stroke(Color.accentColor, lineWidth: 2).frame(width: 8, height: 8); Text("Where it was some minutes ago") }
+            if placed.contains(where: isFresh) { HStack(spacing: 5) { Circle().fill(Color.accentColor).frame(width: 8, height: 8); Text("Heard just now") } }
+            if placed.contains(where: { !isFresh($0) && !isQuiet($0) }) { HStack(spacing: 5) { Circle().stroke(Color.accentColor, lineWidth: 2).frame(width: 8, height: 8); Text("Where it was some minutes ago") } }
+            if placed.contains(where: isQuiet) { HStack(spacing: 5) { Circle().fill(Color.gray).frame(width: 8, height: 8); Text("Silent for five minutes or more") } }
         }
         .font(.caption).padding(.horizontal, 8).padding(.vertical, 5).background(.background.opacity(0.85), in: .rect(cornerRadius: 6))
     }
@@ -75,7 +103,11 @@ struct CraftsView: View {
             }
             if c.isLost { Text(c.placed.map { "Since \(clock($0)) it says it doesn’t know where it is." } ?? "It says it doesn’t know where it is.").fixedSize(horizontal: false, vertical: true) }
             if let v = c.climb, abs(v) >= 1 { Text(String(format: "%@ %.0f m a second", v > 0 ? "Climbing" : "Descending", abs(v))) }
-            Since(date: c.lastSeen) { Text("\(c.messages) \(c.messages == 1 ? "message" : "messages"), the last one \(ago(c.lastSeen))") }
+            if let r = replay {
+                Text(r.clock.timeIntervalSince(c.lastSeen) < 5 ? "Heard at this moment" : "Last heard at \(c.lastSeen.formatted(date: .omitted, time: .standard)), \(ago(c.lastSeen, at: r.clock))")
+            } else {
+                Since(date: c.lastSeen) { Text("\(c.messages) \(c.messages == 1 ? "message" : "messages"), the last one \(ago(c.lastSeen))") }
+            }
             if c.kind == .plane, !model.isDemo { PlaneFactsView(craft: c) }
             if !model.isDemo { LinkRow(links: c.links) }
         }
@@ -83,16 +115,15 @@ struct CraftsView: View {
     }
 
     private var table: some View {
-        let all = crafts.sorted(using: order)
+        let all = crafts.sorted(using: order), now = now
         return Table(all.filter { !isQuiet($0) } + all.filter(isQuiet), selection: $chosen, sortOrder: $order) {
             TableColumn("Name", value: \.title) { c in
                 HStack(spacing: 6) {
                     Text(c.title).fontWeight(.semibold)
-                    if isQuiet(c) { Text("Last seen \(ago(c.lastSeen))") }
+                    if isQuiet(c) { Text("Last seen \(ago(c.lastSeen, at: now))") }
                 }
                 .foregroundStyle(ink(c))
             }
-            .width(min: 90, ideal: 200)
             TableColumn("Kind", value: \.sortType) { c in Text(c.type ?? (c.kind == .mark ? "Buoy or station on land" : "")).foregroundStyle(.secondary) }.width(min: 80, ideal: 130)
             if kind == .planes {
                 TableColumn("Height", value: \.sortHeight) { c in Text(c.isOnGround ? "On the ground" : c.height.map { "\(Int($0).formatted()) m" } ?? "").monospacedDigit().help(c.height.map { "\(Int(($0 / 0.3048 / 25).rounded()) * 25) feet" } ?? "").foregroundStyle(ink(c)) }.width(min: 70, ideal: 90)

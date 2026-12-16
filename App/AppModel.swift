@@ -180,8 +180,8 @@ final class AppModel {
         speaker.volume = volume
         // Only what was clicked plays, unless it was Play All or Play New.
         speaker.finished = { [unowned self] in MainActor.assumeIsolated { if self.playsAll { self.playNext() } else { self.stopPlaying() } } }
-        Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in MainActor.assumeIsolated { if !self.cars.isEmpty { Car.forget(&self.cars) }; self.forgetCrafts(); self.planPasses() } }
-        Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { _ in MainActor.assumeIsolated { self.store.tidy(); self.mail.tidy(); self.updateLists(); self.expectSatellites() } }
+        Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in MainActor.assumeIsolated { if !self.cars.isEmpty { Car.forget(&self.cars) }; self.planeArchive.note(self.crafts(.planes)); self.forgetCrafts(); self.planPasses() } }
+        Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { _ in MainActor.assumeIsolated { self.store.tidy(); self.mail.tidy(); self.planeArchive.tidy(); self.updateLists(); self.expectSatellites() } }
         loadBookmarks()
         FreshList.folder = home.appending(path: "Lists"); FreshList.forget(unlessFrom: Self.version)
         if CommandLine.arguments.contains("--demo") { start(demo: true) } else { start() }
@@ -193,6 +193,8 @@ final class AppModel {
                 guard let self else { return }
                 self.save()
                 self.diaryStore.flush()
+                self.planeArchive.note(self.crafts(.planes), at: Date().addingTimeInterval(PlaneLog.ended))      // the last messages of each
+                self.planeArchive.flush()
                 self.writeHabits()
                 self.store.wait()
             }
@@ -293,7 +295,12 @@ final class AppModel {
         store.wait()
         isDemo = demo
         // The demo begins with the real plan and habits, and what it changes goes away with it.
-        if switches { plan = Self.savedPlan; loadHabits(); stay = nil; pick(nil); lastTuned = demo ? nil : Self.savedTuned }
+        if switches {
+            plan = Self.savedPlan; loadHabits(); stay = nil; pick(nil); lastTuned = demo ? nil : Self.savedTuned
+            let began = Date()
+            planeArchive.flush()
+            planeArchive = demo ? PlaneArchive(folder: nil, made: { DemoTraffic.history(day: $0, before: began) }) : PlaneArchive(folder: home.appending(path: "Planes"))
+        }
         receiver = chosen ?? .airspy
         loops = LoopStore(folder: demo ? URL.temporaryDirectory.appending(path: "DemoLoops") : home.appending(path: "Loops"))
         let place = demo ? URL.temporaryDirectory.appending(path: "Demo") : home
@@ -936,8 +943,10 @@ final class AppModel {
 
     // MARK: Planes and ships
 
-    /// Those heard within the last minutes. They aren't saved, but the diary keeps a line for each.
+    /// Those heard within the last minutes. The diary keeps a line for each, and the archive where planes were.
     private(set) var crafts: [Craft] = []
+    /// Where planes were in the last month, for the replay. The demo's is in memory and makes up its past.
+    private(set) var planeArchive = PlaneArchive(folder: URL.applicationSupportDirectory.appending(path: "SDRSpy/Planes"))
     func crafts(_ t: Craft.Traffic) -> [Craft] { crafts.filter { ($0.kind == .plane) == (t == .planes) } }
     /// Planes stay in their list for an hour, greyed once nothing was heard of them for five minutes: they have flown on.
     static let planesKept = 3_600.0, planeQuiet = 300.0
@@ -956,6 +965,7 @@ final class AppModel {
         tell { $0.heard(c, from: here, at: now) }
         crafts = Craft.merging(c.map { var c = $0; c.measure(from: here); return c }, into: crafts)
         for x in c { known[x.id] = crafts.first { $0.id == x.id } }
+        planeArchive.note(crafts(.planes), at: now)
         forgetCrafts()
     }
     /// Since when a receiver listens for nothing else. Those heard before keep their ten minutes.

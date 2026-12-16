@@ -74,7 +74,7 @@ enum ModeS {
         default: return .seen
         }
     }
-    private static let kinds: [Int: String] = [1: "Light aircraft", 2: "Small aircraft", 3: "Airliner", 4: "Airliner", 5: "Large airliner", 6: "Fast aircraft", 7: "Helicopter",
+    static let kinds: [Int: String] = [1: "Light aircraft", 2: "Small aircraft", 3: "Airliner", 4: "Airliner", 5: "Large airliner", 6: "Fast aircraft", 7: "Helicopter",
                                                9: "Glider", 10: "Balloon or airship", 11: "Parachutist", 12: "Microlight", 14: "Drone", 15: "Spacecraft", 17: "Emergency vehicle", 18: "Airport vehicle"]
 
     /// Metres. In steps of 25 feet, or of 100 feet in a code from the 1960s, in which neighbours differ in one bit only.
