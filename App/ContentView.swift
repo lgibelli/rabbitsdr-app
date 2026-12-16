@@ -137,28 +137,34 @@ private struct Sidebar: View {
     var body: some View {
         @Bindable var model = model
         let counts = model.counts, here = model.subjectNow
-        List(selection: $model.page) {
-            Label("Now", systemImage: "book.pages").tag(AppModel.Page.now)
-            Label("Today", systemImage: "sun.max").tag(AppModel.Page.today)
-            ScanRow()
-            ForEach(Distance.allCases, id: \.self) { r in
-                Section { ForEach(Subject.all(r)) { row($0, counts, here) } } header: { HStack(spacing: 5) { Text(r.title); Text(r.hint).fontWeight(.regular).foregroundStyle(.tertiary) } }
+        VStack(spacing: 0) {
+            List(selection: $model.page) {
+                Label("Now", systemImage: "book.pages").tag(AppModel.Page.now)
+                Label("Today", systemImage: "sun.max").tag(AppModel.Page.today)
+                ScanRow()
+                ForEach(Distance.allCases, id: \.self) { r in
+                    Section { ForEach(Subject.all(r)) { row($0, counts, here) } } header: { HStack(spacing: 5) { Text(r.title); Text(r.hint).fontWeight(.regular).foregroundStyle(.tertiary) } }
+                }
+                Section("Near and far") {
+                    ForEach(Subject.all(nil)) { row($0, counts, here) }
+                    TurnRow(title: "All signals", symbol: "dot.radiowaves.left.and.right", color: .accentColor, turnable: .sweep, isHere: model.doing == .sweep, badge: nil) { asksToRecord = ($0, $1) }
+                        .tag(AppModel.Page.everything)
+                }
+                Section("Kept") {
+                    Label("Bookmarks", systemImage: "bookmark").tag(AppModel.Page.bookmarks)
+                    Label("Library", systemImage: "books.vertical").badge(model.library.count { !$0.heard }).tag(AppModel.Page.library)
+                    Label("All recordings", systemImage: "waveform").tag(AppModel.Page.recordings)
+                }
+                Section("Learn") {
+                    Label("Famous signals", systemImage: "star").tag(AppModel.Page.famous)
+                    Label("How it works", systemImage: "book").tag(AppModel.Page.howItWorks)
+                }
             }
-            Section("Near and far") {
-                ForEach(Subject.all(nil)) { row($0, counts, here) }
-                TurnRow(title: "All signals", symbol: "dot.radiowaves.left.and.right", color: .accentColor, turnable: .sweep, isHere: model.doing == .sweep, badge: nil) { asksToRecord = ($0, $1) }
-                    .tag(AppModel.Page.everything)
-            }
-            Section("Kept") {
-                Label("Bookmarks", systemImage: "bookmark").tag(AppModel.Page.bookmarks)
-                Label("Library", systemImage: "books.vertical").badge(model.library.count { !$0.heard }).tag(AppModel.Page.library)
-                Label("All recordings", systemImage: "waveform").tag(AppModel.Page.recordings)
-            }
-            Section("Learn") {
-                Label("Famous signals", systemImage: "star").tag(AppModel.Page.famous)
-                Label("How it works", systemImage: "book").tag(AppModel.Page.howItWorks)
-            }
+            // At the foot, where it stays while the rows scroll.
+            AntennaBox()
         }
+        // As for the pages: the rows scroll rather than make the sidebar taller than the window.
+        .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
         .confirmationDialog("Listening for voices records whoever talks", isPresented: Binding { asksToRecord != nil } set: { if !$0 { asksToRecord = nil } }, presenting: asksToRecord) { a in
             Button("Record Conversations") { model.chooseRecording(true); model.flip(a.turnable) }
         } message: { a in
