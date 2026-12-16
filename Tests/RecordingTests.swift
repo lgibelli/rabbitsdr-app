@@ -245,6 +245,8 @@ final class TranscriptTests: XCTestCase {
         XCTAssertEqual(Transcriber.usual(["en-IT", "it-IT"], installed: ["it_CH", "en_ZA", "en_US", "it_IT", "en_AU"], offered: offered), ["en_US", "it_IT"])
         XCTAssertEqual(Transcriber.usual(["it-IT", "en-GB"], installed: [], offered: offered), ["en_GB", "it_IT"])
         XCTAssertEqual(Transcriber.usual(["pl-PL"], installed: [], offered: offered), ["en_US"])
+        // Polish comes with dictation.
+        XCTAssertEqual(Transcriber.usual(["pl-PL"], installed: [], offered: offered + ["pl_PL"]), ["en_US", "pl_PL"])
     }
     func testDoubtfulWordsAreLeftOut() {
         let good = "good evening everybody, the weather is very nice here tonight"
@@ -253,6 +255,35 @@ final class TranscriptTests: XCTestCase {
         XCTAssertFalse(Transcriber.accepts(good, confidence: 0.6, in: "it_IT", jargon: false))
         XCTAssertFalse(Transcriber.accepts("okay", confidence: 0.9, in: "en_US", jargon: true))
         XCTAssertTrue(Transcriber.accepts("Speedbird 62 alpha flight level 100", confidence: 0.5, in: "en_US", jargon: true))
+    }
+    /// Dictation gives no confidence. What it wrote, below, came from the Mac's voices sent through a noisy FM channel:
+    /// Polish speech written down in Polish, and Italian and English speech that Polish dictation was asked to write.
+    func testDictationCountsOnlyWhenNothingSurerWasHeard() {
+        let polish = "Dzień dobry się na tej częstotliwości jadę w stronę krakowa jest duży Korek"
+        XCTAssertTrue(Transcriber.accepts(polish, confidence: nil, in: "pl_PL", jargon: false))
+        XCTAssertFalse(Transcriber.accepts("Chciała sta", confidence: nil, in: "pl_PL", jargon: false))     // Italian speech
+        XCTAssertFalse(Transcriber.accepts("Good morning", confidence: nil, in: "pl_PL", jargon: false))    // English speech
+        XCTAssertFalse(Transcriber.accepts("Good morning everybody here", confidence: nil, in: "pl_PL", jargon: false))
+
+        // Polish speech: the Italian recogniser was fairly sure of words that aren't Italian, and is turned down.
+        var best = Transcriber.choose(Transcript(), "Z dog, livosti, i verto predo prome Krakova ivekore.", confidence: 0.31, in: "it_IT", jargon: false)
+        best = Transcriber.choose(best, polish, confidence: nil, in: "pl_PL", jargon: false)
+        XCTAssertEqual(best.language, "pl_PL")
+        XCTAssertEqual(best.text, polish)
+        XCTAssertEqual(best.tried, ["it_IT", "pl_PL"])
+
+        // Polish speech in more noise: the Italian recogniser wrote a few words that pass for Italian, but wasn't sure.
+        let doubtful = Transcriber.choose(Transcript(), "In dogre, e protra cosa.", confidence: 0.41, in: "it_IT", jargon: false)
+        XCTAssertEqual(doubtful.language, "it_IT")
+        XCTAssertEqual(Transcriber.choose(doubtful, "Dzień dobry niestety w stronę krakowa", confidence: nil, in: "pl_PL", jargon: false).language, "pl_PL")
+
+        // Italian speech, in the same noise, sure: dictation, before or after, doesn't replace it.
+        let italian = "Ciao a tutti, sensazione no? ricevo forte e chiaro. Il tempo oggi è bello e c'è poco vento."
+        let later = Transcriber.choose(Transcriber.choose(Transcript(), italian, confidence: 0.79, in: "it_IT", jargon: false), "Halo bardzo dobrze mogę", confidence: nil, in: "pl_PL", jargon: false)
+        let first = Transcriber.choose(Transcriber.choose(Transcript(), "Halo bardzo dobrze mogę", confidence: nil, in: "pl_PL", jargon: false), italian, confidence: 0.79, in: "it_IT", jargon: false)
+        XCTAssertEqual(later.language, "it_IT")
+        XCTAssertEqual(first.language, "it_IT")
+        XCTAssertEqual(first.text, italian)
     }
     func testShipsAreShips() {
         XCTAssertEqual(Transcriber.mend("Bullshit, bullshit. This is a test.", band: "Marine VHF"), "All ships, all ships. This is a test.")

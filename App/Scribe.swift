@@ -18,6 +18,8 @@ import SwiftUI
     private(set) var models: [String: Model] = [:]
     /// Everything that can be added.
     private(set) var offered: [String] = []
+    /// The languages written down by dictation, which writes less.
+    private(set) var dictated: Set<String> = []
     private(set) var isWorking = false
     /// Somebody said "not now" to the offer to download.
     var isDeclined = UserDefaults.standard.bool(forKey: "declinedSpeechModel") { didSet { UserDefaults.standard.set(isDeclined, forKey: "declinedSpeechModel") } }
@@ -33,9 +35,10 @@ import SwiftUI
     func start() {
         guard isAvailable else { return }
         Task {
-            offered = await SpeechTranscriber.supportedLocales.map(\.identifier).sorted { Self.name($0) < Self.name($1) }
+            offered = await Transcriber.offered().sorted { Self.name($0) < Self.name($1) }
+            for l in offered where await Transcriber.isDictated(l) { dictated.insert(l) }
             let chosen = UserDefaults.standard.stringArray(forKey: Self.key) ?? []
-            languages = chosen.isEmpty ? Transcriber.usual(Locale.preferredLanguages, installed: await SpeechTranscriber.installedLocales.map(\.identifier), offered: offered) : chosen
+            languages = chosen.isEmpty ? Transcriber.usual(Locale.preferredLanguages, installed: await Transcriber.installed(), offered: offered) : chosen
             await look()
             wake()
         }
@@ -46,11 +49,11 @@ import SwiftUI
 
     private func look() async {
         // The state of a model is "installed" only for apps that reserved its language, even if it has long been on this Mac.
-        let here = Set(await SpeechTranscriber.installedLocales.map(\.identifier)), reserved = Set(await AssetInventory.reservedLocales.map(\.identifier))
+        let here = Set(await Transcriber.installed()), reserved = Set(await AssetInventory.reservedLocales.map(\.identifier))
         for l in languages {
             if case .downloading = models[l] { continue }
             if here.contains(l), !reserved.contains(l) { _ = try? await AssetInventory.reserve(locale: Locale(identifier: l)) }    // so macOS doesn't clear it away
-            let state = await AssetInventory.status(forModules: [Transcriber.module(l)])
+            let state = await AssetInventory.status(forModules: [await Transcriber.module(l)])
             models[l] = here.contains(l) || state == .installed ? .ready : .missing
         }
     }
@@ -65,7 +68,7 @@ import SwiftUI
         models[l] = .downloading(0)
         Task {
             do {
-                if let request = try await AssetInventory.assetInstallationRequest(supporting: [Transcriber.module(l)]) {
+                if let request = try await AssetInventory.assetInstallationRequest(supporting: [await Transcriber.module(l)]) {
                     let watch = Task { while !Task.isCancelled { models[l] = .downloading(request.progress.fractionCompleted); try? await Task.sleep(for: .milliseconds(300)) } }
                     defer { watch.cancel() }
                     try await request.downloadAndInstall()
@@ -145,16 +148,19 @@ struct SpeechSettings: View {
             Toggle("Write down what people say", isOn: $scribe.isOn)
             if scribe.isOn {
                 ForEach(scribe.languages, id: \.self) { l in
-                    LabeledContent(Scribe.name(l)) {
+                    LabeledContent {
                         HStack {
                             SpeechModelButton(language: l)
                             Button("Remove", systemImage: "minus.circle") { scribe.remove(l) }.labelStyle(.iconOnly).buttonStyle(.borderless).help("Don’t try this language").disabled(scribe.languages.count == 1)
                         }
+                    } label: {
+                        Text(Scribe.name(l))
+                        if scribe.dictated.contains(l) { Text("With dictation, which writes only what it’s sure of") }
                     }
                 }
                 Menu("Add Language") { ForEach(scribe.offered.filter { !scribe.languages.contains($0) }, id: \.self) { l in Button(Scribe.name(l)) { scribe.add(l) } } }.fixedSize().disabled(!scribe.canAdd)
             }
-            Text("This happens on your Mac, with the speech recogniser of macOS. Radio is hard to understand, so expect mistakes. Aircraft are always read as English. The models come from Apple and are shared with other apps.").font(.callout).foregroundStyle(.secondary)
+            Text("This happens on your Mac, with the speech recogniser of macOS. For languages it doesn’t know, such as Polish, Dutch or Swedish, macOS’s dictation writes instead: it leaves out words it isn’t sure of, so expect fewer of them. Radio is hard to understand, so expect mistakes. Aircraft are always read as English. The models come from Apple and are shared with other apps.").font(.callout).foregroundStyle(.secondary)
         } else {
             Text("This Mac has no speech recogniser that SDRSpy could use to write down what people say. Everything else works.").font(.callout).foregroundStyle(.secondary)
         }

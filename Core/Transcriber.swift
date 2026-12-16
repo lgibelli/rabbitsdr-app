@@ -19,13 +19,39 @@ struct Said: Codable, Equatable {
 }
 
 /// Writes down speech with the recogniser that is part of macOS. The sound never leaves the Mac.
+///
+/// The recogniser knows some 30 languages. For others macOS has its dictation, which knows 23 more, Polish among them.
+/// Dictation says nothing of how sure it is, but it leaves out what it isn't sure of: on speech in another language it
+/// writes a word or two, or nothing.
 enum Transcriber {
     /// Below this, what it wrote had little to do with what was said on real recordings of aircraft radio.
     static let leastConfidence = 0.35
+    /// What dictation must write at least, since it gives no confidence. On speech in other languages it wrote two words at most.
+    static let leastDictatedWords = 3
+    /// How sure what dictation wrote counts as. On Polish speech in noise, the Italian recogniser now and then wrote a few
+    /// words that pass for Italian, at about 0.4; on real Italian and English in the same noise it was 0.8 or more.
+    static let dictatedConfidence = 0.5
     static let modes: Set<Mode> = [.am, .nfm, .usb, .lsb]
 
-    static func module(_ language: String) -> SpeechTranscriber {
-        SpeechTranscriber(locale: Locale(identifier: language), transcriptionOptions: [], reportingOptions: [], attributeOptions: [.transcriptionConfidence])
+    /// The languages of the recogniser. Any other language is written down by dictation.
+    static let recognised = Task { Set(await SpeechTranscriber.supportedLocales.map(\.identifier)) }
+    static func isDictated(_ language: String) async -> Bool { await !recognised.value.contains(language) }
+    /// Every language either can write down.
+    static func offered() async -> [String] {
+        let dictated = await DictationTranscriber.supportedLocales.map(\.identifier)
+        return await Array(recognised.value.union(dictated))
+    }
+    /// The languages whose model is on this Mac, each for the one that writes it down.
+    static func installed() async -> [String] {
+        let speech = await SpeechTranscriber.installedLocales.map(\.identifier), dictated = await DictationTranscriber.installedLocales.map(\.identifier)
+        let known = await recognised.value
+        return speech + dictated.filter { !known.contains($0) }
+    }
+
+    static func module(_ language: String) async -> any SpeechModule {
+        let locale = Locale(identifier: language)
+        if await isDictated(language) { return DictationTranscriber(locale: locale, contentHints: [], transcriptionOptions: [], reportingOptions: [], attributeOptions: []) }
+        return SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.transcriptionConfidence])
     }
 
     /// Which of these languages to try. Pilots and controllers speak English nearly everywhere.
@@ -53,8 +79,10 @@ enum Transcriber {
     }
 
     /// The recogniser always answers with words of its own language, whatever was spoken, so the answer has to be doubted.
-    static func accepts(_ text: String, confidence: Double, in language: String, jargon: Bool) -> Bool {
-        guard confidence >= leastConfidence, text.split(separator: " ").count >= 2 else { return false }
+    /// No confidence means dictation, which must have written more instead.
+    static func accepts(_ text: String, confidence: Double?, in language: String, jargon: Bool) -> Bool {
+        let words = text.split(separator: " ").count
+        if let confidence { guard confidence >= leastConfidence, words >= 2 else { return false } } else { guard words >= leastDictatedWords else { return false } }
         if jargon { return true }          // "Speedbird six two alpha, flight level one hundred" isn't much of a language
         let judge = NLLanguageRecognizer()
         judge.processString(text)
@@ -84,25 +112,38 @@ enum Transcriber {
     static func transcribe(_ file: URL, _ r: Recording, in languages: [String]) async throws -> Transcript {
         var best = r.words ?? Transcript()
         for l in languages where !best.tried.contains(l) {
-            let (heard, confidence) = try await read(file, in: l), text = mend(heard, band: r.band)
-            if confidence > best.confidence, accepts(text, confidence: confidence, in: l, jargon: r.category == .aircraft) { best.text = text; best.confidence = confidence; best.language = l }
-            best.tried.append(l)
+            let (heard, confidence) = try await read(file, in: l)
+            best = choose(best, mend(heard, band: r.band), confidence: confidence, in: l, jargon: r.category == .aircraft)
         }
         return best
     }
 
-    static func read(_ file: URL, in language: String) async throws -> (text: String, confidence: Double) {
-        let transcriber = module(language)
+    /// Keeps the new answer if it is believable and surer than the best so far. What dictation writes counts as fairly sure:
+    /// a clear answer in a language the recogniser knows wins over it, a doubtful one doesn't.
+    static func choose(_ best: Transcript, _ text: String, confidence: Double?, in language: String, jargon: Bool) -> Transcript {
+        var out = best
+        let sure = confidence ?? dictatedConfidence
+        if accepts(text, confidence: confidence, in: language, jargon: jargon), sure > best.confidence {
+            out.text = text; out.confidence = sure; out.language = language
+        }
+        out.tried.append(language)
+        return out
+    }
+
+    /// What was said, and how sure the recogniser was of it; dictation doesn't say.
+    static func read(_ file: URL, in language: String) async throws -> (text: String, confidence: Double?) {
+        let transcriber = await module(language)
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else { throw CocoaError(.featureUnsupported) }
         let sound = try load(file, as: format)
         let analyzer = SpeechAnalyzer(modules: [transcriber], options: .init(priority: .utility, modelRetention: .lingering))
-        let answer = Task {
+        let answer = Task { () -> (String, Double?) in
             var text = "", sure: [Double] = []
-            for try await r in transcriber.results {
-                text += String(r.text.characters)
-                sure += r.text.runs.compactMap(\.transcriptionConfidence)
-            }
-            return (text.trimmingCharacters(in: .whitespacesAndNewlines), sure.isEmpty ? 0 : sure.reduce(0, +) / Double(sure.count))
+            func take(_ t: AttributedString) { text += String(t.characters); sure += t.runs.compactMap(\.transcriptionConfidence) }
+            if let s = transcriber as? SpeechTranscriber { for try await r in s.results { take(r.text) } }
+            if let d = transcriber as? DictationTranscriber { for try await r in d.results { take(r.text) } }
+            text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if transcriber is DictationTranscriber { return (text, nil) }
+            return (text, sure.isEmpty ? 0 : sure.reduce(0, +) / Double(sure.count))
         }
         do {
             let (stream, feed) = AsyncStream<AnalyzerInput>.makeStream()
