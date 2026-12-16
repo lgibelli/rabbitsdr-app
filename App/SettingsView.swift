@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var sizes = (saved: 0, other: 0)
+    @AppStorage("statusSkin") private var skin = StatusSkin.plain
 
     var body: some View {
         @Bindable var model = model
@@ -16,6 +17,10 @@ struct SettingsView: View {
                 }
                 Text(model.longLive == .ask && model.staysLiveToday ? "Today it keeps listening, as you chose. Tomorrow it asks again." : "While you listen live, the receiver picks up nothing else. After five minutes it can say so and go back to scanning a minute later, unless you keep listening.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Section("Look") {
+                Picker("Status at the top", selection: $skin) { ForEach(StatusSkin.allCases) { Text($0.title).tag($0) } }
+                Text("Each shows what the receiver does, the frequency and how strong the signal is: a bar for every 3 dB above the noise. The amber and the glowing one look like the display of a radio of the nineties, with lights for scanning, busy or stopped and for how it is heard.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Section("Recordings") {
                 Toggle("Record conversations and write down what is said", isOn: Binding(get: { model.recordingChoice == true }, set: { model.chooseRecording($0) }))

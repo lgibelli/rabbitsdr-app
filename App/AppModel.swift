@@ -21,6 +21,8 @@ final class AppModel {
     private(set) var uhf: Strip?
     private(set) var waterfall = Waterfall()
     private(set) var level: (snr: Float, open: Bool) = (0, false)
+    /// The strongest the receiver heard in its last look while scanning, dB above the noise, and when.
+    private(set) var peak: (snr: Float, at: Date) = (0, .distantPast)
 
     private(set) var current: Signal?
     private(set) var playing: Playing? { didSet { if playing != nil { replay.stop() } else if oldValue != nil { still?.since = Date() }; if oldValue == .live, playing != .live { settle(); endedLive() } } }
@@ -69,6 +71,77 @@ final class AppModel {
         case .idle: return turnedOn.on == 0 ? "Every row in the sidebar is switched off" : "Waiting for the next turn"
         case .paused: return "Paused"
         case .stopped: return "The receiver is off"
+        }
+    }
+
+    /// Where the receiver is, for the digits of the status. Nil while it is nowhere in particular.
+    var dial: Double? {
+        guard running else { return nil }
+        if playing == .live, let c = current { return c.hz }
+        switch activity {
+        case .sweeping(let hz), .recording(let hz, _), .listening(let hz), .patrolling(let hz), .following(let hz, _), .decoding(let hz, _): return hz
+        case .crafts(.planes), .turn(.planes): return ModeS.hz
+        case .crafts(.ships), .turn(.ships): return 162e6       // between the two channels of ships, 161.975 and 162.025 MHz
+        case .sensors, .turn(.sensors): return 433.92e6
+        default: return nil
+        }
+    }
+    /// How strong what it hears is, dB above the noise: what is listened to live, or the strongest in its last look.
+    var meter: Float? {
+        guard running, !paused else { return nil }
+        if playing == .live { return level.snr }
+        return Date().timeIntervalSince(peak.at) < 3 ? peak.snr : nil
+    }
+    /// The lights of a radio's display: SCAN, BUSY or STOP, and how it's heard.
+    var lights: Set<String> {
+        func way(_ m: Mode) -> String? {
+            switch m {
+            case .wfm, .nfm: "FM"
+            case .am: "AM"
+            case .usb, .lsb, .cw: "SSB"
+            case .dab, .lrpt: "DATA"
+            case .none: nil
+            }
+        }
+        func band(_ hz: Double) -> String? { BandPlan.band(at: hz).flatMap { way($0.mode) } }
+        var on: Set<String> = []
+        switch mode {
+        case .off, .paused: on.insert("STOP")
+        case .scanning: on.insert("SCAN")
+        case .live: if level.open { on.insert("BUSY") }
+        }
+        if playing == .live { if let c = current, let w = way(c.mode) { on.insert(w) }; return on }
+        switch activity {
+        case .recording(let hz, _), .following(let hz, _): on.insert("BUSY"); if let b = band(hz) { on.insert(b) }
+        case .patrolling(let hz): if let b = band(hz) { on.insert(b) }
+        case .decoding: on.formUnion(["BUSY", "DATA"])
+        case .crafts, .sensors, .turn: on.insert("DATA")
+        default: break
+        }
+        return on
+    }
+    /// The status in a few capitals, for the line of dots of a radio's display.
+    var displayText: String {
+        switch mode {
+        case .off: return "RECEIVER OFF"
+        case .paused: return "PAUSED"
+        case .live: return current.map { $0.isDABStation ? $0.station ?? "DAB+" : $0.isByHand || $0.title.isEmpty ? "TUNED BY HAND" : $0.title } ?? "LIVE"
+        case .scanning: break
+        }
+        switch activity {
+        case .sweeping: return firstSweep.map { "FIRST LOOK \(Int($0 * 100))%" } ?? "LOOKING AROUND"
+        case .recording(_, let n): return n == 1 ? "RECORDING" : "RECORDING \(n)"
+        case .patrolling: return plan.onlyMarks ? "BOOKMARKS" : "VOICES"
+        case .following(_, let n): return n == 1 ? "A CONVERSATION" : "\(n) CONVERSATIONS"
+        case .decoding(_, let what): return what
+        case .listening: return "LIVE"
+        case .sensors, .turn(.sensors): return "SENSORS"
+        case .crafts(.planes), .turn(.planes): return "PLANES"
+        case .turn(.masts): return "PHONE MASTS"
+        case .crafts(.ships), .turn: return "SHIPS"
+        case .idle: return turnedOn.on == 0 ? "ALL ROWS OFF" : "WAITING"
+        case .paused: return "PAUSED"
+        case .stopped: return "RECEIVER OFF"
         }
     }
 
@@ -370,8 +443,8 @@ final class AppModel {
             activity: { a, p in main { self.activity = a; self.firstSweep = p; if case .stopped = a { self.ended() } } },
             signals: { s in main { self.received(s) } },
             strip: { c, s, f in
-                let levels = s.map { dB($0 / f) }
-                main { self.hf.add(levels, centre: c); self.vhf.add(levels, centre: c); self.uhf?.add(levels, centre: c) }
+                let levels = s.map { dB($0 / f) }, top = levels.max() ?? 0
+                main { self.hf.add(levels, centre: c); self.vhf.add(levels, centre: c); self.uhf?.add(levels, centre: c); self.peak = (top, Date()) }
             },
             waterfall: { c, s, f in main { self.waterfall.add(s, floor: f, centre: c) } },
             audio: { speaker.live($0) },

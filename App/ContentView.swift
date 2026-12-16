@@ -116,14 +116,18 @@ private struct LawNotice: View {
 
 /// What the receiver does, on every page. A click opens its plan below it, without leaving the page.
 /// What the receiver does right now. What it takes turns between is lit in the sidebar.
+/// It looks as chosen in Settings: plain, or like the display of a radio.
 private struct StatusLine: View {
     @Environment(AppModel.self) private var model
+    @AppStorage("statusSkin") private var skin = StatusSkin.plain
     var body: some View {
-        HStack(spacing: 8) {
-            ReceiverModeBadge(mode: model.mode)
-            Text(model.modeDetail).lineLimit(1).monospacedDigit().frame(width: 320, alignment: .leading)
+        Group {
+            switch skin {
+            case .plain: PlainStatus()
+            case .amber: RadioDisplay(look: .amber)
+            case .glow: RadioDisplay(look: .glow)
+            }
         }
-        .padding(.horizontal, 6)
         .help(model.modeDetail).accessibilityElement(children: .combine)
     }
 }

@@ -10,12 +10,14 @@ enum ReceiverMode: Equatable {
 
 struct ReceiverModeBadge: View {
     let mode: ReceiverMode
+    /// Off where the frequency is shown beside it anyway.
+    var showsTuned = true
 
     var body: some View {
         HStack(spacing: 5) {
             Image(systemName: symbol).symbolEffect(.variableColor.iterative.dimInactiveLayers, isActive: mode == .scanning)
             Text(title).fontWeight(.semibold)
-            if case .live(let tuned) = mode { Text(tuned).monospacedDigit() }
+            if showsTuned, case .live(let tuned) = mode { Text(tuned).monospacedDigit() }
         }
         .font(.callout)
         .foregroundStyle(isLive ? AnyShapeStyle(.white) : AnyShapeStyle(color))
