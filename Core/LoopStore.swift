@@ -154,7 +154,7 @@ final class LoopTap {
             }
             guard open else { return y }
             hears(small)
-            ear?.hear(demodulator.plain)
+            ear?.hear(demodulator.plain, wide: demodulator.wide)
             samples.append(contentsOf: Self.whole(small))
             if samples.count > Int((Self.longest + 120) * LoopStore.rate) { samples.removeFirst(Int(60 * LoopStore.rate)) }
         }

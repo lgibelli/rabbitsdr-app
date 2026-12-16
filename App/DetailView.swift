@@ -142,7 +142,17 @@ struct DetailView: View {
                         GridRow { Text("Digital voice").foregroundStyle(.secondary); Text(digital.kind.full + (digital.repeater == true ? ", sent by a repeater" : digital.repeater == false ? ", sent from radio to radio" : "")).fixedSize(horizontal: false, vertical: true) }
                         if let colour = digital.colour { GridRow { Text("Colour code").foregroundStyle(.secondary); Text("\(colour), so radios set to another colour ignore it").fixedSize(horizontal: false, vertical: true) } }
                         if let via = digital.via { GridRow { Text("Repeater").foregroundStyle(.secondary); Text(via).fontWeight(.semibold).textSelection(.enabled) } }
-                        if let speaker = digital.speaker { GridRow { Text("Last speaker").foregroundStyle(.secondary); Text(speaker).textSelection(.enabled) } }
+                        if let speaker = digital.speaker { GridRow { Text(digital.kind == .dmr ? "Last speaker, as their radio calls them" : "Last speaker").foregroundStyle(.secondary); Text(speaker).fontWeight(.semibold).textSelection(.enabled) } }
+                        if let radio = digital.radio { GridRow { Text("Number of their radio").foregroundStyle(.secondary); Text("\(radio)").monospacedDigit().textSelection(.enabled) } }
+                        if let group = digital.talkgroup {
+                            GridRow { Text("Speaking to").foregroundStyle(.secondary); Text("Talkgroup \(group): every radio set to it hears this, here and on repeaters linked to it").fixedSize(horizontal: false, vertical: true) }
+                        } else if let callee = digital.callee {
+                            GridRow { Text("Speaking to").foregroundStyle(.secondary); Text("The radio \(callee) alone: a private call").fixedSize(horizontal: false, vertical: true) }
+                        }
+                        if let slot = digital.slot { GridRow { Text("Turn (time slot)").foregroundStyle(.secondary); Text("\(slot) of 2: two conversations share the frequency, taking turns 30 thousandths of a second long").fixedSize(horizontal: false, vertical: true) } }
+                        if let lat = digital.latitude, let lon = digital.longitude {
+                            GridRow { Text("Where their radio said it was").foregroundStyle(.secondary); Text(String(format: "%.4f° %@, %.4f° %@", abs(lat), lat >= 0 ? "N" : "S", abs(lon), lon >= 0 ? "E" : "W")).monospacedDigit().textSelection(.enabled) }
+                        }
                         if let note = digital.note { GridRow { Text("Their text").foregroundStyle(.secondary); Text(note).textSelection(.enabled) } }
                     }
                     switch ending {
@@ -152,6 +162,7 @@ struct DetailView: View {
                     }
                     if let keys = r?.keys { GridRow { Text("Keys pressed on a radio").foregroundStyle(.secondary); Text(keys).monospaced() } }
                 }
+                if let burst = digital?.burst { DMRBurstView(burst: burst).padding(.top, 6) }
             }
         }
     }

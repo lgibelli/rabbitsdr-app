@@ -17,25 +17,59 @@ enum DigitalVoice {
         var repeater: Bool?
         /// DMR: which of the repeaters around, from 0 to 15. A radio only talks to a repeater of its own colour.
         var colour: Int?
-        /// D-STAR: the repeater, the one who speaks, and the text that person set in the radio.
+        /// D-STAR: the repeater, the one who speaks, and the text that person set in the radio. DMR: the name the speaker
+        /// set in the radio, when it sends one.
         var via: String?, speaker: String?, note: String?
+        /// DMR: which of the two turns (time slots) the last call used, the number of the speaker's radio, and the talkgroup
+        /// or the single radio it spoke to.
+        var slot: Int?, radio: Int?, talkgroup: Int?, callee: Int?
+        /// DMR and D-STAR: where the speaker's radio said it was.
+        var latitude: Double?, longitude: Double?
+        /// DMR: the last burst that carried a piece of who calls whom, as received.
+        var burst: Burst?
 
-        /// With whatever this doesn't know taken from what was heard before.
+        /// With whatever this doesn't know taken from what was heard before. A DMR call by another radio takes nothing
+        /// of the one before it.
         func adding(_ old: Heard?) -> Heard {
             guard let old, old.kind == kind else { return self }
-            return Heard(kind: kind, repeater: repeater ?? old.repeater, colour: colour ?? old.colour, via: via ?? old.via, speaker: speaker ?? old.speaker, note: note ?? old.note)
+            var h = self
+            h.repeater = repeater ?? old.repeater; h.colour = colour ?? old.colour; h.via = via ?? old.via; h.note = note ?? old.note; h.burst = burst ?? old.burst
+            if radio == nil || radio == old.radio {
+                if radio == nil { h.slot = old.slot; h.radio = old.radio; h.talkgroup = old.talkgroup; h.callee = old.callee }
+                h.speaker = speaker ?? old.speaker; h.latitude = latitude ?? old.latitude; h.longitude = longitude ?? old.longitude
+            }
+            return h
         }
         var summary: String {
             var parts = ["Digital voice, \(kind.full)"]
             if repeater == true { parts.append(via.map { "from the repeater \($0)" } ?? "from a repeater") } else if repeater == false { parts.append("radio to radio") }
             if let colour { parts.append("colour code \(colour)") }
-            if let speaker { parts.append("\(speaker) speaking") }
+            if let radio {
+                let to = talkgroup.map { " to talkgroup \($0)" } ?? callee.map { " to radio \($0) only" } ?? ""
+                parts.append((speaker.map { "\($0) (radio \(radio))" } ?? "radio \(radio)") + " speaking" + to + (slot.map { " on slot \($0)" } ?? ""))
+            } else if let speaker { parts.append("\(speaker) speaking") }
             return parts.joined(separator: ", ") + (note.map { ": “\($0)”" } ?? "")
         }
     }
 
+    /// One DMR burst as the app received it, for the drawing: burst B of a superframe, the one with the first piece of
+    /// who calls whom.
+    struct Burst: Codable, Equatable {
+        /// What each symbol measured, 20 for a level of 1: the four levels −3, −1, 1 and 3 come out near −60, −20, 20 and 60.
+        var levels: [Int8]
+        /// Whether the first 12 symbols are the ones in which a repeater says whose turn comes next.
+        var turnBits: Bool
+    }
+
     /// Everything is looked at 24,000 times a second, five times for each symbol.
     static let rate = 24_000.0, each = 5
+    /// The app looks for DMR only from midday UTC on 20 February 2027, when it is that day all over the United States.
+    /// Telling DMR by its patterns, which are the same turned upside down for speech and for data, may be covered by a
+    /// patent of Motorola's in the US (US 8,306,071) until 19 February 2027. Luca chose to wait rather than take the risk.
+    /// Until then a DMR signal is just a signal, and the demo's DMR repeater keeps quiet.
+    static let dmrFrom = Date(timeIntervalSince1970: 1_803_124_800)
+    /// Whether the app looks for DMR now. Tests switch it on.
+    static var dmrOn = Date() >= dmrFrom
     /// How far apart the patterns come, in samples: DMR every 30 ms, Fusion every 100 ms and D-STAR every 420 ms.
     static func period(_ k: Kind) -> Int { switch k { case .dmr: 720; case .fusion: 2_400; case .dstar: 10_080 } }
 
@@ -81,15 +115,16 @@ enum DigitalVoice {
         return Array(y.prefix(x.count))
     }
     /// Normalised so that a long run of one level gives that level.
-    private static func rootRaisedCosine(_ n: Int, rolloff a: Double = 0.2, span: Int = 8) -> [Float] {
+    static func rootRaisedCosine(_ n: Int, rolloff a: Double = 0.2, span: Int = 8) -> [Float] {
         let h = (-span * n...span * n).map { i -> Double in
             let t = Double(i) / Double(n)
             if t == 0 { return 1 - a + 4 * a / .pi }
             if abs(abs(t) - 1 / (4 * a)) < 1e-9 { return a / 2.squareRoot() * ((1 + 2 / .pi) * sin(.pi / (4 * a)) + (1 - 2 / .pi) * cos(.pi / (4 * a))) }
             return (sin(.pi * t * (1 - a)) + 4 * a * t * cos(.pi * t * (1 + a))) / (.pi * t * (1 - (4 * a * t) * (4 * a * t)))
         }
+        // The symbols come every n samples, so a run of them adds up n samples' worth of the curve.
         let sum = h.reduce(0, +) / Double(n)
-        return h.map { Float($0 / sum / Double(n)) }
+        return h.map { Float($0 / sum) }
     }
     private static func gaussian(sigma: Double) -> [Float] {
         let reach = Int((sigma * 4).rounded(.up)), h = (-reach...reach).map { exp(-Double($0 * $0) / (2 * sigma * sigma)) }, sum = h.reduce(0, +)
@@ -105,29 +140,24 @@ enum DigitalVoice {
         }
     }
 
-    /// A DMR repeater: speech on one turn, and on the other the pattern for "nothing to send", which tells its colour.
-    static func dmrRepeater(colour: Int, bursts: Int, seed s: UInt64 = 1) -> [Float] {
+    /// A DMR repeater: speech on the first turn, and on the second the pattern for "nothing to send", which tells its
+    /// colour. Before each burst, 12 symbols say whose turn it is. With `call`, the speech begins with a header.
+    static func dmrRepeater(colour: Int, bursts: Int, call: DMR.Call? = nil, seed s: UInt64 = 1) -> [Float] {
         var seed = s, out: [Float] = []
+        let talk = DMR.transmission(call, colour: colour, sync: .base, count: (bursts + 1) / 2, &seed)
         for b in 0..<bursts {
-            out += noise(12, seed: &seed)          // who may send next, shared by both turns
-            if b % 2 == 0 { out += voiceBurst(b / 2 % 6 == 0 ? Sync.base.symbols : nil, &seed) } else { out += dataBurst(Sync.base.symbols, colour: colour, type: 9, &seed) }
+            out += DMR.cach(turn: b % 2, &seed)
+            out += b % 2 == 0 ? talk[b / 2] : DMR.dataBurst(.base, colour: colour, type: 9, info: DMR.random(196, &seed))
         }
         return out
     }
     /// A radio talking: it sends every other turn only, and nothing in between. The header and the end say who speaks to whom.
-    static func dmrRadio(colour: Int, sync: Sync = .mobile, superframes: Int, seed s: UInt64 = 2) -> [Float?] {
+    static func dmrRadio(colour: Int, sync: Sync = .mobile, superframes: Int, call: DMR.Call? = nil, seed s: UInt64 = 2) -> [Float?] {
         var seed = s, out: [Float?] = []
-        func gap() { out += [Float?](repeating: nil, count: 144 - 132) + [Float?](repeating: nil, count: 144) }
-        out += dataBurst(sync.symbols, colour: colour, type: 1, &seed).map { $0 }; gap()
-        for k in 0..<superframes * 6 { out += voiceBurst(k % 6 == 0 ? sync.symbols : nil, &seed).map { $0 }; gap() }
-        out += dataBurst(sync.symbols, colour: colour, type: 2, &seed).map { $0 }; gap()
+        for burst in DMR.transmission(call ?? DMR.Call(from: 1, to: 1), colour: colour, sync: sync, count: superframes * 6 + 2, &seed) {
+            out += burst.map { $0 } + [Float?](repeating: nil, count: 144 - 132 + 144)
+        }
         return out
-    }
-    private static func voiceBurst(_ sync: [Float]?, _ seed: inout UInt64) -> [Float] { noise(54, seed: &seed) + (sync ?? noise(24, seed: &seed)) + noise(54, seed: &seed) }
-    /// Next to the pattern, the colour and the kind of data, with protection that isn't checked here.
-    private static func dataBurst(_ sync: [Float], colour: Int, type: Int, _ seed: inout UInt64) -> [Float] {
-        let slot = [colour >> 2, colour & 3, type >> 2, type & 3].map(level) + noise(1, seed: &seed)
-        return noise(49, seed: &seed) + slot + sync.map { -$0 } + noise(54, seed: &seed)
     }
     /// Fusion: a frame of 100 ms that begins with its pattern.
     static func fusion(frames: Int, seed s: UInt64 = 3) -> [Float] {
@@ -163,6 +193,35 @@ enum DStar {
         var isDirect: Bool { first == "DIRECT" || first.isEmpty }
     }
 
+    /// A position in what a radio sends as simple data (JARL's standard, 6.7 and 6.8): a D-PRS report, which is APRS
+    /// with "$$CRC" and four hex digits in front, or a GPS sentence (NMEA) with its checksum. `checked` if that agreed.
+    static func place(_ line: String) -> (latitude: Double, longitude: Double, checked: Bool)? {
+        if line.hasPrefix("$$CRC"), line.count > 10 {
+            let crc = line.dropFirst(5).prefix(4), rest = String(line.dropFirst(10))
+            guard let colon = rest.firstIndex(of: ":"), let r = APRS.read(Array(rest[rest.index(after: colon)...].utf8), to: ""), let lat = r.latitude, let lon = r.longitude else { return nil }
+            // The standard doesn't say whether the line's ending counts, so either will do.
+            let checked = [rest, rest + "\r"].contains { String(format: "%04X", check(Array($0.utf8))) == crc.uppercased() }
+            return (lat, lon, checked)
+        }
+        guard line.hasPrefix("$G") else { return nil }
+        let parts = line.split(separator: "*", maxSplits: 1), body = parts[0].dropFirst()
+        let checked = parts.count == 2 && UInt8(parts[1].prefix(2), radix: 16) == body.utf8.reduce(0, ^)
+        let f = body.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+        guard f.count > 6 else { return nil }
+        let at: Int? = switch f[0].suffix(3) {
+        case "RMC": f[2] == "A" ? 3 : nil
+        case "GGA": f[6] != "0" ? 2 : nil
+        case "GLL": 1
+        default: nil
+        }
+        func degrees(_ s: String, _ side: String, _ whole: Int, _ negative: String) -> Double? {
+            guard s.count > whole + 2, let d = Double(s.prefix(whole)), let m = Double(s.dropFirst(whole)) else { return nil }
+            return (d + m / 60) * (side == negative ? -1 : 1)
+        }
+        guard let at, let lat = degrees(f[at], f[at + 1], 2, "S"), let lon = degrees(f[at + 2], f[at + 3], 3, "W"), abs(lat) <= 90, abs(lon) <= 180 else { return nil }
+        return (lat, lon, checked)
+    }
+
     /// CRC-16 as D-STAR uses it: CCITT, from the lowest bit, starting with all ones, turned over at the end.
     static func check(_ bytes: [UInt8]) -> UInt16 {
         var c: UInt16 = 0xFFFF
@@ -172,13 +231,17 @@ enum DStar {
 
     /// The bits of a transmission: what precedes the header, the header itself as noise, then frames of voice with the slow data.
     /// The text comes first, then the header again, then filling.
-    static func bits(header: Header, note: String, superframes: Int, seed s: UInt64 = 4) -> [Float] {
+    static func bits(header: Header, note: String, gps: String? = nil, superframes: Int, seed s: UInt64 = 4) -> [Float] {
         var seed = s
         var blocks: [[UInt8]] = []
         let text = Array((note + String(repeating: " ", count: 20)).utf8.prefix(20))
         for k in 0..<4 { blocks.append([0x40 | UInt8(k)] + text[k * 5..<k * 5 + 5]) }
-        var h = header.bytes
-        while !h.isEmpty { let part = Array(h.prefix(5)); h.removeFirst(part.count); blocks.append([0x50 | UInt8(part.count)] + part + [UInt8](repeating: 0x66, count: 5 - part.count)) }
+        func add(_ kind: UInt8, _ bytes: [UInt8]) {
+            var b = bytes
+            while !b.isEmpty { let part = Array(b.prefix(5)); b.removeFirst(part.count); blocks.append([kind | UInt8(part.count)] + part + [UInt8](repeating: 0x66, count: 5 - part.count)) }
+        }
+        add(0x50, header.bytes)
+        if let gps { add(0x30, Array(gps.utf8)) }
         var out: [Float] = [Float](repeating: 0, count: 64).enumerated().map { $0.offset % 2 == 0 ? 1 : -1 } + DigitalVoice.noise(15 + 660, seed: &seed, levels: false)
         // Two frames carry a block of six bytes, ten blocks between two patterns.
         var next = 0
@@ -211,17 +274,23 @@ final class DigitalEar {
     private let half = FIR(lowpass(cutoff: 4_000, rate: Rate.audio, taps: 31), by: 2)
     /// What was heard, and the number of the sample `x[0]` is since the beginning.
     private var x: [Float] = [], first = 0
+    /// For reading DMR's bits: the FM detector's output before the voice filter, which would smear one symbol into the
+    /// next, and at 48 kHz, which gives a finer choice of the moment to read each one. `wide[0]` is at `2 * first`.
+    private var wide: [Float] = [], widened = false
     /// Patterns are looked for up to here.
     private var done = 0
     private var hits: [Hit] = []
-    private var stars: [Hit] = [], text: [Int: [UInt8]] = [:], header: [UInt8] = []
-    /// Read from D-STAR's slow data, perhaps before the patterns have proved that it is D-STAR.
-    private var note: String?, sender: DStar.Header?
+    private var stars: [Hit] = [], text: [Int: [UInt8]] = [:], header: [UInt8] = [], gps: [UInt8] = []
+    /// Read from D-STAR's slow data, perhaps before the patterns have proved that it is D-STAR. A position whose check
+    /// failed or was missing counts once it came the same way twice.
+    private var note: String?, sender: DStar.Header?, spot: (latitude: Double, longitude: Double)?, unsure: String?
     private(set) var heard: DigitalVoice.Heard?
 
-    /// The sound before its loudness is evened out, 48,000 times a second.
-    func hear(_ plain: [Float]) {
+    /// The sound before its loudness is evened out, 48,000 times a second, and the same before the filter for voices.
+    func hear(_ plain: [Float], wide: [Float]? = nil) {
         x += half(plain)
+        // The two filters on the sound delay it by 47 samples, so the wide one starts with as many zeros to stay in step.
+        if let wide { self.wide += (widened ? [] : [Float](repeating: 0, count: 47)) + wide; widened = true }
         if first + x.count - done >= 12_000 { search() }
     }
     /// Looks at what is left, at the end of a visit.
@@ -234,7 +303,7 @@ final class DigitalEar {
         var sums: [Double] = [0], sumSquares: [Double] = [0]
         sums.reserveCapacity(part.count + 1); sumSquares.reserveCapacity(part.count + 1)
         for i in part.indices { sums.append(sums[i] + Double(part[i])); sumSquares.append(sumSquares[i] + Double(squares[i])) }
-        for t in Self.templates {
+        for t in Self.templates where t.sync.kind != .dmr || DigitalVoice.dmrOn {
             let n = t.shape.count, c = vDSP.correlate(part, withKernel: t.shape)
             var score = [Float](repeating: 0, count: c.count)
             for i in c.indices {
@@ -254,9 +323,11 @@ final class DigitalEar {
         hits.removeAll { end - $0.at > ($0.colour == nil ? 6 : 60) * Int(DigitalVoice.rate) }
         decide()
         readStars()
-        // What may still be read: the slow data of D-STAR after its pattern, and a little before every pattern.
-        let keep = min(stars.first?.at ?? end, done - Self.longest - 2 * Self.near - 200)
-        if keep - first > 0 { x.removeFirst(min(x.count, keep - first)); first = keep }
+        readBursts(all: last != nil)
+        // What may still be read: the slow data of D-STAR after its pattern, DMR's bursts around their patterns and the
+        // four after a voice pattern, and a little before every pattern.
+        let keep = min(stars.first?.at ?? end, (waiting.map(\.at).min() ?? end) - Self.before, done - Self.longest - 2 * Self.near - 200)
+        if keep - first > 0 { x.removeFirst(min(x.count, keep - first)); wide.removeFirst(min(wide.count, 2 * (keep - first))); first = keep }
     }
 
     /// How strong the pattern is and where its middle level lies, from the middle of each symbol.
@@ -282,6 +353,7 @@ final class DigitalEar {
         case .dstar: stars.append(h)
         default: break
         }
+        if h.sync.kind == .dmr, h.gain > 0 { waiting.append(h) }
         hits.append(h)
     }
 
@@ -308,8 +380,9 @@ final class DigitalEar {
         heard = h
         written()
     }
-    /// What D-STAR wrote, once it's known to be D-STAR.
+    /// What D-STAR wrote, or DMR's last call, once it's known which of them this is.
     private func written() {
+        if heard?.kind == .dmr { return told() }
         guard var h = heard, h.kind == .dstar else { return }
         if let note { h.note = note }
         if let sender {
@@ -317,15 +390,122 @@ final class DigitalEar {
             if !sender.isDirect { h.via = sender.first }
             if !sender.me.isEmpty { h.speaker = sender.me }
         }
+        if let spot { h.latitude = spot.latitude; h.longitude = spot.longitude }
+        heard = h
+    }
+
+    // MARK: DMR
+
+    /// DMR voice patterns waiting for the four bursts of their turn after them.
+    private var waiting: [Hit] = []
+    /// What each turn has said: 1 and 2, or 0 when a radio talks to a repeater, which doesn't tell its turn.
+    private var turns: [Int: DMR.Turn] = [:], lastTurn: Int?, burst: DigitalVoice.Burst?
+    /// A burst begins 66 symbols before its pattern, after the 12 in which a repeater says whose turn it is.
+    private static let before = 66 * DigitalVoice.each + matched.count / 2 + DigitalVoice.each
+    /// The same smoothing as the sender's, which leaves each symbol free of its neighbours (zero at the others' middles).
+    private static let matched = DigitalVoice.rootRaisedCosine(DigitalVoice.each), matchedWide = DigitalVoice.rootRaisedCosine(2 * DigitalVoice.each)
+    /// The next burst of the same turn comes 60 thousandths of a second, 288 symbols, later.
+    private static let turnLength = 288
+
+    private func readBursts(all: Bool) {
+        waiting.sort { $0.at < $1.at }
+        let end = first + x.count
+        while let h = waiting.first {
+            let after = (4 * Self.turnLength + 78) * DigitalVoice.each + Self.matched.count
+            guard all || h.at + after < end else { break }
+            waiting.removeFirst()
+            read(h)
+        }
+        told()
+    }
+
+    private struct Scale { var middle: Float, step: Float, shift: Int }
+    /// The moment to read each symbol, the middle level and the size of one step: from the pattern, where they fit best.
+    private func scale(_ h: Hit) -> Scale? {
+        let s = h.sync.symbols, sign: Float = h.gain < 0 ? -1 : 1
+        var best: (scale: Scale, miss: Float)?
+        for shift in wide.isEmpty ? 0...0 : -4...4 {
+            let v = s.indices.compactMap { clean(h.at, $0, shift) }
+            guard v.count == s.count else { continue }
+            let middle = vDSP.mean(v), step = abs(vDSP.dot(vDSP.add(-middle, v), s) / vDSP.sumOfSquares(s))
+            guard step > 0 else { continue }
+            let miss = zip(v, s).map { let d = ($0 - middle) / step - sign * $1; return d * d }.reduce(0, +)
+            if miss < best?.miss ?? .infinity { best = (Scale(middle: middle, step: step, shift: shift), miss) }
+        }
+        return best?.scale
+    }
+    /// Symbol `k` after the pattern at `at`, through the matched filter, `shift` samples at 48 kHz later than usual.
+    private func clean(_ at: Int, _ k: Int, _ shift: Int) -> Float? {
+        if wide.isEmpty {
+            let h = Self.matched, r = h.count / 2, c = at + k * DigitalVoice.each + DigitalVoice.each / 2 - first
+            guard c - r >= 0, c + r < x.count else { return nil }
+            return vDSP.dot(x[(c - r)...(c + r)], h)
+        }
+        let h = Self.matchedWide, r = h.count / 2, c = 2 * (at - first + k * DigitalVoice.each) + DigitalVoice.each + shift
+        guard c - r >= 0, c + r < wide.count else { return nil }
+        return vDSP.dot(wide[(c - r)...(c + r)], h)
+    }
+
+    /// Only voice: bursts B to E of its turn carry a link control in four pieces, each with the colour and where it belongs.
+    private func read(_ h: Hit) {
+        guard h.gain > 0, let s = scale(h) else { return }
+        func levels(_ r: Range<Int>) -> [Float]? {
+            let v = r.compactMap { clean(h.at, $0, s.shift) }
+            return v.count == r.count ? v.map { ($0 - s.middle) / s.step } : nil
+        }
+        func bits(_ r: Range<Int>) -> [Bool]? { levels(r)?.flatMap { l -> [Bool] in let d = DigitalVoice.dibit(l); return [d & 2 != 0, d & 1 != 0] } }
+        let turn: Int? = switch h.sync {
+        case .direct1: 1
+        case .direct2: 2
+        case .base: bits(-66 ..< -54).flatMap(DMR.turn)
+        default: 0
+        }
+        var pieces: [[Bool]] = []
+        for k in 1...4 {
+            let o = k * Self.turnLength
+            guard let a = bits(o ..< o + 4), let b = bits(o + 20 ..< o + 24), let emb = DMR.quadratic.decode(DMR.number(a + b)),
+                  emb & 7 == [1, 3, 3, 2][k - 1], let piece = bits(o + 4 ..< o + 20) else { return }
+            pieces.append(piece)
+        }
+        guard let lc = DMR.Spread.decode(pieces), let link = DMR.Link(lc) else { return }
+        add(link, turn)
+        // Burst B, the first piece, for the drawing.
+        let o = Self.turnLength, from = h.sync == .base ? -66 : -54
+        if let l = levels(o + from ..< o + 78) { burst = .init(levels: l.map { Int8(max(-120, min(120, ($0 * 20).rounded()))) }, turnBits: h.sync == .base) }
+    }
+    private func add(_ link: DMR.Link, _ turn: Int?) {
+        guard let turn else { return }
+        turns[turn, default: DMR.Turn()].add(link)
+        lastTurn = turn
+    }
+    /// The last call, once DMR has kept its rhythm.
+    private func told() {
+        guard var h = heard, h.kind == .dmr else { return }
+        if let burst { h.burst = burst }
+        if let k = lastTurn, let t = turns[k], let from = t.from {
+            h.slot = k == 0 ? nil : k; h.radio = from; h.talkgroup = t.group ? t.to : nil; h.callee = t.group ? nil : t.to
+            h.speaker = t.alias.text; h.latitude = t.latitude; h.longitude = t.longitude
+        }
         heard = h
     }
 
     // MARK: D-STAR
 
+    /// Where the last pattern that kept D-STAR's rhythm began.
+    private var lastStar: Int?
     private func readStars() {
-        let length = (20 * DStar.frameBits + DStar.sync.count) * DigitalVoice.each
+        let length = (20 * DStar.frameBits + DStar.sync.count) * DigitalVoice.each, period = 21 * DStar.frameBits * DigitalVoice.each
+        func near(_ a: Int, _ b: Int) -> Bool { abs(a - b) <= 3 }
         while let h = stars.first, h.at + length + DigitalVoice.each < first + x.count {
-            stars.removeFirst()
+            // The slow data can look like the pattern too. A real one comes a whole number of superframes after the
+            // last real one, or has another one superframe after it.
+            let kept = lastStar.map { l in (1...200).contains { near(h.at - l, $0 * period) } } ?? false
+            if !kept, !stars.dropFirst().contains(where: { near($0.at - h.at, period) }) {
+                // Wait until the next one could be read, then let it go.
+                if h.at + period + length + DigitalVoice.each >= first + x.count { break }
+                stars.removeFirst(); continue
+            }
+            stars.removeFirst(); lastStar = h.at
             let from = h.at - first, middle = vDSP.mean(x[from..<from + length]), sign: Float = h.gain > 0 ? 1 : -1
             var bytes: [UInt8] = []
             for frame in 1...20 {
@@ -360,6 +540,16 @@ final class DigitalEar {
                 return
             }
             if header.count > 120 { header.removeFirst(header.count - 41) }
+        } else if kind == 3, (1...5).contains(n) {
+            gps += b[1...n]
+            while let end = gps.firstIndex(where: { $0 == 0x0D || $0 == 0x0A }) {
+                let line = gps[..<end]
+                gps.removeFirst(end + 1)
+                guard line.allSatisfy({ (0x20...0x7E).contains($0) }), let p = DStar.place(String(decoding: line, as: UTF8.self)) else { continue }
+                let s = String(decoding: line, as: UTF8.self)
+                if p.checked || s == unsure { spot = (p.latitude, p.longitude) } else { unsure = s }
+            }
+            if gps.count > 400 { gps.removeFirst(gps.count - 200) }
         }
     }
 }

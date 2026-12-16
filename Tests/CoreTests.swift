@@ -391,7 +391,8 @@ final class CoreTests: XCTestCase {
     }
 
     func testDetectorFindsEachStationOnceAtItsFrequency() {
-        for s in DemoSource.stations where s.mode != .lrpt {
+        // The demo's DMR repeater keeps quiet until 20 February 2027, see DigitalVoice.dmrFrom.
+        for s in DemoSource.stations where s.mode != .lrpt && (s.data != .dmr || DigitalVoice.dmrOn) {
             let centre = Scanner.windows.min { abs($0 - s.hz) < abs($1 - s.hz) }!
             let radio = DemoSource(realtime: false, epoch: Date(timeIntervalSince1970: 1_800_002_520))      // RWM is silent for one minute in thirty, and the weather map for half of eight
             radio.tune(centre)

@@ -37,7 +37,7 @@ Apple's search doesn't read it, but Google does, and people decide by it. So it 
 > • Ships nearby from their AIS signals, with name, speed and course
 > • Air traffic control and pilots on the airband, recorded whenever someone talks
 > • Ham radio: conversations, repeaters, Morse code (CW), FT8, FT4, WSPR, PSK31, RTTY, SSTV pictures, packet radio and APRS
-> • Digital voice recognised: DMR, D-STAR and Yaesu System Fusion
+> • Digital voice recognised: D-STAR, with who speaks and where, and Yaesu System Fusion
 > • Satellites on a globe: the space station and weather satellites, when they come over and where to listen. Weather satellite pictures from Meteor-M.
 > • Weather maps sent by short-wave fax, drawn line by line as they arrive
 > • Shortwave: broadcasters, beacons, time signals and famous stations, with the times they are on the air

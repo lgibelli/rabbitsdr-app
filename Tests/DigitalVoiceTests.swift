@@ -3,6 +3,9 @@ import XCTest
 /// Digital voice and repeaters without a call sign, through the same FM receiver the app uses.
 final class DigitalVoiceTests: XCTestCase {
     private var seed: UInt64 = 7
+    // DMR waits for 20 February 2027 in the app, but not in its tests.
+    override func setUp() { DigitalVoice.dmrOn = true }
+    override func tearDown() { DigitalVoice.dmrOn = Date() >= DigitalVoice.dmrFrom }
     private func gauss() -> Float {
         func uniform() -> Double { seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407; return (Double(seed >> 11) + 0.5) / Double(1 << 53) }
         return Float((-2 * log(uniform())).squareRoot() * cos(2 * .pi * uniform()))
@@ -33,6 +36,21 @@ final class DigitalVoiceTests: XCTestCase {
         return d.indices.map { symbols[$0 / 10] == nil ? nil : d[$0] }
     }
 
+    func testDMRWaitsUntilThePatentRunsOut() {
+        // Midday in London is 20 February in the whole of the United States, Hawaii included.
+        var calendar = Calendar(identifier: .gregorian)
+        for zone in ["UTC", "Pacific/Honolulu", "America/New_York", "Europe/Rome"] {
+            calendar.timeZone = TimeZone(identifier: zone)!
+            XCTAssertEqual(calendar.dateComponents([.year, .month, .day], from: DigitalVoice.dmrFrom), DateComponents(year: 2027, month: 2, day: 20), zone)
+        }
+        DigitalVoice.dmrOn = false
+        XCTAssertNil(listen(sent(DigitalVoice.dmrRepeater(colour: 1, bursts: 100, call: .init(from: 1_234_567, to: 9)), .dmr)).heard)
+        XCTAssertNil(listen(sent(DigitalVoice.dmrRadio(colour: 9, sync: .direct1, superframes: 8), .dmr)).heard)
+        XCTAssertEqual(listen(sent(DigitalVoice.fusion(frames: 30), .fusion)).heard?.kind, .fusion, "the others go on")
+        XCTAssert(DemoData.dmr.block(at: 1_000).allSatisfy { $0.level == 0 }, "the demo's DMR repeater keeps quiet")
+        XCTAssert(DemoData.dstar.block(at: 1_000).allSatisfy { $0.level == 1 })
+        if Date() < DigitalVoice.dmrFrom { XCTAssertFalse(HowItWorks.digitalVoice.kind.contains("DMR")); XCTAssertFalse(HowItWorks.digitalVoice.reading.contains("DMR")) }
+    }
     func testADMRRepeaterAndItsColour() {
         for colour in [1, 5, 14] {
             let h = listen(sent(DigitalVoice.dmrRepeater(colour: colour, bursts: 100, seed: UInt64(colour)), .dmr)).heard
@@ -57,6 +75,46 @@ final class DigitalVoiceTests: XCTestCase {
         XCTAssertEqual(h, DigitalVoice.Heard(kind: .dstar, repeater: true, via: "Q0DEMO B", speaker: "Q1NOT", note: "Hello from nowhere"))
         let direct = listen(sent(DStar.bits(header: DStar.Header(me: "Q2XYZ"), note: "", superframes: 7, seed: 11), .dstar)).heard
         XCTAssertEqual(direct, DigitalVoice.Heard(kind: .dstar, repeater: false, speaker: "Q2XYZ"))
+    }
+    func testDStarRadiosSayWhereTheyAre() {
+        // D-PRS: APRS with D-STAR's own check in front.
+        let report = "Q1NOT-A>API705,DSTAR*:!3351.41S/15112.92E[/Made up\r"
+        let dprs = String(format: "$$CRC%04X,", DStar.check(Array(report.utf8))) + report
+        let h = listen(sent(DStar.bits(header: DStar.Header(me: "Q1NOT"), note: "", gps: dprs, superframes: 12), .dstar)).heard
+        XCTAssertEqual(h?.latitude ?? 0, -33.856833, accuracy: 1e-5); XCTAssertEqual(h?.longitude ?? 0, 151.215333, accuracy: 1e-5)
+        // A GPS sentence as it comes from the receiver.
+        let nmea = DStar.place("$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47")
+        XCTAssertEqual(nmea?.checked, true); XCTAssertEqual(nmea?.latitude ?? 0, 48.1173, accuracy: 1e-4); XCTAssertEqual(nmea?.longitude ?? 0, 11.516667, accuracy: 1e-5)
+        XCTAssertNil(DStar.place("$GPGGA,123519,4807.038,N,01131.000,E,0,00,,,M,,M,,*4E"), "no fix")
+        XCTAssertEqual(DStar.place("$$CRC0000," + report)?.checked, false)
+        // One that fails its check counts only when it comes the same way again.
+        let wrong = "$$CRC0000," + report
+        XCTAssertNil(listen(sent(DStar.bits(header: DStar.Header(me: "Q1NOT"), note: "", gps: wrong, superframes: 4), .dstar)).heard?.latitude)
+        XCTAssertNotNil(listen(sent(DStar.bits(header: DStar.Header(me: "Q1NOT"), note: "", gps: wrong + wrong, superframes: 6), .dstar)).heard?.latitude)
+    }
+    func testADMRRepeaterSaysWhoSpeaksToWhichTalkgroup() {
+        let call = DMR.Call(from: 1_234_567, to: 9, alias: "Q1DMR Demo")
+        let h = listen(sent(DigitalVoice.dmrRepeater(colour: 1, bursts: 80, call: call), .dmr)).heard
+        XCTAssertEqual(h?.radio, 1_234_567); XCTAssertEqual(h?.talkgroup, 9); XCTAssertEqual(h?.slot, 1); XCTAssertEqual(h?.speaker, "Q1DMR Demo")
+        XCTAssertEqual(h?.summary, "Digital voice, DMR, from a repeater, colour code 1, Q1DMR Demo (radio 1234567) speaking to talkgroup 9 on slot 1")
+        XCTAssertEqual(h?.burst?.levels.count, 144); XCTAssertEqual(h?.burst?.turnBits, true)
+    }
+    func testDMRRadiosSayWhomTheyCallAndWhereTheyAre() {
+        let call = DMR.Call(from: 7_654_321, to: 1_234_567, group: false, latitude: -33.8568, longitude: 151.2153)
+        let h = listen(sent(DigitalVoice.dmrRadio(colour: 3, sync: .direct2, superframes: 6, call: call), .dmr)).heard
+        XCTAssertEqual(h?.slot, 2); XCTAssertEqual(h?.radio, 7_654_321); XCTAssertEqual(h?.callee, 1_234_567); XCTAssertNil(h?.talkgroup); XCTAssertNil(h?.speaker)
+        XCTAssertEqual(h?.latitude ?? 0, -33.8568, accuracy: 0.0001); XCTAssertEqual(h?.longitude ?? 0, 151.2153, accuracy: 0.0001)
+        XCTAssertEqual(h?.summary, "Digital voice, DMR, radio to radio, colour code 3, radio 7654321 speaking to radio 1234567 only on slot 2")
+        XCTAssertEqual(h?.burst?.levels.count, 132); XCTAssertEqual(h?.burst?.turnBits, false)
+    }
+    func testARadioTalkingToARepeaterDoesntTellItsTurn() {
+        let h = listen(sent(DigitalVoice.dmrRadio(colour: 5, sync: .mobile, superframes: 3, call: .init(from: 2_345_678, to: 91)), .dmr)).heard
+        XCTAssertEqual(h?.radio, 2_345_678); XCTAssertEqual(h?.talkgroup, 91); XCTAssertNil(h?.slot)
+    }
+    func testAWeakDMRCallIsStillRead() {
+        // About 12 dB above the noise in the width of the channel, like the test below.
+        let h = listen(sent(DigitalVoice.dmrRepeater(colour: 3, bursts: 120, call: .init(from: 2_345_678, to: 91, alias: "Q1WEAK")), .dmr), strength: 0.007).heard
+        XCTAssertEqual(h?.radio, 2_345_678); XCTAssertEqual(h?.talkgroup, 91); XCTAssertEqual(h?.speaker, "Q1WEAK")
     }
     func testWeakDigitalVoiceIsStillRecognised() {
         // About 12 dB above the noise in the width of the channel.
@@ -149,7 +207,7 @@ final class DigitalVoiceTests: XCTestCase {
         scanner.stop()
     }
     func testTheDemoDMRRepeater() {
-        recognised(145_775_000) { $0.digital == .dmr && $0.text == "Digital voice, DMR, from a repeater, colour code 1" }
+        recognised(145_775_000) { $0.digital == .dmr && $0.text == "Digital voice, DMR, from a repeater, colour code 1, Q1DMR Demo (radio 1234567) speaking to talkgroup 9 on slot 1" }
     }
     func testTheDemoDStarRepeater() {
         recognised(145_612_500) { $0.digital == .dstar && $0.station == "Q0DEMO B" && $0.text == "Digital voice, D-STAR, from the repeater Q0DEMO B, Q1NOT speaking: “Made up, not on air”" }

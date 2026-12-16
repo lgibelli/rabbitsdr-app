@@ -204,11 +204,11 @@
           ]
         },
         {
-          "idea" : "These radios don't send the voice itself. They send numbers that describe it, 4,800 symbols a second. On an ordinary radio that sounds like a hoarse buzz. A radio of the same kind turns the numbers back into a voice. The code for that, called AMBE, belongs to one company, so the app doesn't play it.\n\nThree kinds are used on the ham bands. DMR comes from radios for businesses and fits two conversations on one frequency, taking turns of 30 thousandths of a second each. D-STAR was designed by Japanese radio amateurs, and Fusion by Yaesu, a maker of radios. Many of these repeaters are connected over the internet, so the person speaking may be on another continent.",
-          "kind" : "DMR, D-STAR or Fusion: a voice sent as numbers",
+          "idea" : "These radios don't send the voice itself. They send numbers that describe it, 4,800 symbols a second. On an ordinary radio that sounds like a hoarse buzz. A radio of the same kind turns the numbers back into a voice. The code for that, called AMBE, belongs to one company, so the app doesn't play it.\n\nD-STAR was designed by Japanese radio amateurs, and Fusion by Yaesu, a maker of radios. Many of these repeaters are connected over the internet, so the person speaking may be on another continent.",
+          "kind" : "D-STAR or Fusion: a voice sent as numbers",
           "more" : "",
           "name" : "Digital voice",
-          "reading" : "Each kind sends a fixed pattern at fixed moments: DMR every 30 thousandths of a second, Fusion every tenth and D-STAR every 0.42 seconds. The app looks for these patterns and only believes them when they keep their rhythm. DMR uses one pattern for repeaters and another for radios. Next to it comes a colour code from 0 to 15, which keeps neighbouring repeaters apart. D-STAR slowly sends call signs and a short text alongside the voice, and the app reads them.",
+          "reading" : "Each kind sends a fixed pattern at fixed moments: Fusion every tenth of a second and D-STAR every 0.42 seconds. The app looks for these patterns and only believes them when they keep their rhythm.\n\nD-STAR slowly sends call signs and a short text alongside the voice, and the app reads them. A radio with GPS can also send where it is that way, as an APRS position or as the lines a GPS receiver writes. The app shows the position only when its check agrees, or when the same line comes twice.",
           "readingTitle" : "How the app reads it",
           "slug" : "digital-voice",
           "table" : [

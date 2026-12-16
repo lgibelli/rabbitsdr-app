@@ -395,6 +395,8 @@ enum DemoData: Equatable {
             return Self.pick(p, utc.truncatingRemainder(dividingBy: 50) * Self.rate)
         case .map:
             return Self.paper.level(at: utc.truncatingRemainder(dividingBy: Self.mapEvery)).map { (1, 2 * .pi * (1_900 + 425 * (2 * $0 - 1))) } ?? (0, 0)
+        case .dmr where !DigitalVoice.dmrOn:
+            return (0, 0)
         case .dmr, .dstar:
             let w = self == .dmr ? Self.dmrWave : Self.dstarWave
             return (1, 2 * .pi * Double(w[Int(utc * Rate.audio) % w.count]))
@@ -473,7 +475,7 @@ enum DemoData: Equatable {
         return sideband(mix, rate: FT8.rate)
     }
     /// Digital voice, in hertz away from the middle. The DMR repeater's turns repeat after 2.4 s, the D-STAR transmission after 2.7 s.
-    private static let dmrWave = DigitalVoice.deviation(DigitalVoice.dmrRepeater(colour: 1, bursts: 80), kind: .dmr)
+    private static let dmrWave = DigitalVoice.deviation(DigitalVoice.dmrRepeater(colour: 1, bursts: 80, call: .init(from: 1_234_567, to: 9, alias: "Q1DMR Demo")), kind: .dmr)
     private static let dstarWave = DigitalVoice.deviation(DStar.bits(header: .init(flags: [0x40, 0, 0], second: "Q0DEMO G", first: "Q0DEMO B", me: "Q1NOT", note: "DEMO"), note: "Made up, not on air", superframes: 6), kind: .dstar)
     private static let mapEvery = 480.0
     private static let paper = DemoMap()

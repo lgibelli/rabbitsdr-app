@@ -25,9 +25,9 @@ final class RepeaterEar {
     /// DMR, D-STAR or Fusion, once their patterns have kept their rhythm for a moment.
     var heard: DigitalVoice.Heard? { digital.heard }
 
-    /// `x` at 48 kHz, straight from the receiver, with its lowest tones.
-    func hear(_ x: [Float]) {
-        digital.hear(x)
+    /// `x` at 48 kHz, straight from the receiver, with its lowest tones. `wide` is the same before the voice filter.
+    func hear(_ x: [Float], wide: [Float]? = nil) {
+        digital.hear(x, wide: wide)
         slow += low(x)
         while slow.count >= 1_000 { vote(Array(slow[..<1_000])); slow.removeFirst(1_000) }
         quick += mid(x)

@@ -174,6 +174,9 @@ final class Demodulator {
     /// AM only: strength of the signal within 12 kHz either side, wide enough for what navigation beacons send.
     private(set) var envelope: [Float] = []
     /// Weather satellites only: the whole signal at 192 kHz, its frequency at zero.
+    /// Narrow FM only: what the FM detector gives before the filter for voices. Data sent at 4,800 symbols a second
+    /// reaches 2.9 kHz, and that filter would smear one symbol into the next.
+    private(set) var wide: [Float] = []
     private(set) var baseband = IQ()
     /// Whether to measure `swing`, which costs a little.
     var measures = false
@@ -261,7 +264,8 @@ final class Demodulator {
             smooth(&y, seconds: 50e-6)   // European de-emphasis
             return y
         case .nfm:
-            var y = audio!(discriminate(z, gain: Float(Rate.audio / (2 * Double.pi * 3_500))))
+            wide = discriminate(z, gain: Float(Rate.audio / (2 * Double.pi * 3_500)))
+            var y = audio!(wide)
             plain = y
             blockLow(&y, below: 250)     // removes repeater access tones
             return y
