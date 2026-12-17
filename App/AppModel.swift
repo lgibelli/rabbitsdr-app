@@ -32,8 +32,9 @@ final class AppModel {
     private var pickedID: Recording.ID?
     var pickedRecording: Recording? { pickedID.flatMap { id in recordings.first { $0.id == id } } }
     func pick(_ s: Signal?) { if s == nil, playing != nil { stopPlaying() }; picked = s; pickedID = nil }
-    /// The signal whose drawing the page shows above its list, so that the column beside the page doesn't show it again.
-    var staged: String?
+    /// The signals whose drawing a page shows above its list, by page, so that the column beside the page doesn't show it again.
+    var staging: [UUID: String] = [:]
+    func isStaged(_ s: Signal) -> Bool { staging.values.contains(s.id) }
 
     /// The app opens on what is happening now.
     /// The card with the rabbit, the version and who made it: for a moment at launch, or from About until it is closed.

@@ -109,4 +109,33 @@ struct Choice: Equatable {
 
     func fits(_ s: Signal) -> Bool { (subject == nil || Subject.of(s) == subject) && (beacons == nil || (s.category == .beacon) == beacons) }
     func fits(_ b: Band) -> Bool { (subject == nil || Subject.of(b) == subject) && (beacons == nil || (b.category == .beacon) == beacons) }
+
+    /// The part of a strip of the dial where this page's signals are, with some room either side, so that a page about a few
+    /// channels doesn't show them squeezed into one spot. Once there are signals, only the bands they are in count: the page
+    /// about aircraft shows the civil airband, until something turns up on the military one. Where that is most of the strip
+    /// anyway, all of it.
+    func window(in strip: ClosedRange<Double>, signals: [Double] = []) -> ClosedRange<Double> {
+        guard subject != nil || beacons != nil else { return strip }
+        let here = signals.filter { strip.contains($0) }, bands = BandPlan.bands.filter { fits($0) && strip.contains($0.range.lowerBound) }.map(\.range)
+        let used = here.isEmpty ? bands : bands.filter { b in here.contains { b.contains($0) } }
+        let all = used.flatMap { [$0.lowerBound, min($0.upperBound, strip.upperBound)] } + here
+        guard let low = all.min(), let high = all.max() else { return strip }
+        let span = strip.upperBound - strip.lowerBound
+        // Never so narrow that the dial shows only a few of its columns.
+        let half = max((high - low) * 0.58, 0.015 * span), middle = min(max((low + high) / 2, strip.lowerBound + half), strip.upperBound - half)
+        let window = max(strip.lowerBound, middle - half)...min(strip.upperBound, middle + half)
+        return window.upperBound - window.lowerBound > 0.6 * span ? strip : window
+    }
+
+    /// Round figures in MHz to write under a part of the dial, about six of them.
+    static func marks(_ window: ClosedRange<Double>) -> [Double] {
+        let low = window.lowerBound / 1e6, high = window.upperBound / 1e6, rough = (high - low) / 6
+        let size = pow(10, (log10(rough)).rounded(.down)), step = [1.0, 2, 5, 10].map { $0 * size }.first { $0 >= rough } ?? 10 * size
+        let first = (low / step).rounded(.up)
+        return stride(from: first, through: (high / step).rounded(.down), by: 1).map { ($0 * step * 1e6).rounded() / 1e6 }
+    }
+    /// How many figures after the point the marks need.
+    static func decimals(_ marks: [Double]) -> Int {
+        (0...3).first { d in let f = pow(10, Double(d)); return marks.allSatisfy { abs(($0 * f).rounded() - $0 * f) < 1e-6 } } ?? 3
+    }
 }

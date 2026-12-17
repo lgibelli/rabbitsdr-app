@@ -49,16 +49,58 @@ struct PartPicker<Part: Hashable & RawRepresentable & CaseIterable>: View where 
 }
 
 /// The dial and the list below it.
+/// The signals of a page: above the list the part of the dial where they are, or, for one picked in the list, what it says.
 struct SignalsView: View {
+    @Environment(AppModel.self) private var model
     let choice: Choice
+    /// Picked, but put away to see the dial again.
+    @State private var hidden: String?
     init(_ c: Choice) { choice = c }
     var body: some View {
+        let staged = model.picked.flatMap { p in p.id == hidden ? nil : model.listed(choice).first { $0.id == p.id } }.flatMap { DecodedView.suits($0, model) ? $0 : nil }
         VStack(spacing: 0) {
-            MapView(choice: choice).padding([.horizontal, .top], 16)
+            if let s = staged {
+                StageBar(signal: s, title: "What it says", back: "Show the Dial") { hidden = s.id }
+                Divider()
+                ScrollView { DecodedView(signal: s).frame(maxWidth: 760, alignment: .leading).padding(16).frame(maxWidth: .infinity, alignment: .leading) }
+                    .frame(minHeight: 140, maxHeight: 440)
+                Divider()
+            } else {
+                MapView(choice: choice).padding([.horizontal, .top], 16)
+            }
             SignalList(choice: choice)
         }
+        .stages(staged?.id)
+        .onChange(of: model.picked?.id) { hidden = nil }
     }
 }
+
+/// The line above what a page shows of a signal picked in its list, with the way back to what was there before.
+struct StageBar: View {
+    let signal: Signal, title: String, back: String
+    let hide: () -> Void
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title).font(.headline)
+            Text(signal.station.map { "\($0), \(megahertz(signal.hz))" } ?? megahertz(signal.hz)).foregroundStyle(.secondary).lineLimit(1)
+            Spacer(minLength: 12)
+            Button(back, action: hide)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 6)
+    }
+}
+
+/// Tells the column beside the page that the page itself shows what this signal says, so that it isn't shown twice.
+private struct Stages: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let id: String?
+    /// Each page keeps its own entry, so that one going away doesn't take that of the next.
+    @State private var token = UUID()
+    func body(content: Content) -> some View {
+        content.onChange(of: id, initial: true) { model.staging[token] = id }.onDisappear { model.staging[token] = nil }
+    }
+}
+extension View { func stages(_ id: String?) -> some View { modifier(Stages(id: id)) } }
 
 struct SubjectPage: View {
     @Environment(AppModel.self) private var model

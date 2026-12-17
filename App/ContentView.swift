@@ -305,14 +305,20 @@ struct MapView: View {
     @Environment(AppModel.self) private var model
     let choice: Choice
 
-    private var strips: [(strip: Strip, marks: [Double])] {
+    private var strips: [(strip: Strip, window: ClosedRange<Double>, marks: [Double])] {
         let all = [(model.hf, [5.0, 10, 15, 20, 25, 30]), (model.vhf, (model.uhf == nil ? [] : [60]) + [80, 100, 120, 140, 160, 180, 200, 220, 240, 260])] + (model.uhf.map { [($0, [432.0, 434, 436, 438, 440, 442, 444, 446, 448, 450])] } ?? [])
         // Where a subject never is, there's nothing to see.
-        return all.filter { s, _ in BandPlan.bands.contains { choice.fits($0) && s.range.contains($0.range.lowerBound) } || model.listed(choice).contains { s.range.contains($0.hz) } }
+        let listed = model.listed(choice).map(\.hz)
+        return all.filter { s, _ in BandPlan.bands.contains { choice.fits($0) && s.range.contains($0.range.lowerBound) } || listed.contains { s.range.contains($0) } }
+            .map { s, marks in
+                // Zoomed in where the page's bands are.
+                let window = choice.window(in: s.range, signals: listed)
+                return (s, window, window == s.range ? marks : Choice.marks(window))
+            }
     }
     var body: some View {
         let shown = strips
-        VStack(spacing: 10) { ForEach(shown, id: \.strip.range) { StripView(strip: $0.strip, marks: $0.marks, choice: choice) } }
+        VStack(spacing: 10) { ForEach(shown, id: \.strip.range) { StripView(strip: $0.strip, window: $0.window, marks: $0.marks, choice: choice) } }
             .frame(minHeight: 55 * CGFloat(max(1, shown.count)), maxHeight: 100 * CGFloat(shown.count))
     }
 }
@@ -320,15 +326,19 @@ struct MapView: View {
 private struct StripView: View {
     @Environment(AppModel.self) private var model
     let strip: Strip
+    /// The part of the strip shown.
+    let window: ClosedRange<Double>
     let marks: [Double], choice: Choice
     @State private var hover: CGPoint?
 
     private var here: [Signal] {
-        model.listed(choice).filter { strip.range.contains($0.hz) }
+        model.listed(choice).filter { window.contains($0.hz) }
     }
+    private func fraction(_ hz: Double) -> Double { (hz - window.lowerBound) / (window.upperBound - window.lowerBound) }
     private func position(_ s: Signal, _ size: CGSize) -> CGPoint {
-        CGPoint(x: strip.fraction(s.hz) * size.width, y: height(s.snr, size))
+        CGPoint(x: fraction(s.hz) * size.width, y: height(s.snr, size))
     }
+    private func label(_ m: Double) -> String { m.formatted(.number.precision(.fractionLength(Choice.decimals(marks))).grouping(.never)) }
     private func height(_ level: Float, _ size: CGSize) -> Double {
         let bottom = size.height - 20
         return bottom - Double(max(0, min(60, level))) / 60 * (bottom - 8)
@@ -338,7 +348,7 @@ private struct StripView: View {
     }
     private var receiver: Double? {
         switch model.activity {
-        case .sweeping(let hz), .recording(let hz, _), .listening(let hz), .patrolling(let hz), .following(let hz, _), .decoding(let hz, _): strip.range.contains(hz) ? hz : nil
+        case .sweeping(let hz), .recording(let hz, _), .listening(let hz), .patrolling(let hz), .following(let hz, _), .decoding(let hz, _): window.contains(hz) ? hz : nil
         default: nil
         }
     }
@@ -365,30 +375,32 @@ private struct StripView: View {
                 }
         }
         .accessibilityElement()
-        .accessibilityLabel("Map of \(here.count) signals from \(Int(strip.range.lowerBound / 1e6)) to \(Int(strip.range.upperBound / 1e6)) megahertz. The list below has the same signals.")
+        .accessibilityLabel("Map of \(here.count) signals from \(label(window.lowerBound / 1e6)) to \(label(window.upperBound / 1e6)) megahertz. The list below has the same signals.")
     }
 
     private func draw(_ g: inout GraphicsContext, _ size: CGSize, _ found: Signal?) {
         let bottom = size.height - 20
-        for b in BandPlan.bands where strip.range.contains(b.range.lowerBound) {
-            let x = strip.fraction(b.range.lowerBound) * size.width, w = max(1, strip.fraction(b.range.upperBound) * size.width - x)
+        for b in BandPlan.bands where strip.range.contains(b.range.lowerBound) && b.range.overlaps(window) {
+            let x = fraction(b.range.lowerBound) * size.width, w = max(1, fraction(b.range.upperBound) * size.width - x)
             let on = choice.fits(b)
             g.fill(Path(CGRect(x: x, y: 0, width: w, height: bottom)), with: .color(b.category.color.opacity(on ? 0.09 : 0.02)))
             g.fill(Path(CGRect(x: x, y: bottom, width: w, height: 3)), with: .color(b.category.color.opacity(on ? 0.9 : 0.2)))
         }
         for m in marks {
-            let x = strip.fraction(m * 1e6) * size.width
+            let x = fraction(m * 1e6) * size.width
             guard m == marks.last || x < size.width - 75 else { continue }      // the last one has the unit and needs room
-            g.draw(Text(m == marks.last ? "\(Int(m)) MHz" : "\(Int(m))").font(.caption2).foregroundStyle(.secondary), at: CGPoint(x: x, y: size.height - 8),
+            g.draw(Text(m == marks.last ? "\(label(m)) MHz" : label(m)).font(.caption2).foregroundStyle(.secondary), at: CGPoint(x: x, y: size.height - 8),
                    anchor: x > size.width - 30 ? .trailing : .center)
         }
         var area = Path()
         area.move(to: CGPoint(x: 0, y: bottom))
-        for (i, v) in strip.levels.enumerated() { area.addLine(to: CGPoint(x: (Double(i) + 0.5) / Double(Strip.columns) * size.width, y: height(v, size))) }
+        // One column of the strip either side of the window, so that the shape runs to the edges.
+        let n = Double(Strip.columns), first = max(0, Int(strip.fraction(window.lowerBound) * n) - 1), last = min(Strip.columns - 1, Int(strip.fraction(window.upperBound) * n) + 1)
+        for i in first...last { area.addLine(to: CGPoint(x: fraction(strip.range.lowerBound + (Double(i) + 0.5) / n * strip.span) * size.width, y: height(strip.levels[i], size))) }
         area.addLine(to: CGPoint(x: size.width, y: bottom))
         g.fill(area, with: .color(.primary.opacity(0.16)))
         if let hz = receiver {
-            let x = strip.fraction(hz) * size.width
+            let x = fraction(hz) * size.width
             g.fill(Path(CGRect(x: x - 1, y: 0, width: 2, height: bottom)), with: .color(.primary.opacity(0.7)))
         }
         for s in here {

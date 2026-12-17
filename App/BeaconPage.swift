@@ -8,13 +8,16 @@ struct BeaconPage: View {
     let isForAircraft: Bool
     @State private var chosen: String?
     @State private var remote = WorldMap.Remote()
+    /// Picked, but put away to see all of them again.
+    @State private var hidden: String?
 
     private var choice: Choice { isForAircraft ? Choice(subject: .aircraft, beacons: true) : Choice(subject: .beacons) }
 
     var body: some View {
         let all = Beacons.places(model.signals, project: model.project).filter { ($0.kind == .aircraft) == isForAircraft }
         let listed = model.listed(choice), lines = lines(listed, all)
-        let staged = model.picked.flatMap { p in listed.first { $0.id == p.id } }
+        let staged = model.picked.flatMap { p in p.id == hidden ? nil : listed.first { $0.id == p.id } }
+            .flatMap { s in DecodedView.suits(s, model) || beacon(of: s, all) != nil || lines[s.id] != nil ? s : nil }
         VStack(spacing: 0) {
             if !isForAircraft {
                 PageHeader(Subject.beacons.title, "Stations that only say who they are, so that others can tell how far waves get today, and clocks that send the exact time.", about: .beaconProject)
@@ -24,14 +27,18 @@ struct BeaconPage: View {
             Text(summary(all, listed, lines)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 8)
             Divider()
+            if let s = staged {
+                StageBar(signal: s, title: DecodedView.suits(s, model) ? "What it says" : "Where it is", back: "Show All Beacons") { hidden = s.id }
+                Divider()
+            }
             // Ages grow also when nothing new arrives.
             TimelineView(.periodic(from: .now, by: 20)) { t in stage(all, lines, staged, t.date) }.frame(maxWidth: .infinity, minHeight: 90, maxHeight: .infinity)
             Divider()
             SignalList(choice: choice).frame(minHeight: 90, maxHeight: 250)
         }
         .onAppear { if let e = model.arrive(.beacon) { chosen = e.about } }
-        .onChange(of: staged?.id, initial: true) { model.staged = staged?.id }
-        .onDisappear { model.staged = nil }
+        .stages(staged?.id)
+        .onChange(of: model.picked?.id) { hidden = nil }
     }
 
     private func summary(_ all: [Beacon], _ listed: [Signal], _ lines: [String: BeaconLine]) -> String {
@@ -75,12 +82,12 @@ struct BeaconPage: View {
                 HStack(spacing: 0) {
                     if drawing {
                         ScrollView {
-                            VStack(alignment: .leading, spacing: 8) { Text("What it says").font(.headline); DecodedView(signal: s) }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                            DecodedView(signal: s).padding(16).frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .frame(width: both ? 400 : geo.size.width)
                     }
                     if both { Divider() }
-                    if !drawing || both { if mapped { focus(s, b, line, now) } else { map(all, lines, now) } }
+                    if !drawing || both { focus(s, b, line, now) }
                 }
             }
         } else { map(all, lines, now) }
