@@ -9,6 +9,8 @@ struct WorldMap: NSViewRepresentable {
         var latitude: Double, longitude: Double
         /// Others are drawn as a ring.
         var filled = true
+        /// Only roughly where it is: drawn as a cross.
+        var rough = false
         /// Where it gets crowded, only the names with the highest rank are written.
         var rank = 0.0
         /// What is written beside it, if not its id. Nothing if empty.
@@ -129,10 +131,19 @@ struct WorldMap: NSViewRepresentable {
         private func dot(_ p: Place) {
             let c = camera.at(spots[p.id]!), r = p.id == chosen ? 7.5 : 5
             if let h = p.heading { return arrow(c, h, r * 1.7, p.color) }
+            if p.rough { return cross(c, r, p.color.withAlphaComponent(p.filled ? 1 : 0.55)) }
             func circle(_ r: Double) -> NSBezierPath { NSBezierPath(ovalIn: .init(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)) }
             NSColor.white.setFill(); circle(r + 1.5).fill()
             p.color.set()
             if p.filled { circle(r).fill() } else { let ring = circle(r - 1); ring.lineWidth = 2; ring.stroke() }
+        }
+        private func cross(_ c: CGPoint, _ r: Double, _ color: NSColor) {
+            let path = NSBezierPath()
+            path.move(to: .init(x: c.x - r, y: c.y - r)); path.line(to: .init(x: c.x + r, y: c.y + r))
+            path.move(to: .init(x: c.x - r, y: c.y + r)); path.line(to: .init(x: c.x + r, y: c.y - r))
+            path.lineCapStyle = .round
+            path.lineWidth = 5; NSColor.white.setStroke(); path.stroke()
+            path.lineWidth = 2.5; color.setStroke(); path.stroke()
         }
         private func arrow(_ c: CGPoint, _ degrees: Double, _ r: Double, _ color: NSColor) {
             let a = degrees * .pi / 180, path = NSBezierPath()

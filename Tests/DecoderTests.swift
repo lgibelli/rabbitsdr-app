@@ -368,5 +368,9 @@ final class DecoderTests: XCTestCase {
         XCTAssertEqual(say("Q1ABC Q2XYZ JJ11"), "Q2XYZ answers Q1ABC, from locator JJ11")
         XCTAssertEqual(say("Q1ABC Q2XYZ R-09"), "Q2XYZ confirms; hears Q1ABC at -09 dB")
         XCTAssertEqual(say("Q1ABC Q2XYZ RR73"), "Q2XYZ confirms and says goodbye to Q1ABC")
+        // Long calls leave no room for a locator, so the country of the call is all there is.
+        XCTAssertEqual(say("CQ EM99TEST"), "EM99TEST calls anyone, from Ukraine")
+        XCTAssertEqual(say("CQ DL1ABC JO62"), "DL1ABC calls anyone, from locator JO62 in Germany")
+        XCTAssertEqual(say("DL1ABC W1XYZ RR73"), "W1XYZ confirms and says goodbye to DL1ABC, from the United States")
     }
 }

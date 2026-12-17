@@ -21,8 +21,8 @@ extension Message {
         switch kind {
         case .ft8, .ft4:
             guard let (from, says, square) = spoken else { return text.split(separator: " ").count { !Locator.isSquare(String($0)) } < 2 ? "Free text" : "" }
-            return "\(from) \(says)" + (square.map { ", from locator \($0)" } ?? "")
-        case .wspr: return spoken.map { "\($0.from) \($0.says)" + ($0.square.map { ", from locator \($0)" } ?? "") } ?? ""
+            return "\(from) \(says)" + Self.whence(from, square)
+        case .wspr: return spoken.map { "\($0.from) \($0.says)" + Self.whence($0.from, $0.square) } ?? ""
         case .aprs: return latitude.map { String(format: "At %.3f° %@, %.3f° %@", abs($0), $0 < 0 ? "S" : "N", abs(longitude ?? 0), (longitude ?? 0) < 0 ? "W" : "E") } ?? ""
         case .packet: return to.map { "To \($0)" } ?? ""
         case .acars: return "Between an airliner and its company"
@@ -38,7 +38,19 @@ extension Message {
             let about: [(String, String)] = [("FQ", "Forecast for the sea"), ("W", "Weather warning"), ("F", "Weather forecast"), ("SM", "Measurements from weather stations"), ("SI", "Measurements from weather stations"),
                                              ("SS", "Measurements from ships and buoys"), ("SN", "Measurements from weather stations"), ("SX", "Weather report"), ("S", "Measurements"), ("N", "Notice"), ("A", "Description of the weather")]
             return about.first { from.hasPrefix($0.0) }?.1 ?? "From the weather service"
-        case .psk, .rtty: return spoken.map { $0.from + " " + $0.says } ?? "Typed by somebody, but it isn’t clear who"
+        case .psk, .rtty: return spoken.map { $0.from + " " + $0.says + Self.whence($0.from, nil) } ?? "Typed by somebody, but it isn’t clear who"
+        }
+    }
+
+    /// The locator, if the message gave one, and the country that gave out the call. Long calls, such as those of special
+    /// stations, leave no room for a locator in FT8, so for them the country is all there is.
+    private static func whence(_ call: String, _ square: String?) -> String {
+        let country = CallSign.base(call) == nil ? nil : CallSign.country(call)
+        return switch (square, country) {
+        case let (s?, c?): ", from locator \(s) in \(c)"
+        case let (s?, nil): ", from locator \(s)"
+        case let (nil, c?): ", from \(c)"
+        case (nil, nil): ""
         }
     }
 

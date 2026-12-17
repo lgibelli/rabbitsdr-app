@@ -6,6 +6,7 @@ SDRSpy includes libraries, a neural network and data made by others:
   4. The RTL-SDR driver of webrtlsdr, https://github.com/jtarrio/webrtlsdr, which continues the one of
      Radio Receiver, https://github.com/google/radioreceiver. It was translated to Swift and changed.
   5. The positions of aircraft beacons from OurAirports, https://ourairports.com/data/
+  6. The middles of the countries from Natural Earth, https://www.naturalearthdata.com
 
 They are covered by the notices below, not by the licence of SDRSpy.
 
@@ -325,3 +326,13 @@ The list of NDB and VOR beacons in Vendor/ourairports comes from navaids.csv
 of https://ourairports.com/data/, which its makers have placed in the public
 domain. Only the identifier, type, frequency, position, country and name of
 each are kept.
+
+========================================================================
+6. Natural Earth
+========================================================================
+
+The middle of each country and its size in Core/Countries.swift come from
+ne_10m_admin_0_countries of Natural Earth, https://www.naturalearthdata.com,
+which is in the public domain. Only the two letters of each country, the
+point where its name is written on a map, and a fifth of the shorter side
+of its main land are kept. Made with Natural Earth.

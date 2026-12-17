@@ -24,6 +24,21 @@ final class TrafficTests: XCTestCase {
         XCTAssertEqual(read("<...> Q2XYZ R-11"), "Q2XYZ>>")
         for free in ["TNX BOB 73 GL", "HELLO WORLD", "MERRY XMAS ALL"] { XCTAssertNil(read(free), free) }
     }
+    func testStationsWithoutALocatorGoToTheirCountry() {
+        // Invented calls. EM is one of Ukraine's beginnings, DL one of Germany's, and Q belongs to no country.
+        let t = Traffic([ft8("CQ EM99TEST"), ft8("EM99TEST DL1ABC -07", ago: 30), ft8("CQ DL1ABC JO62", ago: 60), ft8("CQ Q1ABC", ago: 90)])
+        let s = try! XCTUnwrap(t.stations["EM99TEST"])
+        XCTAssertEqual(s.country, "UA"); XCTAssertNil(s.square)
+        XCTAssertEqual(s.latitude, 49.72, accuracy: 1.44); XCTAssertEqual(s.longitude, 32.14, accuracy: 2.3)
+        XCTAssertEqual(Traffic([ft8("CQ EM99TEST")]).stations["EM99TEST"], Traffic([ft8("CQ EM99TEST")]).stations["EM99TEST"])
+        XCTAssertNotEqual(Traffic([ft8("CQ EM98TEST")]).stations["EM98TEST"]?.latitude, s.latitude)
+        // A locator sent once, even earlier, counts more than the country.
+        XCTAssertEqual(t.stations["DL1ABC"]?.square, "JO62"); XCTAssertNil(t.stations["DL1ABC"]?.country)
+        XCTAssertEqual(t.links.count, 1)
+        XCTAssertNil(t.stations["Q1ABC"]); XCTAssertEqual(t.unplaced, 1)
+        XCTAssertEqual(CallSign.region("<EM99TEST>"), "UA")
+    }
+
     func testExchangesAreDrawnOnceBothPlacesAreKnown() {
         let messages = [ft8("Q1ABC Q2XYZ RR73"), ft8("Q2XYZ Q1ABC R-03", ago: 15), ft8("Q1ABC Q3NIL -01", ago: 20), ft8("Q1ABC Q2XYZ JO62", ago: 30), ft8("CQ Q1ABC JJ00", ago: 4_000)]
         let t = Traffic(messages, since: now.addingTimeInterval(-3_600))

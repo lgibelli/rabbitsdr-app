@@ -32,7 +32,8 @@ enum CallSign {
     /// Two letters, as in an address on the internet. Nil for calls that belong to no country, or to a territory that isn't known from them.
     static func region(_ call: String) -> String? {
         // Abroad, the beginning of the other country's calls goes in front: F/IK2ABC is in France. After the call, /P only means portable.
-        let parts = call.uppercased().split(separator: "/").map(String.init)
+        // FT8 writes a long call between angle brackets when it only sent a short code for it.
+        let parts = call.uppercased().trimmingCharacters(in: .init(charactersIn: "<>")).split(separator: "/").map(String.init)
         guard let first = parts.first else { return nil }
         let c = parts.count > 1 && first.count < parts[1].count ? first : parts.max { $0.count < $1.count }!
         for n in stride(from: min(3, c.count), through: 1, by: -1) { if let r = countries[String(c.prefix(n))] { return r } }
@@ -41,7 +42,7 @@ enum CallSign {
     /// A radio amateur's call as the databases know it: without what portable stations add, and without the number
     /// after a dash that packet radio uses for one station's several devices. Nil for what isn't a radio amateur's call.
     static func base(_ call: String) -> String? {
-        var c = call.uppercased().trimmingCharacters(in: .whitespaces)
+        var c = call.uppercased().trimmingCharacters(in: .whitespaces).trimmingCharacters(in: .init(charactersIn: "<>"))
         if let dash = c.firstIndex(of: "-") { c = String(c[..<dash]) }
         guard let longest = c.split(separator: "/").map(String.init).max(by: { $0.count < $1.count }) else { return nil }
         c = longest
@@ -54,6 +55,14 @@ enum CallSign {
         guard let c = base(call) else { return [] }
         return [("QRZ.com", "https://www.qrz.com/db/\(c)"), ("PSK Reporter", "https://pskreporter.info/pskmap.html?preset&callsign=\(c)&txrx=tx&timerange=86400")]
             .compactMap { n, u in URL(string: u).map { (n, $0) } }
+    }
+    /// Where the country of a radio amateur's call lies, and around it, always at the same spot for each call, where to
+    /// put the station on a map when it didn't say where it is. Nil for what isn't such a call.
+    static func roughly(_ call: String) -> (latitude: Double, longitude: Double, region: String)? {
+        guard base(call) != nil, let r = region(call), let c = Countries.middle(r) else { return nil }
+        let h = call.utf8.reduce(UInt64(14_695_981_039_346_656_037)) { ($0 ^ UInt64($1)) &* 1_099_511_628_211 }
+        let dy = Double(h >> 8 & 0xFFFF) / 32_767.5 - 1, dx = Double(h >> 32 & 0xFFFF) / 32_767.5 - 1
+        return (c.latitude + c.spread * dy, c.longitude + c.spread * dx / max(0.3, cos(c.latitude * .pi / 180)), r)
     }
     /// As it goes into a sentence, after “from”.
     static func country(_ call: String) -> String? {

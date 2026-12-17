@@ -44,6 +44,8 @@ struct Traffic {
         var latitude: Double, longitude: Double
         /// The locator it gave. Packet radio sends exact positions instead.
         var square: String?
+        /// The two letters of its country, when it gave no place and the map has it somewhere in the country its call sign comes from.
+        var country: String?
         /// Nil if it was only called by others.
         var heard: Date?
         var snr: Float?, hz: Double?
@@ -58,7 +60,7 @@ struct Traffic {
     private(set) var stations: [String: Station] = [:]
     /// Newest first.
     private(set) var links: [Link] = []
-    /// Stations that took part but never said where they are.
+    /// Stations that took part but never said where they are, nor have a call sign that tells the country.
     private(set) var unplaced = 0
     /// Everybody a station exchanged messages with, also those without a known place.
     private(set) var contacts: [String: Set<String>] = [:]
@@ -73,15 +75,17 @@ struct Traffic {
 
     /// Takes messages newest first. Places are learned from all of them, also from those before `start`.
     init(_ messages: [Message], since start: Date = .distantPast, where wanted: (Message) -> Bool = { _ in true }) {
-        var places: [String: (Double, Double, String?)] = [:], found: [String: Link] = [:], known: Set<String> = [], lost: Set<String> = []
+        var places: [String: (Double, Double, String?, String?)] = [:], found: [String: Link] = [:], known: Set<String> = [], lost: Set<String> = []
         let all = messages.map { ($0, $0.exchange) }
         for (m, e) in all {
-            if let e, places[e.from] == nil, let s = e.square, let p = Self.point(e.from, in: s) { places[e.from] = (p.latitude, p.longitude, s) }
-            if m.kind == .aprs, let from = m.from, places[from] == nil, let y = m.latitude, let x = m.longitude { places[from] = (y, x, nil) }
+            if let e, places[e.from] == nil, let s = e.square, let p = Self.point(e.from, in: s) { places[e.from] = (p.latitude, p.longitude, s, nil) }
+            if m.kind == .aprs, let from = m.from, places[from] == nil, let y = m.latitude, let x = m.longitude { places[from] = (y, x, nil, nil) }
         }
         func add(_ call: String, _ m: Message?) {
+            // Without a place of its own, a station goes somewhere in the country of its call.
+            if places[call] == nil, let r = CallSign.roughly(call) { places[call] = (r.latitude, r.longitude, nil, r.region) }
             guard let p = places[call] else { lost.insert(call); return }
-            if known.insert(call).inserted { stations[call] = Station(call: call, latitude: p.0, longitude: p.1, square: p.2) }
+            if known.insert(call).inserted { stations[call] = Station(call: call, latitude: p.0, longitude: p.1, square: p.2, country: p.3) }
             if let m, stations[call]!.heard == nil { stations[call]!.heard = m.time; stations[call]!.snr = m.snr; stations[call]!.hz = m.hz }
         }
         for (m, e) in all where m.time >= start && wanted(m) {

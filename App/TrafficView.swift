@@ -93,7 +93,9 @@ struct MessagesPage: View {
     private func summary(_ t: Traffic) -> String {
         let n = t.stations.count, l = t.links.count
         if n == 0 { return t.unplaced == 0 ? (model.messages.isEmpty ? "No stations yet" : "No stations in this time") : "\(t.unplaced) \(t.unplaced == 1 ? "station" : "stations"), none of them said where it is" }
-        return "\(n) \(n == 1 ? "station" : "stations") on the map, \(l) \(l == 1 ? "exchange" : "exchanges")" + (t.unplaced > 0 ? ". \(t.unplaced) more didn’t say where they are." : "")
+        let rough = t.stations.values.count { $0.country != nil }
+        return "\(n) \(n == 1 ? "station" : "stations") on the map, \(l) \(l == 1 ? "exchange" : "exchanges")" + (rough == 0 ? "" : rough == n ? ", only their countries known" : ", \(rough) only by country")
+            + (t.unplaced > 0 ? ". \(t.unplaced) more didn’t say where they are." : "")
     }
 
     private func takesPart(_ call: String, _ m: Message) -> Bool { m.from == call || m.exchange?.from == call || m.exchange?.to == call }
@@ -110,7 +112,7 @@ struct MessagesPage: View {
         // One station picked out: only that one and those it talked to. One that isn't on the map hides nothing.
         let group = chosen.flatMap { t.stations[$0] == nil ? nil : t.contacts[$0, default: []].union([$0]) }
         let places = t.stations.values.filter { group?.contains($0.call) ?? true }.sorted { $0.call < $1.call }.map { s in
-            WorldMap.Place(id: s.call, latitude: s.latitude, longitude: s.longitude, filled: s.heard != nil, rank: s.heard?.timeIntervalSince1970 ?? 0)
+            WorldMap.Place(id: s.call, latitude: s.latitude, longitude: s.longitude, filled: s.heard != nil, rough: s.country != nil, rank: s.heard?.timeIntervalSince1970 ?? 0)
         }
         let lines = t.links.prefix(400).filter { chosen == nil || $0.a == chosen || $0.b == chosen }.map { l in
             let age = now.timeIntervalSince(l.last), fresh = age < 45
@@ -121,7 +123,7 @@ struct MessagesPage: View {
                 if let c = chosen, let s = t.stations[c] { card(s, t).padding(12) }
                 else {
                     VStack(alignment: .leading, spacing: 6) {
-                        if !t.stations.isEmpty { legend }
+                        if !t.stations.isEmpty { legend(rough: t.stations.values.contains { $0.country != nil }) }
                         if !unplaced.isEmpty { missing }
                     }
                     .padding(12)
@@ -138,11 +140,15 @@ struct MessagesPage: View {
             .padding(.horizontal, 8).padding(.vertical, 5).background(.background.opacity(0.85), in: .rect(cornerRadius: 6))
     }
 
-    private var legend: some View {
+    private func legend(rough: Bool) -> some View {
         HStack(spacing: 14) {
             HStack(spacing: 5) { Capsule().fill(.orange).frame(width: 18, height: 3); Text("Just now") }
             HStack(spacing: 5) { Capsule().fill(Color.accentColor).frame(width: 18, height: 3); Text("Earlier") }
             HStack(spacing: 5) { Circle().stroke(Color.accentColor, lineWidth: 2).frame(width: 8, height: 8); Text("Called by others, not heard here") }
+            if rough {
+                HStack(spacing: 5) { Image(systemName: "xmark").font(.caption.bold()).foregroundStyle(Color.accentColor); Text("Only the country is known") }
+                    .help("It sent no locator. The first letters of its call sign tell which country gave it out, so it is somewhere in that country, not exactly here.")
+            }
         }
         .font(.caption).padding(.horizontal, 8).padding(.vertical, 5).background(.background.opacity(0.85), in: .rect(cornerRadius: 6))
     }
@@ -151,7 +157,9 @@ struct MessagesPage: View {
         let partners = t.contacts[s.call, default: []].sorted { (t.stations[$0] == nil ? 1 : 0, $0) < (t.stations[$1] == nil ? 1 : 0, $1) }, unknown = partners.filter { t.stations[$0] == nil }.count
         return VStack(alignment: .leading, spacing: 4) {
             HStack { Text(s.call).font(.headline).textSelection(.enabled); Spacer(minLength: 12); Button("Close", systemImage: "xmark") { chosen = nil }.labelStyle(.iconOnly).buttonStyle(.borderless) }
-            if let q = s.square { Text("Somewhere in locator square \(q)") } else { Text(String(format: "%.3f°, %.3f°", s.latitude, s.longitude)) }
+            if let q = s.square { Text("Somewhere in locator square \(q)") }
+            else if s.country != nil { Text("Somewhere in \(CallSign.country(s.call) ?? "its country"): it sent no locator, but its call sign tells the country.").fixedSize(horizontal: false, vertical: true) }
+            else { Text(String(format: "%.3f°, %.3f°", s.latitude, s.longitude)) }
             if let d = s.heard { Since(date: d) { Text("Heard \(ago(d))" + (s.hz.map { " on \(String(format: "%.3f", $0 / 1e6)) MHz" } ?? "") + (s.snr.map { ", \(Int($0)) dB" } ?? "")) } } else { Text("Not heard here, only called by others") }
             LinkRow(links: CallSign.lookups(s.call))
             if !onlyChosen { Button("Only Its Messages") { onlyChosen = true }.controlSize(.small).padding(.top, 2).help("Keep the list to the messages to and from \(s.call)") }

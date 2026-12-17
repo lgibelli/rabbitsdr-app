@@ -55,7 +55,7 @@ final class WSPRTests: XCTestCase {
         add(.plain(call: "DL1ABC", square: "JO62", power: 23), -12, hz: 33.3, to: &x)
         let m = WSPR.messages(x, dial: 14_095_600, at: Date())
         XCTAssertEqual(m.count, 1); XCTAssertEqual(m[0].hz, 14_097_133.3, accuracy: 0.3); XCTAssertEqual(m[0].snr!, -12, accuracy: 1)
-        XCTAssertEqual(m[0].meaning, "DL1ABC sends with 200 milliwatts, from locator JO62")
+        XCTAssertEqual(m[0].meaning, "DL1ABC sends with 200 milliwatts, from locator JO62 in Germany")
         XCTAssertEqual(m[0].exchange?.from, "DL1ABC"); XCTAssertEqual(m[0].exchange?.square, "JO62"); XCTAssertNil(m[0].exchange?.to)
     }
     func testAWeakStationIsFoundUnderAStrongOne() {

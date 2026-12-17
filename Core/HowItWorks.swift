@@ -169,7 +169,7 @@ struct HowItWorks: Equatable {
 
         A message has just 77 bits: enough for two call signs and a place or a report. Another 97 bits are there for checking and repairing, so the message survives even if many tones are lost. That is why FT8 still works when your ears hear nothing but noise. One signal is 50 Hz wide, so dozens fit beside each other.
         """,
-        reading: "The app waits for the end of a turn, looks for the pattern of tones that marks every FT8 signal, and works out the bits until all checks agree. If they never do, it shows nothing. “From square” is the part of the world the station names itself.")
+        reading: "The app waits for the end of a turn, looks for the pattern of tones that marks every FT8 signal, and works out the bits until all checks agree. If they never do, it shows nothing. “From locator” is the square of about 100 km that the station names for itself. A long call, such as a special station’s, leaves no room for one. Then the app names the country that gave out the call, which its first letters tell, and the map puts the station somewhere in that country, as a cross.")
     static let ft4 = HowItWorks(name: "FT4", kind: "Four tones in turns of 7.5 seconds",
         idea: "FT4 is the quick relative of FT8, made for contests. Stations take turns of 7.5 seconds instead of 15, and send four tones that change 21 times a second. The messages are the same. The price for the speed is a wider signal that has to be a little stronger.",
         reading: "As with FT8, the app looks for the pattern that marks a signal at the end of each turn, and shows a message only if all its checks agree.")
