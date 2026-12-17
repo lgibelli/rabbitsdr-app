@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The rabbit of the icon, whose ears are telescopic antennas. It is the icon cut into pieces (scripts/rabbit-pieces.swift),
 /// so that it can move: it looks left and right while the receiver scans and hops each time it moves on, puts its ears
-/// all the way out when a signal is heard, and sleeps when the receiver stops. Only the eyes are drawn here.
+/// all the way out when a signal is heard, and sleeps when the receiver stops. Only the eyes and the waves are drawn here.
 struct RabbitView: View {
     enum Mood: Equatable { case scan, caught, live, stop }
     var mood: Mood
@@ -49,7 +49,7 @@ struct RabbitView: View {
         var lean = 0.0, middle = 0.0, top = 0.0, lit = 0.0, waves = 0.0, wide = 0.0, shut = 0.0
         static func of(_ m: Mood) -> Pose {
             switch m {
-            case .scan: Pose(top: 70)
+            case .scan: Pose(top: 70, waves: 1)
             case .caught: Pose(lean: 6, lit: 1, waves: 1, wide: 1)
             case .live: Pose(lean: 4, lit: 0.8, waves: 1)
             case .stop: Pose(lean: -30, middle: 100, top: 85, shut: 1)
@@ -105,8 +105,9 @@ struct RabbitView: View {
         let since = now.timeIntervalSince(hopped)
         let hop = still || since > 0.35 ? 0 : sin(.pi * since / 0.35) * (mood == .caught ? 70 : 40)
         let period = mood == .caught ? 1.1 : 2.6
+        // The waves of the icon stay while it scans; when something is heard they pulse, slowly while listening live.
         func pulse(_ shift: Double) -> Double {
-            if still { return 1 }
+            if still || mood == .scan { return 1 }
             let k = (t / period - shift).truncatingRemainder(dividingBy: 1)
             return k < 0.3 ? k / 0.3 : 1 - (k - 0.3) / 0.7
         }
