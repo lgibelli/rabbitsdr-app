@@ -113,6 +113,7 @@ struct CraftsView: View {
                 if model.place?.name != nil, !model.isDemo { SettingsButton(title: "Set My Place", tab: .general).controlSize(.small) }
             }
             if c.isLost { Text(c.placed.map { "Since \(clock($0)) it says it doesn’t know where it is." } ?? "It says it doesn’t know where it is.") }
+            else if c.kind == .plane, c.latitude == nil, c.unread > 0 { Text("\(Craft.halves(true)) \(c.unread) \(c.unread == 1 ? "has" : "have") come through so far.") }
             if let v = c.climb, abs(v) >= 1 { Text(String(format: "%@ %.0f m a second", v > 0 ? "Climbing" : "Descending", abs(v))) }
             if let r = replay {
                 Text(r.clock.timeIntervalSince(c.lastSeen) < 5 ? "Heard at this moment" : "Last heard at \(c.lastSeen.formatted(date: .omitted, time: .standard)), \(ago(c.lastSeen, at: r.clock))")

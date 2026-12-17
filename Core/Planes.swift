@@ -33,7 +33,8 @@ enum ModeS {
         case name(String, String?)
         /// `isOdd` says which of two grids the numbers refer to. Both together give the place.
         case place(isOdd: Bool, Int, Int, height: Double?, isOnGround: Bool, speed: Double?, course: Double?)
-        case motion(speed: Double?, course: Double?, climb: Double?)
+        /// `overGround` is false where the plane says how fast and which way it goes through the air, which the wind changes.
+        case motion(speed: Double?, course: Double?, climb: Double?, overGround: Bool = true)
         case height(Double)
         /// It sends what should be its position, but says that it doesn't know it.
         case lost(height: Double?)
@@ -70,7 +71,7 @@ enum ModeS {
             guard kind == 3 || kind == 4 else { return .seen }
             // Through the air, if the aircraft doesn't know how fast the ground goes by.
             let v = number(b, 57, 10)
-            return .motion(speed: v > 0 ? Double(v - 1) * fast * 1.852 : nil, course: number(b, 45, 1) == 1 ? Double(number(b, 46, 10)) * 360 / 1_024 : nil, climb: climb)
+            return .motion(speed: v > 0 ? Double(v - 1) * fast * 1.852 : nil, course: number(b, 45, 1) == 1 ? Double(number(b, 46, 10)) * 360 / 1_024 : nil, climb: climb, overGround: false)
         default: return .seen
         }
     }
@@ -135,6 +136,21 @@ enum ModeS {
         let wide = circle / Double(max(1, zones(y) - (isOdd ? 1 : 0)))
         var x = wide * ((near.1 / wide - x0).rounded() + x0)
         if x >= 180 { x -= 360 } else if x < -180 { x += 360 }
+        return (y, x)
+    }
+
+    /// A message of one grid as it would read after its sender flew `north` and `east` kilometres. `latitude`, about where it
+    /// is, gives the width of the zones of longitude there.
+    static func moved(_ at: (Int, Int), isOdd: Bool, north: Double, east: Double, latitude: Double) -> (Int, Int)? {
+        let high = 360 / (isOdd ? 59.0 : 60), wide = 360 / Double(max(1, zones(latitude) - (isOdd ? 1 : 0))), n = Int(full)
+        // Whole zones change nothing on the grid, so they are dropped before the rest becomes a whole number. Near a pole a
+        // kilometre east is many degrees, and a garbled message there must not make a number too large to hold.
+        func turned(_ v: Int, _ degrees: Double, _ zone: Double) -> Int? {
+            let part = (degrees / zone).truncatingRemainder(dividingBy: 1)
+            guard part.isFinite else { return nil }
+            return ((v + Int((part * full).rounded())) % n + n) % n
+        }
+        guard let y = turned(at.0, north / 111.195, high), let x = turned(at.1, east / (111.195 * cos(latitude * .pi / 180)), wide) else { return nil }
         return (y, x)
     }
 
@@ -284,11 +300,22 @@ final class PlaneReceiver {
 
 /// Puts together what each aircraft has said.
 struct Planes {
+    /// Where the receiver is, from Settings. Nothing at 1090 MHz is heard from further than `reach` kilometres.
+    static var home: (Double, Double)? {
+        get { lock.withLock { _home } }
+        set { lock.withLock { _home = newValue } }
+    }
+    private static let lock = NSLock()
+    private static var _home: (Double, Double)?
+    static let reach = 500.0
+
     private(set) var all: [UInt32: Craft] = [:]
     private var grids: [UInt32: (even: (Int, Int, Date)?, odd: (Int, Int, Date)?, ground: Bool, misses: Int)] = [:]
 
     /// Heard once only.
     private var doubtful: [UInt32: PlaneReceiver.Heard] = [:]
+    /// How fast and which way each plane said it flew over the ground, in the last minutes.
+    private var flown: [UInt32: [(time: Date, speed: Double, course: Double)]] = [:]
 
     /// The checksum fits once a minute or so in what isn't a message at all. No such plane is heard again, and real ones
     /// send several times a second, so a plane counts from its second message.
@@ -309,7 +336,9 @@ struct Planes {
         case .height(let m): c.height = m
         case .lost(let m): c.lost = h.time; c.height = m ?? c.height
         case .name(let n, let t): c.name = n; c.type = t ?? c.type
-        case .motion(let v, let d, let u): c.speed = v ?? c.speed; c.course = d ?? c.course; c.climb = u
+        case .motion(let v, let d, let u, let ground):
+            c.speed = v ?? c.speed; c.course = d ?? c.course; c.climb = u
+            if ground, let v, let d { flown[h.id, default: []].append((h.time, v, d)); flown[h.id]!.removeAll { h.time.timeIntervalSince($0.time) > 150 } }
         case .place(let isOdd, let y, let x, let height, let isOnGround, let speed, let course):
             c.isOnGround = isOnGround
             if let height { c.height = height } else if isOnGround { c.height = nil; c.climb = nil }
@@ -326,8 +355,21 @@ struct Planes {
                 // Whatever is heard here isn't a quarter of the world apart.
                 let near = last.map { ($0.0, $0.1) } ?? all.values.first { $0.placed != nil }.map { ($0.latitude!, $0.longitude!) }
                 place = ModeS.place(even: (e.0, e.1), odd: (o.0, o.1), latestIsOdd: isOdd, near: near, isOnGround: isOnGround)
+            } else if !isOnGround, let e = g.even, let o = g.odd, let home = Self.home, let (v, course) = flight(h.id, c, from: min(e.2, o.2), to: h.time) {
+                // A weak plane may not get two through within ten seconds. Then the older one is moved on by how fast and which way
+                // the plane flies, as if it had been sent now too.
+                let km = v * h.time.timeIntervalSince(min(e.2, o.2)) / 3_600, north = km * cos(course * .pi / 180), east = km * sin(course * .pi / 180)
+                let older = isOdd ? (e.0, e.1) : (o.0, o.1)
+                func pair(_ moved: (Int, Int)) -> (Double, Double)? { isOdd ? ModeS.place(even: moved, odd: (y, x), latestIsOdd: true) : ModeS.place(even: (y, x), odd: moved, latestIsOdd: false) }
+                // First the latitude, which doesn't need the longitude, then the width of the zones of longitude there.
+                if let up = ModeS.moved(older, isOdd: !isOdd, north: north, east: 0, latitude: 0), let rough = pair(up),
+                   let moved = ModeS.moved(older, isOdd: !isOdd, north: north, east: east, latitude: rough.0) {
+                    place = pair(moved)
+                }
+                // Moved wrong, it would come out in the next zone, hundreds of kilometres away.
+                if let p = place, Craft.distance(home, p) > Self.reach { place = nil }
             }
-            guard let place else { return }
+            guard let place else { c.unread += 1; return }
             // Faster than any aircraft means that one of the messages was wrong. Three in a row mean that it was the first.
             if let l = last, l.2 < 180, Craft.distance((l.0, l.1), place) > 3 + 0.6 * max(0, l.2) {
                 g.misses += 1
@@ -338,5 +380,23 @@ struct Planes {
             c.move(to: place.0, place.1, at: h.time)
         }
     }
-    mutating func forget(before: Date) { all = all.filter { $0.value.lastSeen > before }; grids = grids.filter { all[$0.key] != nil }; doubtful = doubtful.filter { $0.value.time > before } }
+    mutating func forget(before: Date) {
+        all = all.filter { $0.value.lastSeen > before }; grids = grids.filter { all[$0.key] != nil }; flown = flown.filter { all[$0.key] != nil }
+        doubtful = doubtful.filter { $0.value.time > before }
+    }
+
+    /// How fast and which way a plane flew between two moments, if that is sure enough to move a message on by. Half a minute
+    /// is short enough for what it last said. Up to two minutes only if all it said in between, over the ground, shows it flying
+    /// straight: in a gentle turn it would end up more than 5 km from where it was thought to be, and that is already a zone off.
+    private func flight(_ id: UInt32, _ c: Craft, from: Date, to: Date) -> (Double, Double)? {
+        let gap = to.timeIntervalSince(from)
+        if gap < 30 { return c.speed.flatMap { v in c.course.map { (v, $0) } } }
+        guard gap < 120 else { return nil }
+        let said = (flown[id] ?? []).filter { $0.time >= from.addingTimeInterval(-10) && $0.time <= to }
+        guard said.count >= 2, said.last!.time.timeIntervalSince(said.first!.time) >= gap / 2 else { return nil }
+        let first = said[0].course, turns = said.map { remainder($0.course - first, 360) }
+        guard turns.max()! - turns.min()! <= 4 else { return nil }
+        let course = first + turns.reduce(0, +) / Double(turns.count)
+        return (said.map(\.speed).reduce(0, +) / Double(said.count), (course.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360))
+    }
 }

@@ -1068,6 +1068,7 @@ final class AppModel {
 
     private func received(_ c: [Craft]) {
         let here = harbour, now = Date()
+        Planes.home = here.map { ($0.latitude, $0.longitude) }
         tell { $0.heard(c, at: now) }
         crafts = Craft.merging(c.map { var c = $0; c.measure(from: here); return c }, into: crafts)
         for x in c { known[x.id] = crafts.first { $0.id == x.id } }

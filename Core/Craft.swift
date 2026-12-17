@@ -18,6 +18,8 @@ struct Craft: Identifiable, Equatable {
     var snr: Float = 0, lastSeen = Date(), placed: Date?, messages = 0
     /// When it last said that it doesn't know where it is.
     var lost: Date?
+    /// Positions of a plane that couldn't be read, because the second message they need didn't come through in time.
+    var unread = 0
     var isLost: Bool { lost.map { l in placed.map { l > $0 } ?? true } ?? false }
     /// Where it has been, oldest first.
     var track: [Spot] = []
@@ -92,7 +94,15 @@ extension Sequence<Craft> {
         }
         // What only answers radar has a height at most.
         if planes, all.allSatisfy({ $0.name == nil && $0.speed == nil }) { return "So far these planes have only answered a radar. Such answers don’t say where they are." }
+        if planes, all.contains(where: { $0.unread > 0 }) { return Craft.halves(all.count == 1) }
         return all.count == 1 ? "It hasn’t said where it is yet." : "Nobody has said where they are yet."
+    }
+}
+
+extension Craft {
+    /// Why a plane that sent its position isn't on the map.
+    static func halves(_ one: Bool) -> String {
+        (one ? "It sent its position, but" : "They sent their position, but") + " a plane gives it in a short form that takes two messages to read, one on each of two grids, sent by turns. The two haven’t come through close enough together yet. That happens with planes far away or weak."
     }
 }
 

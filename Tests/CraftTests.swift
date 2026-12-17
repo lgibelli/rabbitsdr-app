@@ -34,10 +34,10 @@ final class CraftTests: XCTestCase {
     func testPublishedMessagesOfPlanes() {
         func news(_ hex: String) -> ModeS.News { let b = bytes(hex); XCTAssertEqual(ModeS.rest(b), 0, hex); return ModeS.news(b) }
         XCTAssertEqual(news("8D406B902015A678D4D220AA4BDA"), .name("EZY85MH", nil))
-        guard case .motion(let v, let d, let c) = news("8D485020994409940838175B284F") else { return XCTFail() }
+        guard case .motion(let v, let d, let c, _) = news("8D485020994409940838175B284F") else { return XCTFail() }
         XCTAssertEqual(v!, 159.2 * 1.852, accuracy: 0.1); XCTAssertEqual(d!, 182.88, accuracy: 0.01); XCTAssertEqual(c!, -832 * 0.00508, accuracy: 0.001)
-        guard case .motion(let air, let heading, _) = news("8DA05F219B06B6AF189400CBC33F") else { return XCTFail() }
-        XCTAssertEqual(air!, 375 * 1.852, accuracy: 0.1); XCTAssertEqual(heading!, 243.98, accuracy: 0.01)
+        guard case .motion(let air, let heading, _, let ground) = news("8DA05F219B06B6AF189400CBC33F") else { return XCTFail() }
+        XCTAssertEqual(air!, 375 * 1.852, accuracy: 0.1); XCTAssertEqual(heading!, 243.98, accuracy: 0.01); XCTAssertFalse(ground)
         guard case .place(false, let y0, let x0, let h, false, _, _) = news("8D40621D58C382D690C8AC2863A7"), case .place(true, let y1, let x1, _, false, _, _) = news("8D40621D58C386435CC412692AD6") else { return XCTFail() }
         XCTAssertEqual(h!, 38_000 * 0.3048, accuracy: 0.1)
         let p = ModeS.place(even: (y0, x0), odd: (y1, x1), latestIsOdd: false)!
@@ -105,6 +105,93 @@ final class CraftTests: XCTestCase {
         XCTAssertEqual(planes.all[1]!.latitude!, 52.01, accuracy: 0.001)
         hear(54, 13, 7); hear(54, 13, 8)        // unless it was the first place that was wrong
         XCTAssertEqual(planes.all[1]!.latitude!, 54, accuracy: 0.001)
+    }
+
+    /// A made-up plane flying south at 781 km/h, heard so weakly that its two messages come 28 seconds apart. Read as they are,
+    /// they give a place in the wrong zone; moved on by the plane's speed, the right one.
+    func testAWeakPlaneIsPlacedFromMessagesFarApart() throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        Planes.home = (46.0, 2.0); defer { Planes.home = nil }
+        var tried = 0
+        for latitude in stride(from: 46.30, through: 46.95, by: 0.013) {
+            let fly = Globe(latitude: latitude, longitude: 2.4), later = fly.going(180, km: 781 * 28 / 3_600)
+            let even = ModeS.news(ModeS.position(7, fly.latitude, fly.longitude, feet: 29_500, isOdd: false)), odd = ModeS.news(ModeS.position(7, later.latitude, later.longitude, feet: 29_500, isOdd: true))
+            guard case .place(_, let y0, let x0, _, _, _, _) = even, case .place(_, let y1, let x1, _, _, _, _) = odd else { return XCTFail() }
+            let plain = ModeS.place(even: (y0, x0), odd: (y1, x1), latestIsOdd: true)
+            guard plain.map({ Craft.distance($0, (later.latitude, later.longitude)) > 100 }) ?? true else { continue }
+            tried += 1
+            var planes = Planes()
+            func hear(_ news: ModeS.News, _ t: Double) { planes.add(.init(id: 7, news: news, snr: 9, time: start.addingTimeInterval(t))) }
+            hear(.motion(speed: 781, course: 180, climb: nil), 0); hear(.motion(speed: 781, course: 180, climb: nil), 0.5)
+            hear(even, 0)
+            XCTAssertNil(planes.all[7]?.latitude)
+            hear(odd, 28)
+            let c = try XCTUnwrap(planes.all[7])
+            XCTAssertLessThan(Craft.distance((try XCTUnwrap(c.latitude), try XCTUnwrap(c.longitude)), (later.latitude, later.longitude)), 0.1, "\(latitude)")
+            XCTAssertEqual(c.unread, 1)
+        }
+        XCTAssertGreaterThan(tried, 3, "some of these would have been read wrong without moving the older message")
+    }
+    /// Up to two minutes apart, if the plane flew straight all the while.
+    func testAPlaneFlyingStraightIsPlacedFromMessagesTwoMinutesApart() throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000), fly = Globe(latitude: 46.9, longitude: 2.4), later = fly.going(181, km: 781 * 110 / 3_600)
+        Planes.home = (46.0, 2.0); defer { Planes.home = nil }
+        func placed(_ courses: [Double], overGround: Bool = true) -> Craft? {
+            var planes = Planes()
+            func hear(_ news: ModeS.News, _ t: Double) { planes.add(.init(id: 7, news: news, snr: 9, time: start.addingTimeInterval(t))) }
+            for (k, d) in courses.enumerated() { hear(.motion(speed: 781, course: d, climb: nil, overGround: overGround), Double(k) * 108 / Double(courses.count - 1)) }
+            hear(ModeS.news(ModeS.position(7, fly.latitude, fly.longitude, feet: 29_500, isOdd: false)), 0)
+            hear(ModeS.news(ModeS.position(7, later.latitude, later.longitude, feet: 29_500, isOdd: true)), 110)
+            return planes.all[7]
+        }
+        let straight = try XCTUnwrap(placed([180, 181.5, 180.5, 182]))
+        XCTAssertLessThan(Craft.distance((try XCTUnwrap(straight.latitude), try XCTUnwrap(straight.longitude)), (later.latitude, later.longitude)), 1)
+        XCTAssertNil(placed([180, 186, 192, 198])?.latitude, "turning")
+        XCTAssertNil(placed([181, 181, 181], overGround: false)?.latitude, "through the air, which the wind changes")
+        XCTAssertNil(placed([181])?.latitude, "too little said in between")
+    }
+    func testWithoutMotionOrHomeMessagesFarApartStayUnread() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000), fly = Globe(latitude: 46.9, longitude: 2.4), later = fly.going(180, km: 5.4)
+        for (home, motion) in [((46.0, 2.0), false), (nil, true)] as [((Double, Double)?, Bool)] {
+            Planes.home = home; defer { Planes.home = nil }
+            var planes = Planes()
+            func hear(_ news: ModeS.News, _ t: Double) { planes.add(.init(id: 7, news: news, snr: 9, time: start.addingTimeInterval(t))) }
+            if motion { hear(.motion(speed: 781, course: 180, climb: nil), 0) } else { hear(.seen, 0) }
+            hear(ModeS.news(ModeS.position(7, fly.latitude, fly.longitude, feet: 29_500, isOdd: false)), 0)
+            hear(ModeS.news(ModeS.position(7, later.latitude, later.longitude, feet: 29_500, isOdd: true)), 25)
+            XCTAssertNil(planes.all[7]?.latitude); XCTAssertEqual(planes.all[7]?.unread, 2)
+        }
+    }
+    /// If the plane turned, the guess of where the older message would be is wrong. A guess wrong by a zone is far away and refused.
+    func testAPlaceTooFarFromHomeIsRefused() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000), fly = Globe(latitude: 46.9, longitude: 2.4)
+        Planes.home = (46.0, 2.0); defer { Planes.home = nil }
+        var planes = Planes()
+        func hear(_ news: ModeS.News, _ t: Double) { planes.add(.init(id: 7, news: news, snr: 9, time: start.addingTimeInterval(t))) }
+        // It says it flies north at 5,000 km/h, which moves the older message by 35 km, more than half a zone's worth of error.
+        hear(.motion(speed: 5_000, course: 0, climb: nil), 0)
+        hear(ModeS.news(ModeS.position(7, fly.latitude, fly.longitude, feet: 29_500, isOdd: false)), 0)
+        hear(ModeS.news(ModeS.position(7, fly.latitude, fly.longitude, feet: 29_500, isOdd: true)), 25)
+        if let y = planes.all[7]?.latitude, let x = planes.all[7]?.longitude { XCTAssertLessThan(Craft.distance((46, 2), (y, x)), Planes.reach) }
+    }
+    func testAMessageMovesOnItsGrid() {
+        for odd in [false, true] {
+            let start = Globe(latitude: 47.0, longitude: 8.0), end = start.going(30, km: 12)
+            let a = ModeS.news(ModeS.position(1, start.latitude, start.longitude, feet: 30_000, isOdd: odd)), b = ModeS.news(ModeS.position(1, end.latitude, end.longitude, feet: 30_000, isOdd: odd))
+            guard case .place(_, let y0, let x0, _, _, _, _) = a, case .place(_, let y1, let x1, _, _, _, _) = b else { return XCTFail() }
+            let m = ModeS.moved((y0, x0), isOdd: odd, north: 12 * cos(30 * .pi / 180), east: 12 * sin(30 * .pi / 180), latitude: 47)!
+            XCTAssertLessThan(abs(m.0 - y1), 40); XCTAssertLessThan(abs(m.1 - x1), 40)
+        }
+    }
+
+    /// At a pole a kilometre east is a great many degrees, and a garbled message can say a plane is exactly there.
+    func testAMoveAtThePoleDoesNoHarm() {
+        for latitude in [90.0, -90, 89.999_999, -89.999_999] { for odd in [false, true] { for east in [1.0, -357, 1e9] {
+            guard let m = ModeS.moved((65_536, 131_071), isOdd: odd, north: 357, east: east, latitude: latitude) else { return XCTFail() }
+            XCTAssert((0..<131_072).contains(m.0) && (0..<131_072).contains(m.1))
+        } } }
+        XCTAssertNil(ModeS.moved((0, 0), isOdd: false, north: 0, east: .infinity, latitude: 47))
+        XCTAssertNil(ModeS.moved((0, 0), isOdd: true, north: .nan, east: 0, latitude: 47))
     }
 
     func testDistanceAndDirectionFromHere() {
