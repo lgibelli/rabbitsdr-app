@@ -539,7 +539,7 @@ final class AppModel {
     private func received(_ s: [Signal]) {
         signals = s.filter { !$0.isByHand }
         rows = signals.flatMap(\.rows)
-        tell { [signals, place] in $0.heard(signals, from: place, at: Date()) }
+        tell { [signals] in $0.heard(signals, at: Date()) }
         if playing == nil, let still, Date().timeIntervalSince(still.since) > 120 { self.still = nil }
         let newest = signals.compactMap(\.loop?.recorded).max()
         if newest != lastSample { lastSample = newest; scribe.wake() }
@@ -917,11 +917,11 @@ final class AppModel {
                 store.add(Recording(id: p.id, kind: .picture, hz: s.hz, mode: s.mode, name: p.mode == Fax.mode && !s.name.hasPrefix("Weather maps") ? "Weather maps" : s.name.isEmpty ? "Picture" : s.name, band: s.band, category: s.category, start: Date(), seconds: 0, snr: s.snr, text: p.note ?? "Picture in \(p.mode) format"), picture: p)
             }
         case .guidance(let g): guidance[s.id] = g
-        case .clock(let t): clock = (t, Date().timeIntervalSince(t)); tell { [place] in $0.heardClock(t, s, from: place, at: Date()) }
+        case .clock(let t): clock = (t, Date().timeIntervalSince(t)); tell { $0.heardClock(t, s, at: Date()) }
         case .navy, .ensemble: break        // what a DAB block carries comes with the signal
         case .ticking(let t): ticking[s.id] = (t, Date())
         case .beat(let b): strip.add(b, of: s.id)
-        case .beacon(let call, let h): project[call] = h; tell { [place] in $0.heard(call, h, from: place, at: Date()) }; if !isDemo { try? JSONEncoder().encode(project).write(to: savedProject, options: .atomic) }
+        case .beacon(let call, let h): project[call] = h; tell { $0.heard(call, h, at: Date()) }; if !isDemo { try? JSONEncoder().encode(project).write(to: savedProject, options: .atomic) }
         case .satellite(let t): satellite = (s.id, t, Date()); if t.frames > 0 { tell { $0.heardSatellite(s, at: Date()) } }
         }
     }
@@ -1065,7 +1065,7 @@ final class AppModel {
 
     private func received(_ c: [Craft]) {
         let here = harbour, now = Date()
-        tell { $0.heard(c, from: here, at: now) }
+        tell { $0.heard(c, at: now) }
         crafts = Craft.merging(c.map { var c = $0; c.measure(from: here); return c }, into: crafts)
         for x in c { known[x.id] = crafts.first { $0.id == x.id } }
         planeArchive.note(crafts(.planes), at: now)
@@ -1146,7 +1146,8 @@ final class AppModel {
 
     var diaryShown: [Diary.Entry] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        return diary.filter { e in isOn(e.job) && (q.isEmpty || [e.text, e.details, megahertz(e.hz)].contains { $0?.lowercased().contains(q) == true }) }
+        let here = place
+        return diary.filter { e in isOn(e.job) && (q.isEmpty || [e.text(from: here), e.details(from: here), megahertz(e.hz)].contains { $0?.lowercased().contains(q) == true }) }
     }
 
     // MARK: The receiver's plan
