@@ -8,9 +8,9 @@ struct SplashCard: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            RabbitView(mood: mood, wave: Color(red: 0.95, green: 0.93, blue: 0.9))
+            RabbitView(mood: mood, wave: RabbitView.cream)
                 .frame(width: 176, height: 176)
-                .background(Color(red: 0, green: 0.16, blue: 0.93))
+                .background(RabbitView.blue)
                 .clipShape(.rect(cornerRadius: 40))
                 .padding(.bottom, 18)
             Text(Self.name).font(.system(size: 30, weight: .bold))

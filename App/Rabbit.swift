@@ -84,6 +84,9 @@ struct RabbitView: View {
         Ear(lower: piece("earr1", 528, 382, 158, 258), middle: piece("earr2", 626, 282, 90, 122), top: piece("earr3", 674, 122, 106, 174),
             base: CGPoint(x: 589.25, y: 560), ball: CGPoint(x: 737.5, y: 163.5), axis: CGVector(dx: 0.3511, dy: -0.9363), side: -1),
     ]
+    /// The ground and the waves of the icon.
+    static let blue = Color(red: 0, green: 0.16, blue: 0.93)
+    static let cream = Color(red: 0.95, green: 0.93, blue: 0.9)
     private static let ink = Color(red: 0.12, green: 0.12, blue: 0.12)
     private static let amber = Color(red: 1, green: 0.78, blue: 0.24)
 

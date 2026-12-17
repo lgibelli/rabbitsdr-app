@@ -134,7 +134,13 @@ private struct StatusLine: View {
     @AppStorage("rabbit") private var showsRabbit = true
     var body: some View {
         HStack(spacing: 8) {
-            if showsRabbit { RabbitView(mood: model.rabbitMood, dial: model.dial).frame(width: 32, height: 32).shadow(color: .black.opacity(0.18), radius: 0.6, y: 0.4).padding(.leading, skin == .plain ? 4 : 0) }
+            // On the blue of the icon, as tall as the display beside it: on the toolbar alone the cream head would fade.
+            if showsRabbit {
+                let side: CGFloat = skin == .plain ? 32 : 36
+                RabbitView(mood: model.rabbitMood, dial: model.dial, wave: RabbitView.cream)
+                    .frame(width: side, height: side).background(RabbitView.blue).clipShape(.rect(cornerRadius: side / 4))
+                    .padding(.leading, skin == .plain ? 2 : 0)
+            }
             Group {
                 switch skin {
                 case .plain: PlainStatus()
