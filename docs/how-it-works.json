@@ -443,7 +443,7 @@
           "kind" : "Eight tones in turns of 15 seconds",
           "more" : "",
           "name" : "FT8",
-          "reading" : "The app waits for the end of a turn, looks for the pattern of tones that marks every FT8 signal, and works out the bits until all checks agree. If they never do, it shows nothing. “From square” is the part of the world the station names itself.",
+          "reading" : "The app waits for the end of a turn, looks for the pattern of tones that marks every FT8 signal, and works out the bits until all checks agree. If they never do, it shows nothing. “From locator” is the square of about 100 km that the station names for itself. A long call, such as a special station’s, leaves no room for one. Then the app names the country that gave out the call, which its first letters tell, and the map puts the station somewhere in that country, as a cross.",
           "readingTitle" : "How the app reads it",
           "slug" : "ft8",
           "table" : [
