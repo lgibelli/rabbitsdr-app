@@ -209,6 +209,19 @@ struct HowItWorks: Equatable {
     static let acars = HowItWorks(name: "ACARS, text messages of airliners", kind: "Two tones on AM, 2,400 bits a second",
         idea: "Airliners and their companies exchange short texts: departure times, weather, reports about the engines. The bits travel as tones of 1,200 and 2,400 Hz on the same kind of AM signal that carries voices. The higher tone means that a bit is the same as the last one, the lower one that it isn’t.\n\nOne message takes less than a second. By ear it’s a short rasp.",
         reading: "The app follows the tones and works out the checksum of the whole message. If it fits, the text is shown with the aircraft and the flight.")
+    static let airportWeather = HowItWorks(name: "METAR and TAF, the weather at airports", kind: "Groups of letters and figures, read the same everywhere",
+        idea: """
+        Airports measure the weather every half hour or every hour and write it down in a code that pilots read the same way all over the world. That is a METAR. A TAF is the forecast for the next hours, up to 30, in the same code. A SPECI is a METAR made in between, because the weather changed a lot.
+
+        Each group has its place. First the airport, by four letters: the first one or two say where it is, E for northern Europe and L for southern, so ED is Germany and LI Italy, and K is the United States. Then the day and the time in UTC, the wind, how far one can see, the weather, the clouds, the temperature and the dew point, and the air pressure.
+
+        24012G25KT means wind from 240 degrees, the south-west, at 12 knots, in gusts 25. Directions count from true north, and a knot is 1.852 km/h. Cloud heights are in hundreds of feet above the airport, so BKN025 is more than half the sky covered, 2,500 feet up. A forecast says what changes with BECMG, becoming, TEMPO, now and then, and FM, from.
+        """,
+        reading: "Airliners ask for the weather where they are going, and the answer comes by ACARS as text. Wherever a received text holds a report, the app finds it by its beginning: the four letters of an airport followed by a day and a time. It reads it group by group and writes each one out in words. A group it doesn’t know keeps its place, marked as not read.",
+        table: [.init(what: "Code", value: "Means"), .init(what: "FEW, SCT", value: "1 or 2, or 3 or 4 eighths of the sky covered"), .init(what: "BKN, OVC", value: "5 to 7 eighths, or all of it"),
+                .init(what: "CB, TCU", value: "Storm clouds, and clouds growing into showers"), .init(what: "RA, SN, DZ", value: "Rain, snow, drizzle"), .init(what: "BR, FG, HZ", value: "Mist, fog, haze"),
+                .init(what: "SH, TS, FZ", value: "Showers, thunderstorm, freezing"), .init(what: "-, +, VC", value: "Light, heavy, nearby"), .init(what: "CAVOK", value: "10 km or more, no low clouds, no weather"),
+                .init(what: "Q1013", value: "Air pressure, 1013 hPa"), .init(what: "NOSIG", value: "No big change in the next two hours")])
     static let planes = HowItWorks(name: "ADS-B, aircraft that say where they are", kind: "Pulses of half a microsecond at 1090 MHz",
         idea: """
         An airliner works out its position from navigation satellites and tells everybody around it, twice a second: position and height in one message, speed and direction in another, and its flight number every few seconds. Radar stations, other aircraft and you all hear the same.
@@ -401,7 +414,7 @@ struct HowItWorks: Equatable {
     static let groups: [(name: String, all: [HowItWorks])] = [
         ("The air and the receiver", [reach, antenna, plan, finding, ownTone, unknown]),
         ("Voices and radio stations", [radio, broadcast, dab, narrow, citizens, sideband, repeater, digitalVoice, morse]),
-        ("Aircraft and ships", [planes, airband, airport, acars, vor, landing, beacon, ships, navtex]),
+        ("Aircraft and ships", [planes, airband, airport, acars, airportWeather, vor, landing, beacon, ships, navtex]),
         ("Phones", [masts]),
         ("Satellites and pictures", [orbits, weatherSatellite, sstv, weatherMap]),
         ("Messages and data", [ft8, ft4, js8, wspr, psk31, rtty, packet, teletype, navy, unread]),

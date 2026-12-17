@@ -26,7 +26,7 @@ extension Message {
         case .js8: return spoken.map { "\($0.from) \($0.says)" + Self.whence($0.from, $0.square) } ?? "Text whose sender wasn’t heard"
         case .aprs: return latitude.map { String(format: "At %.3f° %@, %.3f° %@", abs($0), $0 < 0 ? "S" : "N", abs(longitude ?? 0), (longitude ?? 0) < 0 ? "W" : "E") } ?? ""
         case .packet: return to.map { "To \($0)" } ?? ""
-        case .acars: return "Between an airliner and its company"
+        case .acars: return weather.first.map { $0.summary + (weather.count > 1 ? ", and \(weather.count - 1) more" : "") } ?? "Between an airliner and its company"
         case .navtex:
             guard let from, from.count == 4 else { return "Safety message for ships, its beginning was missed" }
             let letters = Array(from), about: [Character: String] = [

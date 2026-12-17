@@ -55,7 +55,7 @@ Names come from the band plan for Europe (ITU Region 1), so they say what a freq
 | Packet radio, APRS | Positions, weather, messages | On the air |
 | Safety messages for ships (NAVTEX, 518 and 490 kHz) | Warnings and forecasts in full, with what they are about. Repeated ones are listed once. Letters can be wrong, so this is not for navigation. | Generated signals |
 | Teletype of the German weather service | The forecasts and measurements as they are sent | Generated signals |
-| Aircraft text messages (ACARS) | The text, with aircraft and flight | Generated signals |
+| Aircraft text messages (ACARS) | The text, with aircraft and flight. Airport weather in them (METAR, SPECI, TAF) group by group in words. | Generated signals, and written reports |
 | Pictures (SSTV) | The picture, line by line: Martin, Scottie, Robot and PD formats | Generated signals and files made by [PySSTV](https://github.com/dnet/pySSTV) |
 | Weather maps of the German weather service (short-wave fax) | The map as it is drawn, two lines a second, with what it shows. Also from its middle on, if you tune in late. On other frequencies the app waits for the tone that begins a map. | Generated signals with noise, fading and echoes, and three samples from the same wiki |
 | Weather satellites (Meteor-M, LRPT) | Pictures of the Earth, daylight and infrared, as the satellite passes | Generated signals |

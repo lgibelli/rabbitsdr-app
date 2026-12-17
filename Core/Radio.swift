@@ -209,6 +209,7 @@ final class DemoSource: RadioSource {
         .init(hz: 518_000, mode: .cw, level: -68, tone: 0, data: .teletype(.navtex)), .init(hz: 7_646_000, mode: .cw, level: -66, tone: 0, data: .teletype(.weather)),
         .init(hz: 113_400_000, mode: .am, level: -60, tone: 1_020, text: "DMO       ", data: .beacon(bearing: 63)),
         .init(hz: 124_350_000, mode: .am, level: -70, tone: 700, every: 25, lasts: 8, speech: "This is a demonstration. Nobody is flying anywhere, and this tower does not exist."),
+        .init(hz: 131_725_000, mode: .am, level: -62, tone: 0, data: .acars),
         .init(hz: 145_650_000, mode: .nfm, level: -66, tone: 600, every: 18, lasts: 12, text: "Q0DEMO", speech: "Hello from the demo repeater. This conversation is made up by your Mac, over.", low: 88.5, rest: 120),
         .init(hz: 156_800_000, mode: .nfm, level: -64, tone: 600, every: 31, lasts: 8, speech: "All ships, all ships. This is only a demonstration. There is no sea behind this message."),
         .init(hz: 145_725_000, mode: .nfm, level: -74, tone: 500),
@@ -367,6 +368,8 @@ enum DemoData: Equatable {
     case ft8, js8, wspr, psk, rtty, picture, map, packet, clock, pulses, dmr, dstar
     case beacon(bearing: Double)
     case teletype(Teletype.Kind)
+    /// An airliner is sent the weather at an airport that doesn't exist.
+    case acars
 
     /// Strength, and change of phase in radians per second, for a block that begins at a moment of UTC.
     func block(at utc: Double) -> [(level: Float, turn: Double)] {
@@ -426,6 +429,9 @@ enum DemoData: Equatable {
             default: part < (second == 0 ? 0.5 : 0.04) || part.truncatingRemainder(dividingBy: 0.1) < 0.02
             }
             return (on ? 1 : 0, 0)
+        case .acars:
+            let t = utc.truncatingRemainder(dividingBy: Self.acarsEvery), k = Int(t * Rate.audio), x = Self.airliner[Int(utc / Self.acarsEvery) % Self.airliner.count]
+            return k < x.count ? (1 + 0.5 * x[k], 0) : (0, 0)
         case .teletype(let kind):
             let steps = kind == .navtex ? Self.warning : Self.forecast
             return (1, (steps[Int(utc * 100) % steps.count] ? 1 : -1) * .pi * (kind == .navtex ? 170 : 450))
@@ -436,6 +442,19 @@ enum DemoData: Equatable {
     }
 
     static let late = 0.023
+    private static let acarsEvery = 6.0
+    /// The weather now and the forecast, with the times of the moment the demo first sends them.
+    private static let airliner: [[Float]] = {
+        var utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(identifier: "UTC")!
+        let now = Date()
+        func hour(_ h: Double) -> String { let c = utc.dateComponents([.day, .hour], from: now.addingTimeInterval(h * 3_600)); return String(format: "%02d%02d", c.day!, c.hour!) }
+        // Reports are made at 20 and 50 past.
+        let observed = now.addingTimeInterval(-Double((utc.component(.minute, from: now) + 10) % 30) * 60)
+        let o = utc.dateComponents([.day, .hour, .minute], from: observed)
+        let metar = String(format: "METAR QDEM %02d%02d%02dZ 24012G25KT 200V280 8000 -SHRA FEW012 BKN025CB 06/04 Q1009 TEMPO TSRA RMK THIS AIRPORT DOES NOT EXIST=", o.day!, o.hour!, o.minute!)
+        let taf = "TAF QDEM \(hour(0))00Z \(hour(1))/\(hour(25)) 24010KT 9999 SCT030 TEMPO \(hour(2))/\(hour(6)) 4000 SHRA BKN020CB BECMG \(hour(8))/\(hour(10)) VRB03KT PROB30 \(hour(14))/\(hour(18)) 0800 FG="
+        return [metar, taf].map { ACARS.sound(plane: "Q-DEMO", label: "RA", block: "A", text: $0) }
+    }()
     private static let moscow = Morse.keying("RWM   ")
     private static let warning = Teletype.sending("ZCZC XA42\nTHIS IS ONLY A DEMONSTRATION.\nONE RUBBER DUCK REPORTED ADRIFT IN POSITION 00-00N 000-00E.\nSHIPS IN THE AREA ARE REQUESTED TO KEEP A STRAIGHT FACE.\nNNNN\n", as: .navtex)
     private static let forecast = Teletype.sending("ZCZC 042\nFQXX42 DEMO 010000\nTHIS IS ONLY A DEMONSTRATION.\nWIND FROM NOWHERE, FORCE 0. SEA 0 M, FLAT AS A PANCAKE.\nOUTLOOK FOR TOMORROW: MORE OF THE SAME, 1013 HPA.\nNNNN\n", as: .weather)

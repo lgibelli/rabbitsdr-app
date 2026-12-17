@@ -33,9 +33,17 @@ struct MessagesView: View {
                 }
                 .onChange(of: selected) { if let pick, let m = messages.first(where: { $0.id == selected }) { pick(m) } }
                 .frame(minHeight: 60)
-                if let m = messages.first(where: { $0.id == selected }), m.isLong {
-                    Divider()
-                    LongText(text: m.text).frame(maxHeight: 150)
+                if let m = messages.first(where: { $0.id == selected }) {
+                    // Airport weather is written out group by group; other long texts are shown whole.
+                    let reports = m.weather
+                    if !reports.isEmpty {
+                        Divider()
+                        ScrollView { VStack(alignment: .leading, spacing: 24) { ForEach(Array(reports.enumerated()), id: \.offset) { AirportWeatherView(report: $0.element) } }.padding(16) }
+                            .frame(minHeight: 140, idealHeight: 320, maxHeight: 460)
+                    } else if m.isLong {
+                        Divider()
+                        LongText(text: m.text).frame(maxHeight: 150)
+                    }
                 }
             }
         }
@@ -45,6 +53,7 @@ struct MessagesView: View {
 /// The newest messages around one signal, two lines each, for the narrow column beside the page.
 private struct MessageLines: View {
     let messages: [Message], waiting: String
+    @State private var opened: Set<UUID> = []
     private static let most = 30
     var body: some View {
         if messages.isEmpty { Text(waiting).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) } else {
@@ -55,11 +64,15 @@ private struct MessageLines: View {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(m.line).fontWeight(.medium).lineLimit(2).textSelection(.enabled)
                             if !m.meaning.isEmpty { Text(m.meaning).font(.callout).foregroundStyle(.secondary).lineLimit(2) }
+                            if !m.weather.isEmpty {
+                                Button(opened.contains(m.id) ? "Hide the Report" : "Read the Report") { opened.formSymmetricDifference([m.id]) }.buttonStyle(.link).font(.callout)
+                            }
                         }
                         Spacer(minLength: 4)
                         if let v = m.snr { Text("\(Int(v)) dB").font(.callout).foregroundStyle(.secondary).monospacedDigit() }
                     }
                     .padding(.vertical, 6).help(m.text)
+                    if opened.contains(m.id) { ForEach(Array(m.weather.enumerated()), id: \.offset) { AirportWeatherView(report: $0.element).padding(.bottom, 10) } }
                     Divider()
                 }
                 if messages.count > Self.most { Text("\(messages.count - Self.most) more are under \(messages[0].kind == .acars ? Subject.aircraft.title : Subject.data.title).").font(.callout).foregroundStyle(.secondary).padding(.top, 8) }

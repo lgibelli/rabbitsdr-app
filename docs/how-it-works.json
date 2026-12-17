@@ -285,6 +285,61 @@
           ]
         },
         {
+          "idea" : "Airports measure the weather every half hour or every hour and write it down in a code that pilots read the same way all over the world. That is a METAR. A TAF is the forecast for the next hours, up to 30, in the same code. A SPECI is a METAR made in between, because the weather changed a lot.\n\nEach group has its place. First the airport, by four letters: the first one or two say where it is, E for northern Europe and L for southern, so ED is Germany and LI Italy, and K is the United States. Then the day and the time in UTC, the wind, how far one can see, the weather, the clouds, the temperature and the dew point, and the air pressure.\n\n24012G25KT means wind from 240 degrees, the south-west, at 12 knots, in gusts 25. Directions count from true north, and a knot is 1.852 km/h. Cloud heights are in hundreds of feet above the airport, so BKN025 is more than half the sky covered, 2,500 feet up. A forecast says what changes with BECMG, becoming, TEMPO, now and then, and FM, from.",
+          "kind" : "Groups of letters and figures, read the same everywhere",
+          "more" : "",
+          "name" : "METAR and TAF, the weather at airports",
+          "reading" : "Airliners ask for the weather where they are going, and the answer comes by ACARS as text. Wherever a received text holds a report, the app finds it by its beginning: the four letters of an airport followed by a day and a time. It reads it group by group and writes each one out in words. A group it doesn’t know keeps its place, marked as not read.",
+          "readingTitle" : "How the app reads it",
+          "slug" : "metar-and-taf-the-weather-at-airports",
+          "table" : [
+            [
+              "Code",
+              "Means"
+            ],
+            [
+              "FEW, SCT",
+              "1 or 2, or 3 or 4 eighths of the sky covered"
+            ],
+            [
+              "BKN, OVC",
+              "5 to 7 eighths, or all of it"
+            ],
+            [
+              "CB, TCU",
+              "Storm clouds, and clouds growing into showers"
+            ],
+            [
+              "RA, SN, DZ",
+              "Rain, snow, drizzle"
+            ],
+            [
+              "BR, FG, HZ",
+              "Mist, fog, haze"
+            ],
+            [
+              "SH, TS, FZ",
+              "Showers, thunderstorm, freezing"
+            ],
+            [
+              "-, +, VC",
+              "Light, heavy, nearby"
+            ],
+            [
+              "CAVOK",
+              "10 km or more, no low clouds, no weather"
+            ],
+            [
+              "Q1013",
+              "Air pressure, 1013 hPa"
+            ],
+            [
+              "NOSIG",
+              "No big change in the next two hours"
+            ]
+          ]
+        },
+        {
           "idea" : "Think of a lighthouse whose beam turns round 30 times a second. Wherever you are, the signal is strongest at the moment the beam points at you. That is the direction signal.\n\nTo tell when the beam started its turn, the beacon also sends a north signal. It is the same everywhere, and has its peak when the beam points to magnetic north. The later the beam reaches you after that, the further round you are: a quarter of a turn means you are east of the beacon, half a turn means south.\n\nThe north signal hides in a tone at 9,960 Hz, whose pitch goes up and down 30 times a second. The beacon also says its name in Morse code. Many newer ones use a ring of antennas instead of a turning beam, but to a receiver it looks the same.",
           "kind" : "AM carrier with two waves, 30 turns a second",
           "more" : "",
