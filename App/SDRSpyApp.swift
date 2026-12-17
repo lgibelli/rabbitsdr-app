@@ -19,6 +19,7 @@ struct SDRSpyApp: App {
         .defaultSize(width: 1_280, height: 860)
         .defaultLaunchBehavior(.presented)      // also when it was closed the last time
         .commands {
+            CommandGroup(replacing: .appInfo) { Button("About \(SplashCard.name)") { model.splash = .about } }
             CommandMenu("Go") {
                 ForEach(Array([("Now", AppModel.Page.now), ("Today", .today), ("People Talking", .subject(.people)), ("Bookmarks", .bookmarks), ("All Signals", .everything), ("How It Works", .howItWorks)].enumerated()), id: \.offset) { i, p in
                     Button(p.0) { model.page = p.1 }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))

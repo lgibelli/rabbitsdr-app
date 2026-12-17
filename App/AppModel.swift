@@ -34,6 +34,9 @@ final class AppModel {
     func pick(_ s: Signal?) { if s == nil, playing != nil { stopPlaying() }; picked = s; pickedID = nil }
 
     /// The app opens on what is happening now.
+    /// The card with the rabbit, the version and who made it: for a moment at launch, or from About until it is closed.
+    enum Splash { case launch, about }
+    var splash: Splash? = .launch
     var page: Page? = .now { didSet { if page != oldValue { sought = nil; goal = nil; if playing == nil { pick(nil) }; arrangeAgain() } } }
     var subject: Subject? { if case .subject(let s) = page { s } else { nil } }
 

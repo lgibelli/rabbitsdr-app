@@ -57,6 +57,7 @@ struct ContentView: View {
             Text("While you listen to \(megahertz(s.hz)), the receiver can’t pick up anything on other frequencies: no planes, ships, voices, messages or sensors. It stays like this until you go back to scanning" + (model.longLive == .stay ? "." : model.longLive == .goBack ? ", or for five minutes at most." : ". After five minutes it asks, and goes back by itself a minute later."))
         }
         .dialogSuppressionToggle(isSuppressed: $livesWithoutWarning)
+        .splash($model.splash)
     }
 
     @ViewBuilder private var page: some View {
