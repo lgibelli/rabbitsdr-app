@@ -151,7 +151,7 @@ enum BandPlan {
         /// Drawn line by line.
         var isMap: Bool { name.hasPrefix("Weather maps") }
         /// Texts that the app can read, so it needs to keep no sound.
-        var isText: Bool { teletype != nil || ["FT8", "FT4", "WSPR", "PSK31", "RTTY", "APRS", "ACARS", "packet"].contains { name.contains($0) } }
+        var isText: Bool { teletype != nil || ["FT8", "FT4", "JS8", "WSPR", "PSK31", "RTTY", "APRS", "ACARS", "packet"].contains { name.contains($0) } }
         /// Where people type to each other.
         var isTyping: Bool { name == "PSK31" || name == "RTTY" }
         /// Machines talking to machines.
@@ -187,6 +187,8 @@ enum BandPlan {
         digital("WSPR", .usb, 1.8366, 3.5686, 5.2872, 5.3647, 7.0386, 10.1387, 14.0956, 18.1046, 21.0946, 24.9246, 28.1246, 50.293, 144.489)
         + digital("FT8", .usb, 1.840, 3.573, 5.357, 7.074, 10.136, 14.074, 18.100, 21.074, 24.915, 28.074, 144.174)
         + digital("FT4", .usb, 10.140, 14.080, 18.104, 21.140, 24.919, 28.180)
+        // JS8Call's own; on 17 m and 60 m it shares FT4's and FT8's.
+        + digital("JS8", .usb, 1.842, 3.578, 7.078, 10.130, 14.078, 21.078, 24.922, 28.078, 50.318, 144.178)
         + digital("PSK31", .usb, 3.580, 7.040, 10.142, 14.070, 21.070, 28.120)
         + digital("RTTY", .usb, 3.583, 3.5857, 7.043, 10.1445, 14.083, 14.0857, 14.0884, 18.107, 21.083, 21.0857, 21.0884, 28.083, 28.0857)
         + [490_000, 518_000].map { Landmark(hz: $0, name: "NAVTEX, safety messages for ships", category: .digital, mode: .cw, width: 300) }

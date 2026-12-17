@@ -956,7 +956,8 @@ final class Scanner {
         }
         guard !interrupted else { return true }
         let marks = BandPlan.landmarks.filter { $0.isData && $0.teletype == nil && !$0.name.contains("AIS") && !$0.name.contains("VDL2") && $0.category != .image && abs($0.hz - place.centre) < Detector.usable }
-        callbacks.activity(.decoding(place.centre, slow ? "WSPR" : place.slot ? "FT8" : place.centre > 140e6 ? "APRS" : "ACARS"), nil)
+        let slot = marks.contains { $0.name == "JS8" } ? "FT8 and JS8" : "FT8"
+        callbacks.activity(.decoding(place.centre, slow ? "WSPR" : place.slot ? slot : place.centre > 140e6 ? "APRS" : "ACARS"), nil)
         source.tune(place.centre)
         guard let x = collect(blocks: 5) else { return false }
         let noise = noisePerHertz(Detector.quietLevel(fft.power(x)), place.centre)

@@ -118,7 +118,7 @@ struct Signal: Identifiable, Codable, Equatable {
         case .ham, .cb, .aircraft, .other: return true
         }
     }
-    /// Nothing but short texts that the app reads: FT8, FT4, WSPR, packet radio and ACARS. Their sound isn't worth keeping.
+    /// Nothing but short texts that the app reads: FT8, FT4, JS8, WSPR, packet radio and ACARS. Their sound isn't worth keeping.
     var isOnlyText: Bool { BandPlan.landmark(near: hz).map { ($0.isText || $0.isMap) && $0.mode == mode } ?? false }
 }
 

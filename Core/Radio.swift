@@ -198,7 +198,7 @@ final class DemoSource: RadioSource {
     let title = "Demo"
     static let stations: [Station] = [
         .init(hz: 999_000, mode: .am, level: -45, tone: 440), .init(hz: 1_215_000, mode: .am, level: -62, tone: 330),
-        .init(hz: 6_070_000, mode: .am, level: -50, tone: 523), .init(hz: 7_074_000, mode: .usb, level: -70, tone: 0, data: .ft8),
+        .init(hz: 6_070_000, mode: .am, level: -50, tone: 523), .init(hz: 7_074_000, mode: .usb, level: -70, tone: 0, data: .ft8), .init(hz: 7_078_000, mode: .usb, level: -72, tone: 0, data: .js8),
         .init(hz: 7_125_000, mode: .lsb, level: -65, tone: 900, every: 20, lasts: 12), .init(hz: 9_420_000, mode: .am, level: -55, tone: 392),
         .init(hz: 14_250_000, mode: .usb, level: -68, tone: 800, every: 15, lasts: 10), .init(hz: 14_074_000, mode: .usb, level: -72, tone: 0, data: .ft8), .init(hz: 14_095_600, mode: .usb, level: -84, tone: 0, data: .wspr),
         .init(hz: 14_070_000, mode: .usb, level: -74, tone: 0, data: .psk), .init(hz: 14_083_000, mode: .usb, level: -72, tone: 0, data: .rtty),
@@ -364,7 +364,7 @@ final class DemoSource: RadioSource {
 
 /// Digital transmissions for the demo. Callsigns starting with Q belong to no country, and the positions are in the empty ocean at 0° north, 0° east.
 enum DemoData: Equatable {
-    case ft8, wspr, psk, rtty, picture, map, packet, clock, pulses, dmr, dstar
+    case ft8, js8, wspr, psk, rtty, picture, map, packet, clock, pulses, dmr, dstar
     case beacon(bearing: Double)
     case teletype(Teletype.Kind)
 
@@ -386,6 +386,9 @@ enum DemoData: Equatable {
         case .ft8:
             let slots = Self.slots, t = utc.truncatingRemainder(dividingBy: 15) - 0.5
             return Self.pick(slots[Int(utc / 15) % slots.count], t * Self.rate)
+        case .js8:
+            let turns = Self.js8Turns
+            return Self.pick(turns[Int(utc / 15) % turns.count], utc.truncatingRemainder(dividingBy: 15) * Self.rate)
         case .psk:
             var t = utc.truncatingRemainder(dividingBy: Self.chat.reduce(20) { $0 + $1.seconds + 2 })
             for c in Self.chat {
@@ -479,6 +482,18 @@ enum DemoData: Equatable {
         var mix = [Float](repeating: 0, count: Int(rate * 13))
         for (text, hz, level) in slot { for (i, v) in FT8.sound(text, hz: hz).enumerated() where i < mix.count { mix[i] += v * level * 0.5 } }
         return sideband(mix, rate: FT8.rate)
+    }
+    /// JS8 at normal speed, frame by frame: a heartbeat and a CQ, a report, and a text over four turns.
+    private static let js8Turns: [[(level: Float, turn: Double)]] = [
+        [("3DvrN-UiOVTm", 3, 900, 1), ("3EYaM+EzPV7O", 3, 1_700, 0.4)],
+        [("VmQNl+1Q2by0", 1, 1_300, 0.6), ("VmMWfV1tozaK", 3, 900, 1)],
+        [("tYuNk34u0l++", 0, 1_300, 0.6)],
+        [("+xKttjGtjM++", 0, 1_300, 0.6)],
+        [("zuZ+++++++++", 2, 1_300, 0.6), ("3EYaM+EzPV7O", 3, 1_700, 0.4)],
+    ].map { (turn: [(String, Int, Double, Float)]) in
+        var mix = [Float](repeating: 0, count: Int(rate * 15))
+        for (text, flags, hz, level) in turn { for (i, v) in JS8.sound([(text, flags)], hz: hz, speed: .normal, rate: rate).enumerated() where i < mix.count { mix[i] += v * level * 0.5 } }
+        return sideband(mix, rate: rate)
     }
     /// Digital voice, in hertz away from the middle. The DMR repeater's turns repeat after 2.4 s, the D-STAR transmission after 2.7 s.
     private static let dmrWave = DigitalVoice.deviation(DigitalVoice.dmrRepeater(colour: 1, bursts: 80, call: .init(from: 1_234_567, to: 9, alias: "Q1DMR Demo")), kind: .dmr)

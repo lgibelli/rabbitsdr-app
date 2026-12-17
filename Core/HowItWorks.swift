@@ -26,6 +26,7 @@ struct HowItWorks: Equatable {
         switch read {
         case .ft8: return ft8
         case .ft4: return ft4
+        case .js8: return js8
         case .wspr: return wspr
         case .aprs, .packet: return packet
         case .acars: return acars
@@ -50,6 +51,7 @@ struct HowItWorks: Equatable {
         let mark = BandPlan.landmark(near: s.hz), band = BandPlan.band(at: s.hz), name = mark?.name ?? ""
         if name.contains("FT8") { return ft8 }
         if name.contains("FT4") { return ft4 }
+        if name == "JS8" { return js8 }
         if name == "WSPR" { return wspr }
         if name == "PSK31" { return psk31 }
         if name == "RTTY" { return rtty }
@@ -173,6 +175,15 @@ struct HowItWorks: Equatable {
     static let ft4 = HowItWorks(name: "FT4", kind: "Four tones in turns of 7.5 seconds",
         idea: "FT4 is the quick relative of FT8, made for contests. Stations take turns of 7.5 seconds instead of 15, and send four tones that change 21 times a second. The messages are the same. The price for the speed is a wider signal that has to be a little stronger.",
         reading: "As with FT8, the app looks for the pattern that marks a signal at the end of each turn, and shows a message only if all its checks agree.")
+    static let js8 = HowItWorks(name: "JS8, longer messages the FT8 way", kind: "Eight tones in turns of 15 seconds, frame after frame",
+        idea: """
+        JS8 sends like FT8: eight tones 6.25 Hz apart, 79 of them in each turn of 15 seconds, with the same kind of checks, so it works far below the noise too. But FT8 only has room for two call signs and a report. JS8 is for writing to each other.
+
+        Each turn carries twelve characters, and a message takes as many turns as it needs. Each frame says whether it is the first or the last. Common letters get short codes, as in Morse code, and common words are sent as their number in a dictionary of 262,144 words, whichever is shorter. Some frames are fixed formats: a heartbeat says a station is on the air and listening, others ask how strong a signal arrives, or whom a station hears.
+
+        There are three speeds: normal, fast with turns of 10 seconds, and slow with turns of 30, which reaches farther. Jordan Sherer, KN4CRD, made JS8 and its program, JS8Call.
+        """,
+        reading: "The app listens at all three speeds at once. At the end of each turn it looks for the pattern of tones that marks every frame, works out the bits until all checks agree, and reads what kind of frame it is. Frames on the same tone, turn after turn, belong to the same sender, so the app puts them together until the last one comes. When the receiver moves on before that, the message ends with “…”, and one whose beginning was missed starts with it.\n\nThe tables that say what the bits mean come from JS8Core, a library of JS8Call’s developers under the MIT licence.")
     static let wspr = HowItWorks(name: "WSPR, whispering around the world", kind: "Four tones, each held for 0.7 seconds",
         idea: "These stations don’t talk to each other. Each one only says who it is, where it is and how much power it uses, to find out how far that gets. It’s often less power than a night light takes, and it’s heard on other continents.\n\nThe trick is patience. Three facts, 50 bits, take almost two minutes to send. The four tones are 1.5 Hz apart, so all power is in a piece of the band narrower than a hair on the dial, and the receiver can collect each tone for a long time. The name is short for Weak Signal Propagation Reporter. It’s said like “whisper”.",
         reading: "Every transmission begins one second after an even minute, so the app listens for two minutes. Half of the bits are known in advance. It tries every frequency and beginning until that half fits, then follows the 2,000 most likely messages, bit by bit, and keeps the one that fits best. This works down to about 29 dB below the noise, far below what an ear can find.\n\nWSPR has no checksum, so a wrong message can slip through now and then.")
@@ -393,7 +404,7 @@ struct HowItWorks: Equatable {
         ("Aircraft and ships", [planes, airband, airport, acars, vor, landing, beacon, ships, navtex]),
         ("Phones", [masts]),
         ("Satellites and pictures", [orbits, weatherSatellite, sstv, weatherMap]),
-        ("Messages and data", [ft8, ft4, wspr, psk31, rtty, packet, teletype, navy, unread]),
+        ("Messages and data", [ft8, ft4, js8, wspr, psk31, rtty, packet, teletype, navy, unread]),
         ("Beacons and clocks", [dcf77, rwm, clock, standard, beaconProject]),
         ("Around the house", [thermometer, tyre, remote]),
     ]

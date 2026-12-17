@@ -38,7 +38,7 @@ enum Antenna {
         case .worldRadio: wire
         case .beacons: AntennaAdvice(stance: .wire, title: wire.title, why: "Time signals and the beacons of radio amateurs are below 30 MHz, where only a long wire does well.", short: wire.short)
         case .people: upright(49, "For radio amateurs at 145 MHz. Walkie-talkies at 446 MHz want 16 cm, voices on short wave a wire.")
-        case .data: AntennaAdvice(stance: .wire, title: wire.title, why: "FT8, WSPR and teletype are on short wave, where a long wire does best. For packet radio at 145 MHz: upright, 49 cm.", short: wire.short)
+        case .data: AntennaAdvice(stance: .wire, title: wire.title, why: "FT8, JS8, WSPR and teletype are on short wave, where a long wire does best. For packet radio at 145 MHz: upright, 49 cm.", short: wire.short)
         case .images: flat("For weather satellites, turned north and south. Weather maps come by short-wave fax and want a wire.")
         case .unknown: nil
         }

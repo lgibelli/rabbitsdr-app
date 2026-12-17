@@ -22,6 +22,7 @@ targetTemplates:
       - { path: Vendor/ft8_lib/ft8, compilerFlags: [-w] }
       - { path: Vendor/dpdfnet/dpdfnet8_8khz.onnx, buildPhase: resources }
       - { path: Vendor/ourairports/navaids.tsv, buildPhase: resources }
+      - { path: Vendor/js8core/jsc-words.lzma, buildPhase: resources }
       - { path: Data/satellites.json, buildPhase: resources }
       - { path: Data/famous.json, buildPhase: resources }
 targets:

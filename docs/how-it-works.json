@@ -463,6 +463,18 @@
           ]
         },
         {
+          "idea" : "JS8 sends like FT8: eight tones 6.25 Hz apart, 79 of them in each turn of 15 seconds, with the same kind of checks, so it works far below the noise too. But FT8 only has room for two call signs and a report. JS8 is for writing to each other.\n\nEach turn carries twelve characters, and a message takes as many turns as it needs. Each frame says whether it is the first or the last. Common letters get short codes, as in Morse code, and common words are sent as their number in a dictionary of 262,144 words, whichever is shorter. Some frames are fixed formats: a heartbeat says a station is on the air and listening, others ask how strong a signal arrives, or whom a station hears.\n\nThere are three speeds: normal, fast with turns of 10 seconds, and slow with turns of 30, which reaches farther. Jordan Sherer, KN4CRD, made JS8 and its program, JS8Call.",
+          "kind" : "Eight tones in turns of 15 seconds, frame after frame",
+          "more" : "",
+          "name" : "JS8, longer messages the FT8 way",
+          "reading" : "The app listens at all three speeds at once. At the end of each turn it looks for the pattern of tones that marks every frame, works out the bits until all checks agree, and reads what kind of frame it is. Frames on the same tone, turn after turn, belong to the same sender, so the app puts them together until the last one comes. When the receiver moves on before that, the message ends with “…”, and one whose beginning was missed starts with it.\n\nThe tables that say what the bits mean come from JS8Core, a library of JS8Call’s developers under the MIT licence.",
+          "readingTitle" : "How the app reads it",
+          "slug" : "js8-longer-messages-the-ft8-way",
+          "table" : [
+
+          ]
+        },
+        {
           "idea" : "These stations don’t talk to each other. Each one only says who it is, where it is and how much power it uses, to find out how far that gets. It’s often less power than a night light takes, and it’s heard on other continents.\n\nThe trick is patience. Three facts, 50 bits, take almost two minutes to send. The four tones are 1.5 Hz apart, so all power is in a piece of the band narrower than a hair on the dial, and the receiver can collect each tone for a long time. The name is short for Weak Signal Propagation Reporter. It’s said like “whisper”.",
           "kind" : "Four tones, each held for 0.7 seconds",
           "more" : "",

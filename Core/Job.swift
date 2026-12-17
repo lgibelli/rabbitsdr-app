@@ -23,7 +23,7 @@ enum Job: String, CaseIterable, Identifiable {
         switch a {
         case .turn(let j): j
         case .decoding(_, Scanner.dabNames): .stations
-        case .decoding(_, let what): ["FT8", "WSPR", "APRS", "ACARS", "what somebody types", "safety messages for ships", "the weather service’s teletype"].contains(what) ? .messages : what.contains("satellite") || what == "a weather map" ? .pictures : .beacons
+        case .decoding(_, let what): ["FT8", "FT8 and JS8", "WSPR", "APRS", "ACARS", "what somebody types", "safety messages for ships", "the weather service’s teletype"].contains(what) ? .messages : what.contains("satellite") || what == "a weather map" ? .pictures : .beacons
         case .patrolling, .following: .voices
         case .sweeping: .sweep
         case .recording: .stations

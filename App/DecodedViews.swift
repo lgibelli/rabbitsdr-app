@@ -112,6 +112,7 @@ struct DecodedView: View {
         let name = BandPlan.landmark(near: s.hz)?.name ?? s.name
         if name == "WSPR" { return "Stations begin with every even minute and need almost two minutes. The first result comes after one full turn." }
         if name.contains("FT8") || name.contains("FT4") { return "Stations take turns of 15 seconds. The first result comes after one full turn." }
+        if name == "JS8" { return "Stations take turns of 15 seconds, or 10 or 30 at other speeds. A message appears when its last frame has come, one frame a turn." }
         if name.hasPrefix("Weather maps") {
             return "A map appears here line by line, two lines a second." + (WeatherMaps.timetable?.next().map { " The next one begins at \($0.starts.formatted(date: .omitted, time: .shortened)): \($0.slot.what)." } ?? "")
         }

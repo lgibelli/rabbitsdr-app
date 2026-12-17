@@ -216,10 +216,14 @@ struct Diary {
         var slot: [(entry: Entry, distance: Double)] = []
         for m in messages {
             switch m.kind {
-            case .ft8, .ft4, .wspr:
+            case .ft8, .ft4, .js8, .wspr:
                 guard let e = m.exchange, let s = m.spoken, isNews(.message, e.from, after: 6 * 3_600, at: now), !slot.contains(where: { $0.entry.about == e.from }) else { continue }
                 let square = squares[e.from], at = square.flatMap { Traffic.point(e.from, in: $0) }
-                let details = square.map { q in "Locator \(q)" + (Self.away(at?.latitude, at?.longitude).map { ", about \($0)" } ?? "") }
+                var details = square.map { q in "Locator \(q)" + (Self.away(at?.latitude, at?.longitude).map { ", about \($0)" } ?? "") }
+                // What somebody wrote in JS8 is quoted.
+                if m.kind == .js8, ["writes", "leaves a message"].contains(where: s.says.hasPrefix) {
+                    details = Self.listed([details, "“\(Self.short(m.text.onOneLine))”"])
+                }
                 slot.append((Entry(time: m.time, kind: .message, text: "On \(m.kind.rawValue), \(Self.whose(e.from)) \(s.says)", details: details, hz: m.hz, snr: m.snr, about: e.from, spot: Spot(at?.latitude, at?.longitude)),
                              at.flatMap { p in here?.away(p.latitude, p.longitude).distance } ?? 0))
             case .aprs, .packet:

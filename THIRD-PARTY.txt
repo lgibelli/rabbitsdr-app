@@ -7,6 +7,8 @@ SDRSpy includes libraries, a neural network and data made by others:
      Radio Receiver, https://github.com/google/radioreceiver. It was translated to Swift and changed.
   5. The positions of aircraft beacons from OurAirports, https://ourairports.com/data/
   6. The middles of the countries from Natural Earth, https://www.naturalearthdata.com
+  7. The tables of JS8 from JS8Core: its codes, checks, letters and dictionary of words,
+     https://github.com/JS8Call-improved/JS8Core
 
 They are covered by the notices below, not by the licence of SDRSpy.
 
@@ -336,3 +338,38 @@ ne_10m_admin_0_countries of Natural Earth, https://www.naturalearthdata.com,
 which is in the public domain. Only the two letters of each country, the
 point where its name is written on a map, and a fifth of the shorter side
 of its main land are kept. Made with Natural Earth.
+
+========================================================================
+7. JS8Core
+========================================================================
+
+Core/JS8Tables.swift holds the tables of JS8 from JS8Core, translated to
+Swift: the checks of its error correction, the pattern of its tones, its
+alphabets, the short codes of its letters, its commands and groups. The
+dictionary of words, Vendor/js8core/jsc-words.lzma, was made from JS8Core's
+jsc_list.cpp and jsc_map.cpp by scripts/js8-words.py. The decoder and the
+rest of SDRSpy's JS8 are its own.
+
+MIT License
+
+Copyright (c) 2025 js8core contributors
+Copyright (c) 2018 Jordan Sherer
+Copyright (c) 2026 JS8Call (Official)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

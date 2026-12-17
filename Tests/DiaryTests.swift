@@ -72,6 +72,16 @@ final class DiaryTests: XCTestCase {
         XCTAssertTrue(d.entries[0].details!.hasPrefix("Locator JN18"), "it said so fifteen seconds earlier")
     }
 
+    func testJS8MessagesAreQuoted() {
+        var d = Diary()
+        d.heard([Message(time: t0, hz: 7.0793e6, kind: .js8, from: "K1ABC", to: "W1XYZ", text: "W1XYZ HELLO THERE", snr: -12)], from: berlin, at: t0)
+        XCTAssertEqual(d.entries[0].text, "On JS8, K1ABC from the United States writes to W1XYZ")
+        XCTAssertEqual(d.entries[0].details(from: berlin), "“W1XYZ HELLO THERE”")
+        d.heard([Message(time: t0, hz: 7.0793e6, kind: .js8, from: "DL1ABC", text: "CQ CQ CQ JO62", snr: -12)], from: berlin, at: t0)
+        XCTAssertEqual(d.entries[0].text, "On JS8, DL1ABC from Germany calls anyone")
+        XCTAssertTrue(d.entries[0].details(from: berlin)!.hasPrefix("Locator JO62, about "))
+    }
+
     func testOtherMessages() {
         var d = Diary()
         d.heard([Message(time: t0, hz: 14.0971e6, kind: .wspr, text: "VK3ABC QF22 23", snr: -24)], from: berlin, at: t0)
