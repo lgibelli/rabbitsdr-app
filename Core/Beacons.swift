@@ -44,6 +44,39 @@ struct Beacon: Identifiable, Equatable {
     }
 }
 
+/// What a VOR says about where you are, as a line on the map. A VOR tells only in which direction from it you are, so you are
+/// somewhere on a line that begins at the beacon. Where its place is known, the line starts there and goes through you. Where
+/// it isn't, the line starts at you and points the way to the beacon, which is somewhere along it.
+struct BeaconLine: Equatable {
+    var name: String
+    var points: [Globe]
+    /// The beacon's place is known, so the line starts there.
+    var isAnchored: Bool
+    /// The direction the line takes, from true north.
+    var heading: Double
+    /// How many degrees magnetic north lies east of true north, where the line begins.
+    var declination: Double
+
+    /// On the ground, hills and the curve of the Earth hide a beacon after some tens of kilometres. The line ends here.
+    static let reach = 100.0
+
+    /// `radial` is what the beacon says: the direction from it to the receiver, from magnetic north.
+    static func of(_ name: String, radial: Double, beacon: Globe?, you: Globe?, at date: Date = Date()) -> BeaconLine? {
+        func line(from start: Globe, _ degrees: Double, _ km: Double, anchored: Bool, _ d: Double) -> BeaconLine {
+            let heading = (degrees.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360)
+            return BeaconLine(name: name, points: (0...40).map { start.going(heading, km: km * Double($0) / 40) }, isAnchored: anchored, heading: heading, declination: d)
+        }
+        if let beacon {
+            let d = Magnetic.declination(latitude: beacon.latitude, longitude: beacon.longitude, at: date)
+            let far = you.map { Craft.distance((beacon.latitude, beacon.longitude), ($0.latitude, $0.longitude)) * 1.3 + 20 } ?? reach
+            return line(from: beacon, radial + d, far, anchored: true, d)
+        }
+        guard let you else { return nil }
+        let d = Magnetic.declination(latitude: you.latitude, longitude: you.longitude, at: date)
+        return line(from: you, radial + 180 + d, reach, anchored: false, d)
+    }
+}
+
 /// Where aircraft beacons are, from OurAirports. A beacon sends two or three letters only, but together with its
 /// frequency they nearly always belong to just one beacon in the world.
 final class AircraftBeacons {

@@ -24,6 +24,13 @@ struct WorldMap: NSViewRepresentable {
         var fresh = false
         var opacity = 0.8
     }
+    /// A line from a place in a direction, such as the one a VOR beacon gives. Where nobody knows how far it goes, it fades out.
+    struct Ray: Equatable {
+        var points: [Globe]
+        var fades = false
+        var label: String?
+        var color = NSColor.systemGreen
+    }
     /// For everything that happens once instead of being shown all the time.
     final class Remote {
         fileprivate weak var view: Canvas?
@@ -36,6 +43,7 @@ struct WorldMap: NSViewRepresentable {
     let places: [Place], lines: [Line]
     /// Where something has been, as pairs of latitude and longitude.
     var trails: [[(Double, Double)]] = []
+    var rays: [Ray] = []
     @Binding var chosen: String?
     let remote: Remote
     /// How many windows side by side would show the whole world when everything there is lies close together.
@@ -50,6 +58,7 @@ struct WorldMap: NSViewRepresentable {
         remote.view = v
         v.choose = { chosen = $0 }
         v.closest = closest
+        v.rays = rays
         v.show(places, lines, trails.map { $0.map { MapWindow.project($0.0, $0.1) } }, chosen, area: area?.map { MapWindow.project($0.0, $0.1) })
     }
 
@@ -58,6 +67,8 @@ struct WorldMap: NSViewRepresentable {
     final class Canvas: NSView {
         var choose: (String?) -> Void = { _ in }
         private var places: [Place] = [], lines: [Line] = [], trails: [[CGPoint]] = [], chosen: String?
+        fileprivate var rays: [Ray] = [] { didSet { if rays != oldValue { rayWays = rays.map { $0.points.map { MapWindow.project($0.latitude, $0.longitude) } }; needsDisplay = true } } }
+        private var rayWays: [[CGPoint]] = []
         fileprivate var closest = 24.0
         private var spots: [String: CGPoint] = [:], ways: [String: [CGPoint]] = [:], area: [CGPoint]?
         private var fitting: [CGPoint] { area ?? Array(spots.values) }
@@ -113,7 +124,15 @@ struct WorldMap: NSViewRepresentable {
             NSColor.white.withAlphaComponent(0.2).setFill(); bounds.fill(using: .sourceOver)      // paler, so that the stations stand out
             for l in lines { if let w = ways[l.from + " " + l.to] { stroke(w, l.fresh ? .systemOrange : .controlAccentColor, l.fresh || chosen != nil ? 3 : 1.5, l.opacity) } }
             for t in trails where t.count > 1 { stroke(t, .controlAccentColor, 2, 0.55) }
+            for (r, w) in zip(rays, rayWays) where w.count > 1 {
+                for k in 1..<w.count { stroke([w[k - 1], w[k]], r.color, 3, r.fades ? 0.95 * (1 - Double(k - 1) / Double(w.count - 1)) : 0.9, .butt) }
+            }
             for p in places { dot(p) }
+            for (r, w) in zip(rays, rayWays) where w.count > 1 {
+                guard let label = r.label else { continue }
+                let c = camera.at(w[w.count / 4]), text = Self.tag(label, .black), s = text.size()
+                if bounds.contains(c) { Self.write(text, in: CGRect(x: c.x + 8, y: c.y - s.height / 2 - 1, width: s.width + 6, height: s.height + 2), on: .white) }
+            }
             names()
         }
         fileprivate func stroke(_ way: [CGPoint], _ color: NSColor, _ width: Double, _ opacity: Double, _ cap: NSBezierPath.LineCapStyle = .round) {

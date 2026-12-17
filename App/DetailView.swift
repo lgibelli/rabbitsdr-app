@@ -19,7 +19,7 @@ struct DetailView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     words(s, r)
                     stations(s)
-                    if DecodedView.suits(s, model) { part("What it says") { DecodedView(signal: s) } }
+                    if DecodedView.suits(s, model), model.staged != s.id { part("What it says") { DecodedView(signal: s) } }
                     repeater(s, r)
                     part("Where it is on the dial") { BandStrip(signal: s) }
                     earlier(s, r)

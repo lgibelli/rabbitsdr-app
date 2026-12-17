@@ -60,7 +60,7 @@ Names come from the band plan for Europe (ITU Region 1), so they say what a freq
 | Weather maps of the German weather service (short-wave fax) | The map as it is drawn, two lines a second, with what it shows. Also from its middle on, if you tune in late. On other frequencies the app waits for the tone that begins a map. | Generated signals with noise, fading and echoes, and three samples from the same wiki |
 | Weather satellites (Meteor-M, LRPT) | Pictures of the Earth, daylight and infrared, as the satellite passes | Generated signals |
 | Times of their passes | When, how high and in which direction | 35 passes over Berlin compared with [Heavens-Above](https://www.heavens-above.com): times within 5 seconds, heights within 1° |
-| VOR navigation beacons | Your direction from the beacon, with the two waves it is measured from | On the air. The direction was right for the one beacon compared with a map. |
+| VOR navigation beacons | Your direction from the beacon, with the two waves it is measured from, and as a line on the map, turned from magnetic to true north with the World Magnetic Model | On the air. The direction was right for the one beacon compared with a map. The magnetic model gives NOAA’s test values. |
 | International Beacon Project | Which of the 18 beacons around the world get through, and how many of their four dashes, from 100 watts down to a tenth of a watt | Generated signals |
 | Landing beams (ILS) | Which side of the runway line you are on | Generated signals |
 | DCF77 clock | Time and date, added up over several minutes when it is weak. You see every bit, what it counts, which ones were misheard, and how far this Mac’s clock is off, in thousandths of a second. | Generated signals |

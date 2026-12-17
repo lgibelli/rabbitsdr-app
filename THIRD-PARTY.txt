@@ -9,6 +9,8 @@ SDRSpy includes libraries, a neural network and data made by others:
   6. The middles of the countries from Natural Earth, https://www.naturalearthdata.com
   7. The tables of JS8 from JS8Core: its codes, checks, letters and dictionary of words,
      https://github.com/JS8Call-improved/JS8Core
+  8. The World Magnetic Model 2025 of NOAA and the British Geological Survey,
+     https://www.ncei.noaa.gov/products/world-magnetic-model
 
 They are covered by the notices below, not by the licence of SDRSpy.
 
@@ -373,3 +375,13 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+========================================================================
+8. World Magnetic Model
+========================================================================
+
+The coefficients in Core/Magnetic.swift are those of WMM2025.COF, the World
+Magnetic Model 2025 of the US National Oceanic and Atmospheric Administration
+(NOAA) and the British Geological Survey, https://www.ncei.noaa.gov/products/
+world-magnetic-model. It is a work of the US Government, in the public domain.
+The app uses it to tell how far magnetic north lies from true north.

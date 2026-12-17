@@ -344,7 +344,7 @@
           "kind" : "AM carrier with two waves, 30 turns a second",
           "more" : "",
           "name" : "VOR, a direction beacon for aircraft",
-          "reading" : "The app takes both waves out of the signal and measures how far one lags behind the other, as an average of the last twelve seconds. This gives a direction but no distance: you are somewhere on a line that begins at the beacon. With the line of a second beacon you would know where, because you are where they cross. Walls and hills can bend the result.",
+          "reading" : "The app takes both waves out of the signal and measures how far one lags behind the other, as an average of the last twelve seconds. This gives a direction but no distance: you are somewhere on a line that begins at the beacon. With the line of a second beacon you would know where, because you are where they cross. Walls and hills can bend the result.\n\nOn the map the app draws that line. A beacon counts from magnetic north, which lies a few degrees away from true north and slowly wanders, so the app turns the line by the difference for that place and year. It works that out with the World Magnetic Model, which NOAA and the British Geological Survey publish for everybody. Where the beacon isn’t in the list of aircraft beacons, nobody knows where the line begins. Then the app draws it the other way round: from you towards the beacon, which is somewhere along it.",
           "readingTitle" : "How the app reads it",
           "slug" : "vor-a-direction-beacon-for-aircraft",
           "table" : [
