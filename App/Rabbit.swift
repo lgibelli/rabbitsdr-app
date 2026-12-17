@@ -2,9 +2,10 @@ import SwiftUI
 
 /// The rabbit of the icon, whose ears are telescopic antennas. It is the icon cut into pieces (scripts/rabbit-pieces.swift),
 /// so that it can move: it looks left and right while the receiver scans and hops each time it moves on, puts its ears
-/// all the way out when a signal is heard, and sleeps when the receiver stops. Only the eyes and the waves are drawn here.
+/// all the way out when a signal is heard, puts headphones on to play a recording, and sleeps when the receiver stops.
+/// Only the eyes, the waves and the headphones are drawn here.
 struct RabbitView: View {
-    enum Mood: Equatable { case scan, caught, live, stop }
+    enum Mood: Equatable { case scan, caught, live, playback, stop }
     var mood: Mood
     /// The frequency the receiver is on: each new one is a hop.
     var dial: Double? = nil
@@ -37,6 +38,7 @@ struct RabbitView: View {
         case .scan: "The rabbit looks around while the receiver scans"
         case .caught: "The rabbit has its ears out: a signal is being received"
         case .live: "The rabbit listens with its ears out"
+        case .playback: "The rabbit listens to a recording with headphones on"
         case .stop: "The rabbit sleeps: the receiver is stopped"
         }
     }
@@ -46,12 +48,13 @@ struct RabbitView: View {
     /// What a mood does with the ears and eyes. The ears lean in degrees, outward when negative; the two upper sections slide
     /// down into the lower ones by so many pixels of the 1024 square of the icon.
     struct Pose {
-        var lean = 0.0, middle = 0.0, top = 0.0, lit = 0.0, waves = 0.0, wide = 0.0, shut = 0.0
+        var lean = 0.0, middle = 0.0, top = 0.0, lit = 0.0, waves = 0.0, wide = 0.0, shut = 0.0, phones = 0.0
         static func of(_ m: Mood) -> Pose {
             switch m {
             case .scan: Pose(top: 70, waves: 1)
             case .caught: Pose(lean: 6, lit: 1, waves: 1, wide: 1)
             case .live: Pose(lean: 4, lit: 0.8, waves: 1)
+            case .playback: Pose(lean: -4, top: 70, phones: 1)
             case .stop: Pose(lean: -30, middle: 100, top: 85, shut: 1)
             }
         }
@@ -60,7 +63,7 @@ struct RabbitView: View {
             let s = 1 + 2.2 * pow(f - 1, 3) + 1.2 * pow(f - 1, 2), e = f * f * (3 - 2 * f)
             func m(_ x: Double, _ y: Double, _ k: Double) -> Double { x + (y - x) * k }
             return Pose(lean: m(a.lean, b.lean, s), middle: m(a.middle, b.middle, s), top: m(a.top, b.top, s),
-                        lit: m(a.lit, b.lit, e), waves: m(a.waves, b.waves, e), wide: m(a.wide, b.wide, e), shut: m(a.shut, b.shut, e))
+                        lit: m(a.lit, b.lit, e), waves: m(a.waves, b.waves, e), wide: m(a.wide, b.wide, e), shut: m(a.shut, b.shut, e), phones: m(a.phones, b.phones, e))
         }
     }
 
@@ -89,6 +92,8 @@ struct RabbitView: View {
     static let cream = Color(red: 0.95, green: 0.93, blue: 0.9)
     private static let ink = Color(red: 0.12, green: 0.12, blue: 0.12)
     private static let amber = Color(red: 1, green: 0.78, blue: 0.24)
+    /// The nose's colour, for the headphones.
+    private static let coral = Color(red: 0.98, green: 0.44, blue: 0.39)
 
     // MARK: Drawing
 
@@ -104,7 +109,7 @@ struct RabbitView: View {
         }
         let since = now.timeIntervalSince(hopped)
         let hop = still || since > 0.35 ? 0 : sin(.pi * since / 0.35) * (mood == .caught ? 70 : 40)
-        let period = mood == .caught ? 1.1 : 2.6
+        let period = mood == .caught ? 1.1 : mood == .playback ? 0.9 : 2.6
         // The waves of the icon stay while it scans; when something is heard they pulse, slowly while listening live.
         func pulse(_ shift: Double) -> Double {
             if still || mood == .scan { return 1 }
@@ -116,6 +121,10 @@ struct RabbitView: View {
         // The square shown: the rabbit and its waves, with the head down to the bottom edge.
         let k = size.width / 984
         c.scaleBy(x: k, y: k); c.translateBy(x: -20, y: -40 - hop)
+        // With headphones on it sways a little to what it hears.
+        if p.phones > 0.01, !still {
+            c.translateBy(x: 512, y: 1_000); c.rotate(by: .degrees(3 * p.phones * sin(2 * .pi * t / 1.8))); c.translateBy(x: -512, y: -1_000)
+        }
 
         for ear in Self.ears {
             var e = c
@@ -142,6 +151,31 @@ struct RabbitView: View {
         }
         c.draw(Image(nsImage: Self.head.image), in: Self.head.rect)
         eyes(c, p, look)
+        if p.phones > 0.01 { phones(c, p.phones, pulse) }
+    }
+
+    /// A band over the head, between the ears, and a cup on each side where its widest, with sound coming out.
+    private func phones(_ c: GraphicsContext, _ on: Double, _ pulse: (Double) -> Double) {
+        // The band follows an ellipse just above the head, from the top of one cup to the other. It comes down from above.
+        let drop = 120 * (1 - on), centre = CGPoint(x: 507, y: 836 - drop)
+        var band = Path()
+        band.addLines(stride(from: 198.0, through: 342, by: 3).map { a in
+            CGPoint(x: centre.x + 301 * cos(a * .pi / 180), y: centre.y + 280 * sin(a * .pi / 180))
+        })
+        c.stroke(band, with: .color(Self.coral.opacity(on)), style: StrokeStyle(lineWidth: 34, lineCap: .round, lineJoin: .round))
+        for (x, side) in [(206.0, -1.0), (808.0, 1.0)] {
+            let cup = CGRect(x: x - 52, y: centre.y - 92, width: 104, height: 184)
+            c.fill(Path(roundedRect: cup, cornerRadius: 48), with: .color(Self.coral.opacity(on)))
+            // The cushion against the head.
+            let pad = CGRect(x: side < 0 ? cup.maxX - 30 : cup.minX + 4, y: cup.minY + 26, width: 26, height: cup.height - 52)
+            c.fill(Path(roundedRect: pad, cornerRadius: 13), with: .color(Self.ink.opacity(0.75 * on)))
+            for (radius, width, shift) in [(112.0, 26.0, 0.0), (168.0, 30.0, 0.25)] {
+                var arc = Path()
+                // Aimed a little upward, away from the rounded corners.
+                arc.addRelativeArc(center: CGPoint(x: x, y: centre.y), radius: radius, startAngle: .degrees(side < 0 ? 165 : -55), delta: .degrees(70))
+                c.stroke(arc, with: .color(wave.opacity(on * pulse(shift))), style: StrokeStyle(lineWidth: width, lineCap: .round))
+            }
+        }
     }
 
     /// The eyes of the icon: a bar for the lid with half a pupil under it. Wide open, the bar goes up and the pupils are
@@ -173,10 +207,12 @@ struct RabbitView: View {
 }
 
 extension AppModel {
-    /// What the rabbit does: it sleeps while the receiver is stopped or paused, listens when somebody listens live, puts
-    /// its ears out while a signal is recorded, followed or read, and otherwise looks around.
+    /// What the rabbit does: it puts headphones on while a recording plays, sleeps while the receiver is stopped or paused,
+    /// listens when somebody listens live, puts its ears out while a signal is recorded, followed or read, and otherwise
+    /// looks around.
     var rabbitMood: RabbitView.Mood {
-        switch mode {
+        if let playing, playing != .live { return .playback }
+        return switch mode {
         case .off, .paused: .stop
         case .live: .live
         case .scanning:
