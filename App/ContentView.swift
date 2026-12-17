@@ -130,15 +130,19 @@ private struct LawNotice: View {
 private struct StatusLine: View {
     @Environment(AppModel.self) private var model
     @AppStorage("statusSkin") private var skin = StatusSkin.plain
+    @AppStorage("rabbit") private var showsRabbit = true
     var body: some View {
-        Group {
-            switch skin {
-            case .plain: PlainStatus()
-            case .amber: RadioDisplay(look: .amber)
-            case .glow: RadioDisplay(look: .glow)
+        HStack(spacing: 8) {
+            if showsRabbit { RabbitView(mood: model.rabbitMood, dial: model.dial).frame(width: 32, height: 32).shadow(color: .black.opacity(0.18), radius: 0.6, y: 0.4).padding(.leading, skin == .plain ? 4 : 0) }
+            Group {
+                switch skin {
+                case .plain: PlainStatus()
+                case .amber: RadioDisplay(look: .amber)
+                case .glow: RadioDisplay(look: .glow)
+                }
             }
+            .help(model.modeDetail).accessibilityElement(children: .combine)
         }
-        .help(model.modeDetail).accessibilityElement(children: .combine)
     }
 }
 

@@ -36,6 +36,7 @@ private extension View {
 private struct GeneralSettings: View {
     @Environment(AppModel.self) private var model
     @AppStorage("statusSkin") private var skin = StatusSkin.plain
+    @AppStorage("rabbit") private var showsRabbit = true
     var body: some View {
         @Bindable var model = model
         Form {
@@ -46,11 +47,12 @@ private struct GeneralSettings: View {
             }
             Section {
                 Picker("Status at the top", selection: $skin) { ForEach(StatusSkin.allCases) { Text($0.title).tag($0) } }
+                Toggle("The rabbit beside it", isOn: $showsRabbit)
             } header: { Text("Look") } footer: {
-                Text("Each shows what the receiver does, the frequency and how strong the signal is: a bar for every 3 dB above the noise. The amber and the glowing one look like the display of a radio of the nineties, with lights for scanning, busy or stopped and for how it is heard.")
+                Text("Each shows what the receiver does, the frequency and how strong the signal is: a bar for every 3 dB above the noise. The amber and the glowing one look like the display of a radio of the nineties, with lights for scanning, busy or stopped and for how it is heard. The rabbit looks around while the receiver scans and hops each time it moves on, puts its ears out when it hears something, and sleeps when the receiver stops. With Reduce Motion on in System Settings, it keeps still.")
             }
         }
-        .settingsPane(height: 340)
+        .settingsPane(height: 400)
     }
 }
 
