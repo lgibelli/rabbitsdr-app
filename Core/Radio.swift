@@ -201,7 +201,7 @@ final class DemoSource: RadioSource {
         .init(hz: 6_070_000, mode: .am, level: -50, tone: 523), .init(hz: 7_074_000, mode: .usb, level: -70, tone: 0, data: .ft8), .init(hz: 7_078_000, mode: .usb, level: -72, tone: 0, data: .js8),
         .init(hz: 7_125_000, mode: .lsb, level: -65, tone: 900, every: 20, lasts: 12), .init(hz: 9_420_000, mode: .am, level: -55, tone: 392),
         .init(hz: 14_250_000, mode: .usb, level: -68, tone: 800, every: 15, lasts: 10), .init(hz: 14_074_000, mode: .usb, level: -72, tone: 0, data: .ft8), .init(hz: 14_095_600, mode: .usb, level: -84, tone: 0, data: .wspr),
-        .init(hz: 14_070_000, mode: .usb, level: -74, tone: 0, data: .psk), .init(hz: 14_083_000, mode: .usb, level: -72, tone: 0, data: .rtty),
+        .init(hz: 14_070_000, mode: .usb, level: -74, tone: 0, data: .psk), .init(hz: 14_083_000, mode: .usb, level: -72, tone: 0, data: .rtty), .init(hz: 3_571_500, mode: .usb, level: -76, tone: 0, data: .olivia),
         .init(hz: 14_230_000, mode: .usb, level: -70, tone: 0, data: .picture), .init(hz: 7_878_100, mode: .usb, level: -66, tone: 0, data: .map), .init(hz: 144_800_000, mode: .nfm, level: -68, tone: 0, data: .packet), .init(hz: 77_500, mode: .cw, level: -60, tone: 0, data: .clock), .init(hz: 9_996_000, mode: .cw, level: -66, tone: 0, data: .pulses),
         .init(hz: 88_500_000, mode: .wfm, level: -48, tone: 440, name: "DEMO ONE", text: "This station is made up", about: .init(type: 1, elsewhere: [91.8e6, 95.3e6, 101.7e6])), .init(hz: 91_200_000, mode: .wfm, level: -55, tone: 587, name: "Atlas FM", text: "Still not a real station", about: .init(type: 24)),
         .init(hz: 99_800_000, mode: .wfm, level: -40, tone: 659, name: "Fake Hit", text: "Now playing: a sine wave", about: .init(type: 10, elsewhere: [89.4e6])), .init(hz: 104_400_000, mode: .wfm, level: -52, tone: 494, name: "NoRadio", about: .init(type: 9, traffic: .distantPast)),
@@ -365,7 +365,7 @@ final class DemoSource: RadioSource {
 
 /// Digital transmissions for the demo. Callsigns starting with Q belong to no country, and the positions are in the empty ocean at 0° north, 0° east.
 enum DemoData: Equatable {
-    case ft8, js8, wspr, psk, rtty, picture, map, packet, clock, pulses, dmr, dstar
+    case ft8, js8, wspr, psk, rtty, olivia, picture, map, packet, clock, pulses, dmr, dstar
     case beacon(bearing: Double)
     case teletype(Teletype.Kind)
     /// An airliner is sent the weather at an airport that doesn't exist.
@@ -402,6 +402,14 @@ enum DemoData: Equatable {
         case .rtty:
             let k = Int(utc * 2_000 / 22) % Self.contest.count
             return Self.contest[k].map { (1, 2 * .pi * (1_200 + ($0 ? 85 : -85))) } ?? (0, 0)
+        case .olivia:
+            var t = utc.truncatingRemainder(dividingBy: Self.night.reduce(12) { $0 + $1.seconds + 6 })
+            for n in Self.night {
+                guard t >= 0 else { break }        // the pause before this one
+                if t < n.seconds { return (1, 2 * .pi * (1_400 + n.tone(t))) }
+                t -= n.seconds + 6
+            }
+            return (0, 0)
         case .picture:
             let p = Self.card
             return Self.pick(p, utc.truncatingRemainder(dividingBy: 50) * Self.rate)
@@ -483,6 +491,15 @@ enum DemoData: Equatable {
         "Q1DEM de Q8VOX Q8VOX  Hello and thanks for the call! Your signal is 599. My name is Vera and I live on a raft, locator JJ22. The neighbours are very quiet. How copy? Q1DEM de Q8VOX k\n",
         "Q8VOX de Q1DEM  All copied, Vera, 599 as well. I type with two fingers, and the cat helps. Weather here: wet below, dry above. 73 and good luck with the raft! Q8VOX de Q1DEM sk\n",
     ].map { (PSK31.seconds($0), PSK31.levels($0)) }
+    /// Both begin with the tune that says what comes.
+    private static let night: [(seconds: Double, tone: (Double) -> Double)] = [
+        "CQ CQ de Q6YET Q6YET pse k", "Q6YET de Q2TOY  The noise here is louder than I am. Can you still read me? Q6YET de Q2TOY k",
+    ].map { text in
+        let f = Olivia.Format(tones: 8, width: 250), tune = RSID.tones(69), tones = Olivia.tones(text, f), begin = Double(tune.count) / RSID.baud
+        return (begin + Double(tones.count) / f.baud, { t in
+            t < begin ? (Double(tune[min(tune.count - 1, Int(t * RSID.baud))]) - 7.5) * RSID.baud : (Double(tones[min(tones.count - 1, Int((t - begin) * f.baud))]) - 3.5) * f.baud
+        })
+    }
     /// Nothing is sent in between.
     private static let contest: [Bool?] = ["\nCQ TEST DE Q4FUN Q4FUN CQ\n", "\nQ4FUN DE Q3NOT Q3NOT\n", "\nQ3NOT DE Q4FUN 599 042 042\n", "\nQ4FUN DE Q3NOT TU 599 001 001\n"].flatMap { text -> [Bool?] in
         let idle = [Bool?](repeating: true, count: 60)

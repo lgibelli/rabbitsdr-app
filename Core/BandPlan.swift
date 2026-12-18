@@ -151,9 +151,9 @@ enum BandPlan {
         /// Drawn line by line.
         var isMap: Bool { name.hasPrefix("Weather maps") }
         /// Texts that the app can read, so it needs to keep no sound.
-        var isText: Bool { teletype != nil || ["FT8", "FT4", "JS8", "WSPR", "PSK31", "RTTY", "APRS", "ACARS", "packet"].contains { name.contains($0) } }
+        var isText: Bool { teletype != nil || ["FT8", "FT4", "JS8", "WSPR", "PSK31", "RTTY", "Olivia", "APRS", "ACARS", "packet"].contains { name.contains($0) } }
         /// Where people type to each other.
-        var isTyping: Bool { name == "PSK31" || name == "RTTY" }
+        var isTyping: Bool { ["PSK31", "RTTY", "Olivia"].contains(name) }
         /// Machines talking to machines.
         var isData: Bool { category.isData || ["ACARS", "AIS", "VDL2"].contains { name.contains($0) } }
     }
@@ -185,12 +185,17 @@ enum BandPlan {
             Landmark(hz: $0.0 * 1e3, name: "Submarine radio, \($0.1)", category: .other, mode: .cw, width: 120)
         } +
         digital("WSPR", .usb, 1.8366, 3.5686, 5.2872, 5.3647, 7.0386, 10.1387, 14.0956, 18.1046, 21.0946, 24.9246, 28.1246, 50.293, 144.489)
+        // Calls are made around 1.4 kHz higher, beside FT8 or PSK31, so these come first. On 30 m that is within the piece of PSK31,
+        // and on 160 m where Morse from far away is.
+        + digital("Olivia", .usb, 3.5715, 7.0715, 14.0715, 21.0715, 28.1215)
         + digital("FT8", .usb, 1.840, 3.573, 5.357, 7.074, 10.136, 14.074, 18.100, 21.074, 24.915, 28.074, 144.174)
         + digital("FT4", .usb, 10.140, 14.080, 18.104, 21.140, 24.919, 28.180)
         // JS8Call's own; on 17 m and 60 m it shares FT4's and FT8's.
         + digital("JS8", .usb, 1.842, 3.578, 7.078, 10.130, 14.078, 21.078, 24.922, 28.078, 50.318, 144.178)
         + digital("PSK31", .usb, 3.580, 7.040, 10.142, 14.070, 21.070, 28.120)
         + digital("RTTY", .usb, 3.583, 3.5857, 7.043, 10.1445, 14.083, 14.0857, 14.0884, 18.107, 21.083, 21.0857, 21.0884, 28.083, 28.0857)
+        // Here FT8 and JS8 use the same frequencies, and much more often.
+        + digital("Olivia", .usb, 18.1015, 24.9215)
         + [490_000, 518_000].map { Landmark(hz: $0, name: "NAVTEX, safety messages for ships", category: .digital, mode: .cw, width: 300) }
         + [147_300, 4_583_000, 7_646_000, 10_100_800, 11_039_000, 14_467_300].map { Landmark(hz: $0, name: "Teletype, German weather service", category: .digital, mode: .cw, width: 300) }
         // White is 425 Hz above the published frequency and black 425 Hz below, which a radio for voices turns into a tone if it's tuned 1.9 kHz lower.
@@ -236,6 +241,8 @@ enum BandPlan {
             switch $0.mode {
             // All of WSPR happens in 200 Hz.
             case .usb where $0.name == "WSPR": abs(hz - $0.hz) <= 60 || abs(hz - $0.hz - 1_500) <= 200
+            // Beside the calls there may be voices, or FT8.
+            case .usb where $0.name == "Olivia": abs(hz - $0.hz - 1_400) <= 400
             case .usb: hz >= $0.hz - 100 && hz <= $0.hz + $0.width
             case .lsb: hz <= $0.hz + 100 && hz >= $0.hz - $0.width
             default: abs(hz - $0.hz) <= $0.width
