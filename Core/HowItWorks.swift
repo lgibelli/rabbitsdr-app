@@ -34,6 +34,7 @@ struct HowItWorks: Equatable {
         case .teletype: return teletype
         case .psk: return psk31
         case .rtty: return rtty
+        case .olivia: return olivia
         case nil: return of(s)
         }
     }
@@ -55,6 +56,7 @@ struct HowItWorks: Equatable {
         if name == "WSPR" { return wspr }
         if name == "PSK31" { return psk31 }
         if name == "RTTY" { return rtty }
+        if name == "Olivia" { return olivia }
         if name.contains("SSTV") { return sstv }
         if mark?.isMap == true { return weatherMap }
         if name.contains("ACARS") { return acars }
@@ -203,6 +205,22 @@ struct HowItWorks: Equatable {
         Each letter begins with a step of the lower tone, then come five steps that say which letter it is, and one and a half of the upper tone, in which the machine had time to get ready for the next. Five steps make only 32 patterns, too few for letters and figures. So two of them mean “figures from now on” and “letters again”. If that one gets lost, “TOO” turns into “599”.
         """,
         reading: "The app looks for two tones at the right distance that take turns, and then for the rhythm of seven and a half steps. It weighs all letters of the last seconds together, so it notices when a change between figures and letters was lost. What isn’t certain appears as a low line.")
+    static let olivia = HowItWorks(name: "Olivia, typing through the noise", kind: "4 to 32 tones, one at a time",
+        idea: """
+        Olivia is for writing to each other when hardly anything gets through. One of several tones sounds at a time, so by ear it’s a wandering tune. The usual kind has 8 tones within 250 Hz and plays 31 of them a second. Others have 4 to 32 tones and take up to 1,000 Hz.
+
+        What makes it sturdy is how widely each letter is spread. A letter needs only 7 bits, but 64 are sent for it, one in each of 64 tones in a row. Several letters travel in the same tones at once. The patterns of any two letters differ in at least 32 of the 64 places, so even if 15 of them arrive wrong, the right letter is still the nearest one.
+
+        The price is speed: with 8 tones it’s three letters every two seconds, slower than most people type. Pawel Jalocha, SP9VRC, invented it.
+        """,
+        reading: "The app tries every frequency in the 3 kHz it hears, and every moment at which a letter could have begun. Each time it compares the last 64 tones with the patterns of all 128 letters. Only where both are right does one pattern stand out from the others. The letters that were sent together appear together, once all of their tones have come.")
+    static let rsid = HowItWorks(name: "RSID, a signature tune", kind: "15 tones in 1.4 seconds that name what follows",
+        idea: """
+        Amateurs have invented dozens of ways to send text, and many of them sound alike. So some programs play a short tune first. It’s always 15 tones long, each tone has one of 16 pitches, and every way of sending has a tune of its own. Whoever knows the tunes knows what comes next, and on exactly which frequency.
+
+        They are made with the mathematics that also repairs scratches on a CD, the Reed-Solomon code, which gives RSID its name. Any two tunes differ in at least 13 of their 15 tones, so one is still recognised when a few tones get lost. Patrick Lindecker, F6CTE, invented it in 2006.
+        """,
+        reading: "Where people type to each other, the app listens for these tunes all the time, and hears them down to about 15 dB below the noise. At least 11 of the 15 tones have to be right. If the app can read what was announced, it begins at that place. If it can’t, it says what it was.")
     static let packet = HowItWorks(name: "Packet radio and APRS", kind: "Two tones on narrow FM, 1,200 bits a second",
         idea: "A message is packed like a letter: who it’s from, who it’s for, the text, and a checksum. The bits become two tones, 1,200 and 2,200 Hz, as in old telephone modems. What counts is whether the tone changes or stays.\n\nAPRS is its best-known use. Stations send their position, the weather or a short message, and relays on hills repeat it so that it gets further.",
         reading: "The app follows the changes between the tones, finds where each packet begins and ends, and works out the checksum. If it doesn’t fit, the packet is thrown away.")
@@ -417,7 +435,7 @@ struct HowItWorks: Equatable {
         ("Aircraft and ships", [planes, airband, airport, acars, airportWeather, vor, landing, beacon, ships, navtex]),
         ("Phones", [masts]),
         ("Satellites and pictures", [orbits, weatherSatellite, sstv, weatherMap]),
-        ("Messages and data", [ft8, ft4, js8, wspr, psk31, rtty, packet, teletype, navy, unread]),
+        ("Messages and data", [ft8, ft4, js8, wspr, psk31, rtty, olivia, rsid, packet, teletype, navy, unread]),
         ("Beacons and clocks", [dcf77, rwm, clock, standard, beaconProject]),
         ("Around the house", [thermometer, tyre, remote]),
     ]

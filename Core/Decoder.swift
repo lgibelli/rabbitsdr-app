@@ -2,7 +2,7 @@ import Foundation
 
 /// One message received in a digital mode.
 struct Message: Identifiable, Codable, Equatable {
-    enum Kind: String, Codable { case ft8 = "FT8", ft4 = "FT4", js8 = "JS8", wspr = "WSPR", aprs = "APRS", packet = "Packet", acars = "ACARS", navtex = "NAVTEX", teletype = "Teletype", psk = "PSK31", rtty = "RTTY" }
+    enum Kind: String, Codable { case ft8 = "FT8", ft4 = "FT4", js8 = "JS8", wspr = "WSPR", aprs = "APRS", packet = "Packet", acars = "ACARS", navtex = "NAVTEX", teletype = "Teletype", psk = "PSK31", rtty = "RTTY", olivia = "Olivia" }
     var id = UUID()
     var time: Date
     var hz: Double
@@ -13,6 +13,11 @@ struct Message: Identifiable, Codable, Equatable {
     /// As WSJT-X reports it for FT8, FT4 and WSPR: compared with all the noise in 2,500 Hz.
     var snr: Float?
     var latitude: Double?, longitude: Double?
+}
+
+extension Message.Kind {
+    /// What people type to each other, as they type it.
+    var isTyped: Bool { self == .psk || self == .rtty || self == .olivia }
 }
 
 extension Message {
@@ -39,7 +44,7 @@ extension Message {
             let about: [(String, String)] = [("FQ", "Forecast for the sea"), ("W", "Weather warning"), ("F", "Weather forecast"), ("SM", "Measurements from weather stations"), ("SI", "Measurements from weather stations"),
                                              ("SS", "Measurements from ships and buoys"), ("SN", "Measurements from weather stations"), ("SX", "Weather report"), ("S", "Measurements"), ("N", "Notice"), ("A", "Description of the weather")]
             return about.first { from.hasPrefix($0.0) }?.1 ?? "From the weather service"
-        case .psk, .rtty: return spoken.map { $0.from + " " + $0.says + Self.whence($0.from, nil) } ?? "Typed by somebody, but it isn’t clear who"
+        case .psk, .rtty, .olivia: return spoken.map { $0.from + " " + $0.says + Self.whence($0.from, nil) } ?? "Typed by somebody, but it isn’t clear who"
         }
     }
 
@@ -55,12 +60,12 @@ extension Message {
         }
     }
 
-    /// Who sends a message in FT8, FT4, WSPR, PSK31 or RTTY, and what: the rest of a sentence that begins with the call sign.
+    /// Who sends a message in FT8, FT4, WSPR, PSK31, RTTY or Olivia, and what: the rest of a sentence that begins with the call sign.
     var spoken: (from: String, says: String, square: String?)? {
         if kind == .js8 { return JS8Messages.spoken(self) }
         var w = text.split(separator: " ").map(String.init)
         if kind == .wspr { return w.last.flatMap(Int.init).map { (w[0], "sends with " + WSPR.power($0), w.count > 2 ? w[1] : nil) } }
-        if kind == .psk || kind == .rtty { return from.map { f in (f, to.map { "writes to " + $0 } ?? (w.contains { $0.uppercased() == "CQ" } ? "calls anyone" : "writes"), Typing.square(text)) } }
+        if kind.isTyped { return from.map { f in (f, to.map { "writes to " + $0 } ?? (w.contains { $0.uppercased() == "CQ" } ? "calls anyone" : "writes"), Typing.square(text)) } }
         let square = w.last.flatMap { Locator.isSquare($0) ? $0 : nil }
         if square != nil { w.removeLast() }
         if w.first == "CQ" {
@@ -80,7 +85,7 @@ extension Message {
     }
 
     /// Longer than one line, so it needs a place of its own.
-    var isLong: Bool { isBulletin || kind == .psk || kind == .rtty }
+    var isLong: Bool { isBulletin || kind.isTyped }
     var isBulletin: Bool { kind == .navtex || kind == .teletype }
     /// For lists, where a message has only one line.
     var line: String { isLong ? text.onOneLine : [from, text].compactMap { $0 }.joined(separator: ": ") }
@@ -153,7 +158,11 @@ enum Decoders {
                 if live || mark?.name == "FT4" { out.append(FT8(four: true, dial: s.hz, emit: emit)) }
                 if live || mark?.name == "JS8" { out.append(JS8Reader(dial: s.hz, emit: emit)) }
             }
-            if mark?.isTyping == true || live && band?.category == .ham && mark?.isText != true { out.append(TypingReader(dial: s.hz, isLower: s.mode == .lsb, emit: emit)) }
+            if mark?.isTyping == true || live && band?.category == .ham && mark?.isText != true {
+                // The scanner listens to all the known places around it at once, and some of them overlap.
+                let below = live ? nil : BandPlan.landmarks.first { $0.isTyping && $0.mode == s.mode && (1...2_000).contains(s.hz - $0.hz) }
+                out.append(TypingReader(dial: s.hz, isLower: s.mode == .lsb, above: below?.hz, emit: emit))
+            }
             if live || out.isEmpty && band?.category == .ham { out.append(SSTV(emit: emit)) }
             // Other weather services send maps as well. Away from the known places it waits for the tone at the beginning.
             if live, s.mode == .usb, s.hz < 30e6 { out.append(Fax(joins: false, emit: emit)) }

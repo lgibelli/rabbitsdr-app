@@ -566,6 +566,30 @@
           ]
         },
         {
+          "idea" : "Olivia is for writing to each other when hardly anything gets through. One of several tones sounds at a time, so by ear it’s a wandering tune. The usual kind has 8 tones within 250 Hz and plays 31 of them a second. Others have 4 to 32 tones and take up to 1,000 Hz.\n\nWhat makes it sturdy is how widely each letter is spread. A letter needs only 7 bits, but 64 are sent for it, one in each of 64 tones in a row. Several letters travel in the same tones at once. The patterns of any two letters differ in at least 32 of the 64 places, so even if 15 of them arrive wrong, the right letter is still the nearest one.\n\nThe price is speed: with 8 tones it’s three letters every two seconds, slower than most people type. Pawel Jalocha, SP9VRC, invented it.",
+          "kind" : "4 to 32 tones, one at a time",
+          "more" : "",
+          "name" : "Olivia, typing through the noise",
+          "reading" : "The app tries every frequency in the 3 kHz it hears, and every moment at which a letter could have begun. Each time it compares the last 64 tones with the patterns of all 128 letters. Only where both are right does one pattern stand out from the others. The letters that were sent together appear together, once all of their tones have come.",
+          "readingTitle" : "How the app reads it",
+          "slug" : "olivia-typing-through-the-noise",
+          "table" : [
+
+          ]
+        },
+        {
+          "idea" : "Amateurs have invented dozens of ways to send text, and many of them sound alike. So some programs play a short tune first. It’s always 15 tones long, each tone has one of 16 pitches, and every way of sending has a tune of its own. Whoever knows the tunes knows what comes next, and on exactly which frequency.\n\nThey are made with the mathematics that also repairs scratches on a CD, the Reed-Solomon code, which gives RSID its name. Any two tunes differ in at least 13 of their 15 tones, so one is still recognised when a few tones get lost. Patrick Lindecker, F6CTE, invented it in 2006.",
+          "kind" : "15 tones in 1.4 seconds that name what follows",
+          "more" : "",
+          "name" : "RSID, a signature tune",
+          "reading" : "Where people type to each other, the app listens for these tunes all the time, and hears them down to about 15 dB below the noise. At least 11 of the 15 tones have to be right. If the app can read what was announced, it begins at that place. If it can’t, it says what it was.",
+          "readingTitle" : "How the app reads it",
+          "slug" : "rsid-a-signature-tune",
+          "table" : [
+
+          ]
+        },
+        {
           "idea" : "A message is packed like a letter: who it’s from, who it’s for, the text, and a checksum. The bits become two tones, 1,200 and 2,200 Hz, as in old telephone modems. What counts is whether the tone changes or stays.\n\nAPRS is its best-known use. Stations send their position, the weather or a short message, and relays on hills repeat it so that it gets further.",
           "kind" : "Two tones on narrow FM, 1,200 bits a second",
           "more" : "",

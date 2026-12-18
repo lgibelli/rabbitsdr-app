@@ -150,7 +150,7 @@ final class TypingTests: XCTestCase {
 
     /// The whole way, from the antenna socket of the demo to the message.
     func testTheDemoTypes() {
-        for (hz, data, wanted) in [(14_070_000.0, DemoData.psk, "and the cat helps"), (14_083_000, .rtty, "Q3NOT DE Q4FUN 599 042 042")] {
+        for (hz, data, wanted) in [(14_070_000.0, DemoData.psk, "and the cat helps"), (14_083_000, .rtty, "Q3NOT DE Q4FUN 599 042 042"), (3_571_500, .olivia, "CQ CQ de Q6YET Q6YET pse k")] {
             var got: [Message] = [], phase = 0.0; let lock = NSLock()
             let reader = TypingReader(dial: hz) { if case .message(let m) = $0 { lock.withLock { got.append(m) } } }
             let d = Demodulator(mode: .usb, offset: -100_000), up = Mixer(shift: 100_000, rate: Rate.radio), begin = 1_780_000_000.0

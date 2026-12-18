@@ -56,10 +56,14 @@ enum Typing {
 
     /// Stands above what each station is typing right now.
     static func heading(_ hz: Double, _ kind: Message.Kind) -> String { megahertz(hz) + ", " + kind.rawValue + "\n" }
+    private static let announced = ", announced by RSID"
+    /// What to say about a tune whose mode the app can't read.
+    static func announcement(_ name: String, _ hz: Double) -> String { megahertz(hz) + ", " + name + announced + "\nSomebody is about to send in this mode. The app knows its tune, but can’t read it." }
+
     /// Whether this is such a text. FT8 and others only give the last message, which has its own list.
     static func isLive(_ text: String) -> Bool {
         let line = text.prefix { $0 != "\n" }
-        return line.count < text.count && [Message.Kind.psk, .rtty].contains { line.hasSuffix(" MHz, " + $0.rawValue) }
+        return line.count < text.count && ([Message.Kind.psk, .rtty, .olivia].contains { line.hasSuffix(" MHz, " + $0.rawValue) } || line.contains(" MHz, ") && line.hasSuffix(announced))
     }
 
     /// Nil if it's too little to be worth a message, or no text at all.
@@ -119,10 +123,10 @@ enum Typing {
     }
 }
 
-/// Finds everybody who types in the 3 kHz of one sideband channel, and reads all of them at once.
+/// Finds everybody who types in the 3 kHz of one sideband channel, in PSK31, RTTY or Olivia, and reads all of them at once.
 final class TypingReader: Decoder {
     private static let rate = 12_000.0, chunk = 13_200      // can be divided by what both kinds need
-    private static let range = 165.0...2_835
+    private let range: ClosedRange<Double>
     private final class Station {
         let kind: Message.Kind
         var psk: PSK31.Channel?, rtty: TeletypeReader?
@@ -143,8 +147,18 @@ final class TypingReader: Decoder {
     private var fresh: [Float] = [], last = Date(), busy = false, shown: String?, active = false
     // Only used on the queue.
     private var sound: [Float] = [], end = 0.0, searched = 0.0, stations: [Station] = [], vain: [(tone: Double, until: Double)] = []
+    private let olivia: Olivia.Band
+    private var said: [ObjectIdentifier: [Olivia.Letter]] = [:]
+    private let tunes: RSID.Listener
+    private var announced: [(name: String, tone: Double, time: Double)] = []
 
-    init(dial: Double, isLower: Bool = false, emit: @escaping (Decoded) -> Void) { self.dial = dial; side = isLower ? -1 : 1; self.emit = emit }
+    /// `above` is the dial of another reader, if one listens a little lower and hears the lowest part of this channel already.
+    init(dial: Double, isLower: Bool = false, above: Double? = nil, emit: @escaping (Decoded) -> Void) {
+        self.dial = dial; side = isLower ? -1 : 1; self.emit = emit
+        let shift = above.map { dial - $0 } ?? 3_000
+        func rest(_ low: Double, _ high: Double) -> ClosedRange<Double> { max(low, high - shift)...high }
+        range = rest(165, 2_835); olivia = Olivia.Band(rate: Self.rate, in: rest(300, 2_700)); tunes = RSID.Listener(rate: Self.rate, in: rest(200, 2_800))
+    }
 
     /// What is being typed right now, for somebody who is listening. Each station has a heading with its frequency.
     var text: String? { lock.withLock { shown } }
@@ -174,6 +188,7 @@ final class TypingReader: Decoder {
         defer { lock.withLock { busy = false } }
         sound += new; end += Double(new.count) / Self.rate
         for s in stations { feed(s, new, now) }
+        hearOlivia(new, now, isOver: isOver)
         if end - searched > 4 || isOver, end > 5, Double(sound.count) / Self.rate > 2 { searched = end; search(now) }
         sound.removeFirst(max(0, sound.count / 1_320 - 91) * 1_320)         // ten seconds
         for s in stations { tell(s, now, isOver: isOver) }
@@ -192,9 +207,39 @@ final class TypingReader: Decoder {
             let teletype = s.rtty?.text?.components(separatedBy: "\n").filter { $0.contains { $0 != "_" && $0 != " " } }.joined(separator: "\n")
             guard let text = teletype ?? (isText(s.over) ? Typing.tidy(String(s.over.map(\.character))) : nil) else { return nil }
             return Typing.heading(dial + side * s.hz, s.kind) + text.suffix(1_200)
-        }
-        lock.withLock { shown = lines.isEmpty ? nil : lines.joined(separator: "\n\n"); active = stations.contains { end - $0.heard(end) < ($0.rtty == nil ? 5 : 9) && ($0.rtty != nil || isText($0.over)) } }
+        } + olivia.stations.filter { end - $0.heard < 20 }.compactMap { s -> String? in
+            guard let all = said[ObjectIdentifier(s)], !all.isEmpty else { return nil }
+            return Typing.heading(dial + side * s.hz, .olivia) + Typing.tidy(String(all.map(\.character))).suffix(1_200)
+        } + announced.map { Typing.announcement($0.name, dial + side * $0.tone) }
+        let writes = olivia.stations.contains { !$0.isOver }
+        lock.withLock { shown = lines.isEmpty ? nil : lines.joined(separator: "\n\n"); active = writes || stations.contains { end - $0.heard(end) < ($0.rtty == nil ? 5 : 9) && ($0.rtty != nil || isText($0.over)) } }
     }
+
+    private func hearOlivia(_ new: [Float], _ now: Date, isOver: Bool) {
+        olivia.process(new)
+        // Whoever is announced is read from the end of the tune on, which is in the sound already. When that was is only known roughly.
+        for t in tunes.process(new) {
+            announced.removeAll { abs($0.tone - t.hz) < 100 }
+            guard let name = RSID.names[t.number] else { continue }
+            if let f = RSID.olivia[t.number].map({ Olivia.Format(tones: $0.tones, width: $0.width) }) {
+                let old = since(max(t.end - 0.3, end - Double(sound.count) / Self.rate))
+                olivia.expect(f, at: t.hz, old, from: end - Double(old.count) / Self.rate)
+            } else if !Self.readable.contains(name) { announced.append((name, t.hz, t.end)) }
+        }
+        announced.removeAll { end - $0.time > 60 }
+        for s in olivia.stations {
+            let id = ObjectIdentifier(s)
+            said[id, default: []] += s.letters; s.letters = []
+            guard let letters = said[id], s.isOver || isOver || letters.count > 4_000 else { continue }
+            said[id] = nil
+            guard let first = letters.first, let m = Typing.message(String(letters.map(\.character)), .olivia, at: now.addingTimeInterval(first.time - end), hz: dial + side * s.hz), Typing.isLanguage(m.text) else { continue }
+            emit(.message(m))
+        }
+        olivia.clean(at: end)
+        let known = Set(olivia.stations.map(ObjectIdentifier.init)); said = said.filter { known.contains($0.key) }
+    }
+    /// Modes whose tune needs no explanation, because what follows gets read anyway.
+    private static let readable: Set<String> = ["BPSK31", "RTTY 45", "Morse code", "SSTV"]
 
     private func feed(_ s: Station, _ x: [Float], _ now: Date) {
         if let c = s.psk {
@@ -225,13 +270,13 @@ final class TypingReader: Decoder {
             tell(s, now, isOver: true); stations.remove(at: i)
             return max(from, heard)
         }
-        for tone in PSK31.find(recent, rate: Self.rate, in: Self.range) where stations.count < 40 {
+        for tone in PSK31.find(recent, rate: Self.rate, in: range) where stations.count < 40 {
             // Next to a strong station there are faint echoes of it.
             guard !stations.contains(where: { s in s.psk.map { end - $0.turned < 2 && (20..<45).contains(abs(s.hz - tone)) } ?? false }), let start = begin(tone) else { continue }
             let s = Station(tone, start, psk: PSK31.Channel(hz: tone, rate: Self.rate, time: start))
             feed(s, since(start), now); stations.append(s)
         }
-        let pairs = Typing.pairs(recent, rate: Self.rate, in: 250...2_750)
+        let pairs = Typing.pairs(recent, rate: Self.rate, in: max(250, range.lowerBound)...2_750)
         for tone in pairs.best where stations.count(where: { $0.rtty != nil }) < 8 && !vain.contains(where: { abs($0.tone - tone) < 40 }) {
             let start: Double
             if let i = stations.firstIndex(where: { $0.rtty != nil && abs($0.tone - tone) < 130 }) {
