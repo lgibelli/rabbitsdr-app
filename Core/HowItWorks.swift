@@ -35,6 +35,7 @@ struct HowItWorks: Equatable {
         case .psk: return psk31
         case .rtty: return rtty
         case .olivia: return olivia
+        case .mfsk: return mfsk
         case nil: return of(s)
         }
     }
@@ -214,6 +215,15 @@ struct HowItWorks: Equatable {
         The price is speed: with 8 tones it’s three letters every two seconds, slower than most people type. Pawel Jalocha, SP9VRC, invented it.
         """,
         reading: "The app tries every frequency in the 3 kHz it hears, and every moment at which a letter could have begun. Each time it compares the last 64 tones with the patterns of all 128 letters. Only where both are right does one pattern stand out from the others. The letters that were sent together appear together, once all of their tones have come.")
+    static let mfsk = HowItWorks(name: "MFSK, an organ that types", kind: "16 tones, one at a time",
+        idea: """
+        MFSK is for typing to each other over long distances. One of 16 tones sounds at a time, so it’s a little like an organ looking for its tune. MFSK16 plays 16 of them a second and takes about 300 Hz, MFSK32 is twice as fast and twice as wide.
+
+        Short waves often arrive on several paths at once, a little late or shifted against each other. That spoils signals like PSK31, whose phase has to be right. Here the receiver only needs to hear which tone is the loudest, and long tones leave time for the echoes to die away.
+
+        Against crackles and short fades, every bit is sent as two, each a mixture of seven bits in a row, and the four bits of one tone come from moments up to two seconds apart. If a few tones are lost, the gaps are spread so thinly that the rest is enough to fill them. Murray Greenman, ZL1BPU, and Nino Porcino, IZ8BLY, invented it in 2000.
+        """,
+        reading: "The app looks for places where one of 16 tones stands out at every step. There it searches for the text that fits all the tones best, with the method Andrew Viterbi found in 1967. Some text fits even noise a little, so only one that fits almost perfectly counts. The letters come about four seconds late in MFSK16 and two in MFSK32, because their bits are so far apart. MFSK8, which is slower and has 32 tones, is read once RSID has announced it.")
     static let rsid = HowItWorks(name: "RSID, a signature tune", kind: "15 tones in 1.4 seconds that name what follows",
         idea: """
         Amateurs have invented dozens of ways to send text, and many of them sound alike. So some programs play a short tune first. It’s always 15 tones long, each tone has one of 16 pitches, and every way of sending has a tune of its own. Whoever knows the tunes knows what comes next, and on exactly which frequency.
@@ -435,7 +445,7 @@ struct HowItWorks: Equatable {
         ("Aircraft and ships", [planes, airband, airport, acars, airportWeather, vor, landing, beacon, ships, navtex]),
         ("Phones", [masts]),
         ("Satellites and pictures", [orbits, weatherSatellite, sstv, weatherMap]),
-        ("Messages and data", [ft8, ft4, js8, wspr, psk31, rtty, olivia, rsid, packet, teletype, navy, unread]),
+        ("Messages and data", [ft8, ft4, js8, wspr, psk31, rtty, olivia, mfsk, rsid, packet, teletype, navy, unread]),
         ("Beacons and clocks", [dcf77, rwm, clock, standard, beaconProject]),
         ("Around the house", [thermometer, tyre, remote]),
     ]

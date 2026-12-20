@@ -2,7 +2,7 @@ import Foundation
 
 /// One message received in a digital mode.
 struct Message: Identifiable, Codable, Equatable {
-    enum Kind: String, Codable { case ft8 = "FT8", ft4 = "FT4", js8 = "JS8", wspr = "WSPR", aprs = "APRS", packet = "Packet", acars = "ACARS", navtex = "NAVTEX", teletype = "Teletype", psk = "PSK31", rtty = "RTTY", olivia = "Olivia" }
+    enum Kind: String, Codable { case ft8 = "FT8", ft4 = "FT4", js8 = "JS8", wspr = "WSPR", aprs = "APRS", packet = "Packet", acars = "ACARS", navtex = "NAVTEX", teletype = "Teletype", psk = "PSK31", rtty = "RTTY", olivia = "Olivia", mfsk = "MFSK" }
     var id = UUID()
     var time: Date
     var hz: Double
@@ -17,7 +17,7 @@ struct Message: Identifiable, Codable, Equatable {
 
 extension Message.Kind {
     /// What people type to each other, as they type it.
-    var isTyped: Bool { self == .psk || self == .rtty || self == .olivia }
+    var isTyped: Bool { self == .psk || self == .rtty || self == .olivia || self == .mfsk }
 }
 
 extension Message {
@@ -44,7 +44,7 @@ extension Message {
             let about: [(String, String)] = [("FQ", "Forecast for the sea"), ("W", "Weather warning"), ("F", "Weather forecast"), ("SM", "Measurements from weather stations"), ("SI", "Measurements from weather stations"),
                                              ("SS", "Measurements from ships and buoys"), ("SN", "Measurements from weather stations"), ("SX", "Weather report"), ("S", "Measurements"), ("N", "Notice"), ("A", "Description of the weather")]
             return about.first { from.hasPrefix($0.0) }?.1 ?? "From the weather service"
-        case .psk, .rtty, .olivia: return spoken.map { $0.from + " " + $0.says + Self.whence($0.from, nil) } ?? "Typed by somebody, but it isn’t clear who"
+        case .psk, .rtty, .olivia, .mfsk: return spoken.map { $0.from + " " + $0.says + Self.whence($0.from, nil) } ?? "Typed by somebody, but it isn’t clear who"
         }
     }
 
@@ -60,7 +60,7 @@ extension Message {
         }
     }
 
-    /// Who sends a message in FT8, FT4, WSPR, PSK31, RTTY or Olivia, and what: the rest of a sentence that begins with the call sign.
+    /// Who sends a message in FT8, FT4, WSPR, PSK31, RTTY, Olivia or MFSK, and what: the rest of a sentence that begins with the call sign.
     var spoken: (from: String, says: String, square: String?)? {
         if kind == .js8 { return JS8Messages.spoken(self) }
         var w = text.split(separator: " ").map(String.init)

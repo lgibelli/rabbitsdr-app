@@ -21,8 +21,9 @@ enum Olivia {
     private static let key: UInt64 = 0xE257_E6D0_2915_74EC
     private static func isTurned(_ letter: Int, _ step: Int) -> Bool { key >> UInt64((step + 13 * letter) % 64) & 1 == 1 }
 
-    struct Letter { let character: Character, time: Double, quality: Float }
-    final class Station {
+    typealias Letter = Typing.Letter
+    final class Station: TypingStation {
+        let kind = Message.Kind.olivia
         let format: Format, hz: Double, start: Double
         fileprivate let place: Int, slot: Int
         fileprivate(set) var heard: Double, isOver = false
@@ -171,12 +172,13 @@ enum Olivia {
     }
 
     /// Reads all the usual kinds at once, and others once they are announced.
-    final class Band {
+    final class Band: TypingBand {
         private var receivers: [Receiver]
         private let rate: Double
         init(rate: Double, in range: ClosedRange<Double>) { self.rate = rate; receivers = usual.map { Receiver($0, rate: rate, in: range) } }
 
         var stations: [Station] { receivers.flatMap(\.stations).filter { !$0.isEcho } }
+        var everybody: [TypingStation] { stations }
         func process(_ sound: [Float]) {
             let all = receivers; DispatchQueue.concurrentPerform(iterations: all.count) { all[$0].process(sound) }
             // At the same speed, one kind looks a little like another. Where two overlap, the one that fits better is right.

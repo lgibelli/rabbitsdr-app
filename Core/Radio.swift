@@ -201,7 +201,7 @@ final class DemoSource: RadioSource {
         .init(hz: 6_070_000, mode: .am, level: -50, tone: 523), .init(hz: 7_074_000, mode: .usb, level: -70, tone: 0, data: .ft8), .init(hz: 7_078_000, mode: .usb, level: -72, tone: 0, data: .js8),
         .init(hz: 7_125_000, mode: .lsb, level: -65, tone: 900, every: 20, lasts: 12), .init(hz: 9_420_000, mode: .am, level: -55, tone: 392),
         .init(hz: 14_250_000, mode: .usb, level: -68, tone: 800, every: 15, lasts: 10), .init(hz: 14_074_000, mode: .usb, level: -72, tone: 0, data: .ft8), .init(hz: 14_095_600, mode: .usb, level: -84, tone: 0, data: .wspr),
-        .init(hz: 14_070_000, mode: .usb, level: -74, tone: 0, data: .psk), .init(hz: 14_083_000, mode: .usb, level: -72, tone: 0, data: .rtty), .init(hz: 3_571_500, mode: .usb, level: -76, tone: 0, data: .olivia),
+        .init(hz: 14_070_000, mode: .usb, level: -74, tone: 0, data: .psk), .init(hz: 14_083_000, mode: .usb, level: -72, tone: 0, data: .rtty), .init(hz: 3_571_500, mode: .usb, level: -76, tone: 0, data: .olivia), .init(hz: 10_142_000, mode: .usb, level: -74, tone: 0, data: .mfsk),
         .init(hz: 14_230_000, mode: .usb, level: -70, tone: 0, data: .picture), .init(hz: 7_878_100, mode: .usb, level: -66, tone: 0, data: .map), .init(hz: 144_800_000, mode: .nfm, level: -68, tone: 0, data: .packet), .init(hz: 77_500, mode: .cw, level: -60, tone: 0, data: .clock), .init(hz: 9_996_000, mode: .cw, level: -66, tone: 0, data: .pulses),
         .init(hz: 88_500_000, mode: .wfm, level: -48, tone: 440, name: "DEMO ONE", text: "This station is made up", about: .init(type: 1, elsewhere: [91.8e6, 95.3e6, 101.7e6])), .init(hz: 91_200_000, mode: .wfm, level: -55, tone: 587, name: "Atlas FM", text: "Still not a real station", about: .init(type: 24)),
         .init(hz: 99_800_000, mode: .wfm, level: -40, tone: 659, name: "Fake Hit", text: "Now playing: a sine wave", about: .init(type: 10, elsewhere: [89.4e6])), .init(hz: 104_400_000, mode: .wfm, level: -52, tone: 494, name: "NoRadio", about: .init(type: 9, traffic: .distantPast)),
@@ -365,7 +365,7 @@ final class DemoSource: RadioSource {
 
 /// Digital transmissions for the demo. Callsigns starting with Q belong to no country, and the positions are in the empty ocean at 0° north, 0° east.
 enum DemoData: Equatable {
-    case ft8, js8, wspr, psk, rtty, olivia, picture, map, packet, clock, pulses, dmr, dstar
+    case ft8, js8, wspr, psk, rtty, olivia, mfsk, picture, map, packet, clock, pulses, dmr, dstar
     case beacon(bearing: Double)
     case teletype(Teletype.Kind)
     /// An airliner is sent the weather at an airport that doesn't exist.
@@ -408,6 +408,14 @@ enum DemoData: Equatable {
                 guard t >= 0 else { break }        // the pause before this one
                 if t < n.seconds { return (1, 2 * .pi * (1_400 + n.tone(t))) }
                 t -= n.seconds + 6
+            }
+            return (0, 0)
+        case .mfsk:
+            let f = MFSK.usual[0]; var t = utc.truncatingRemainder(dividingBy: Self.organ.reduce(4) { $0 + Double($1.count) / f.baud + 9 })
+            for tones in Self.organ {
+                guard t >= 0 else { break }
+                if Int(t * f.baud) < tones.count { return (1, 2 * .pi * (1_500 - f.width / 2 + Double(tones[Int(t * f.baud)]) * f.baud)) }
+                t -= Double(tones.count) / f.baud + 9
             }
             return (0, 0)
         case .picture:
@@ -500,6 +508,9 @@ enum DemoData: Equatable {
             t < begin ? (Double(tune[min(tune.count - 1, Int(t * RSID.baud))]) - 7.5) * RSID.baud : (Double(tones[min(tones.count - 1, Int((t - begin) * f.baud))]) - 3.5) * f.baud
         })
     }
+    private static let organ = [
+        "CQ CQ CQ de Q5TRY Q5TRY Q5TRY pse k", "Q5TRY de Q9NIL  Good evening! You sound like an organ that has lost its tune, but every letter is here. Q5TRY de Q9NIL k",
+    ].map { MFSK.tones($0, MFSK.usual[0]) }
     /// Nothing is sent in between.
     private static let contest: [Bool?] = ["\nCQ TEST DE Q4FUN Q4FUN CQ\n", "\nQ4FUN DE Q3NOT Q3NOT\n", "\nQ3NOT DE Q4FUN 599 042 042\n", "\nQ4FUN DE Q3NOT TU 599 001 001\n"].flatMap { text -> [Bool?] in
         let idle = [Bool?](repeating: true, count: 60)
