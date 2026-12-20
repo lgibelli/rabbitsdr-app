@@ -13,6 +13,7 @@ final class HellTests: TypingCase {
         "V": "10001 10001 01010 01010 00100", "W": "10001 10001 10101 11011 10001", "X": "10001 01010 00100 01010 10001",
         "Y": "10001 01010 00100 00100 00100", "Z": "11111 00010 00100 01000 11111", ".": "00000 00000 00000 00000 00100",
         "1": "00100 01100 00100 00100 01110", "2": "11110 00001 01110 10000 11111", "3": "11110 00001 00110 00001 11110",
+        "7": "11111 00001 00010 00100 00100", "8": "01110 10001 01110 10001 01110",
     ]
     /// Columns from the bottom to the top, 14 half dots each. One dot stays empty below and above, and two columns after each letter.
     private static func ink(_ text: String) -> [[Bool]] {
@@ -60,6 +61,31 @@ final class HellTests: TypingCase {
             XCTAssertGreaterThan(likeness(g, ink), 0.75, "\(off)"); XCTAssertEqual(g.columns.count, ink.count, accuracy: 30)
             let edges = g.columns.suffix(300).map { $0[0] + $0[1] + $0[26] + $0[27] }.reduce(0, +) / 1_200; XCTAssertLessThan(edges, 0.12, "the edges stay white")
         }
+    }
+    /// The columns of somebody else begin at another moment, the frequency is never quite the same, and the first letters are the call sign.
+    func testAnAnswerIsDrawnFromItsFirstLetter() {
+        let one = Self.ink("Q8VOX DE Q1DEM THE WEATHER IS FINE HERE AND THE SEA IS CALM PSE K"), two = Self.ink("Q1DEM DE Q8VOX THANKS FOR THE REPORT IT IS RAINING HERE BUT THE FISH LIKE IT K")
+        for (snr, pause, off, level, least) in [(20.0, 2.03, 12.0, Float(1), Float(0.9)), (20, 2.03, 15, 0.316, 0.88), (0, 4.03, -14, 1, 0.88), (-6, 13.06, 9, 1, 0.82)] {
+            let a = Hell.sound(one, hz: 1_300, rate: rate), b = Hell.sound(two, hz: 1_300 + off, rate: rate).map { $0 * level }, got = stations(noisy(silence(2) + a + silence(pause) + b + silence(20), snr, like: a)).sorted { $0.start < $1.start }
+            XCTAssertEqual(got.count, 2, "\(snr) dB, \(pause) s"); guard got.count == 2 else { continue }
+            XCTAssertGreaterThan(likeness(got[0], one), least, "\(snr) dB"); XCTAssertGreaterThan(likeness(got[1], two), least, "\(snr) dB"); XCTAssertEqual(got[1].start, 2 + Double(a.count) / rate + pause, accuracy: 0.6)
+        }
+    }
+    /// After a pause that's too little to tell who sends it, and it was cut off.
+    func testAShortEndingOrAnswerIsKept() {
+        let one = Self.ink("Q8VOX DE Q1DEM THE WEATHER IS FINE HERE AND THE SEA IS CALM"), begin = 2 + Double(one.count) / Hell.speed
+        for (word, pause, isSame, snr) in [("K", 1.3, true, 20.0), ("PSE K", 3, true, 0), ("73 K", 8, true, 6), ("K", 3, false, 20), ("PSE K", 8, false, 6), ("THE SEA K", 3, false, 0)] {
+            let w = Self.ink(word), blank = [[Bool]](repeating: [Bool](repeating: false, count: 14), count: Int(pause * Hell.speed)), then = begin + (isSame ? Double(blank.count) / Hell.speed : pause), end = then + Double(w.count) / Hell.speed
+            let s = isSame ? Hell.sound(one + blank + w, hz: 1_300, rate: rate) : Hell.sound(one, hz: 1_300, rate: rate) + silence(pause) + Hell.sound(w, hz: 1_311, rate: rate), all = stations(noisy(silence(2) + s + silence(25), snr, like: s))
+            let drawn = all.reduce(0) { n, g in n + g.columns.indices.count { i in let t = g.start + Double(i) / Hell.speed; return t > then - 0.2 && t < end + 0.2 && g.columns[i].max()! > 0.5 } }
+            XCTAssertEqual(drawn, w.count { $0.contains(true) }, accuracy: 1 + w.count / 6, "\(word) after \(pause) s, \(isSame ? "the same" : "somebody else")"); XCTAssertEqual(all.map { $0.start + $0.seconds }.max() ?? 0, end, accuracy: 0.6, word)
+        }
+    }
+    func testWhoeverThinksOrFadesStaysOnOneStrip() {
+        let one = Self.ink("CQ CQ DE Q1DEM THE WEATHER IS FINE HERE "), two = Self.ink("AND THE SEA IS CALM HOW DO YOU READ ME PSE K"), pause = [[Bool]](repeating: [Bool](repeating: false, count: 14), count: 105)
+        let all = one + pause + two, s = Hell.sound(all, hz: 1_100, rate: rate), got = stations(noisy(silence(1) + s + silence(20), 6, like: s)); XCTAssertEqual(got.count, 1); if let g = got.first { XCTAssertGreaterThan(likeness(g, all), 0.85) }
+        let long = one + two, f = Hell.sound(long, hz: 1_100, rate: rate).enumerated().map { $0.element * Float(pow(10, -0.3 * (1 - cos(2 * .pi * Double($0.offset) / rate / 6)))) }      // 12 dB up and down, every 6 seconds
+        let faded = stations(noisy(silence(1) + f + silence(20), 6, like: f)); XCTAssertEqual(faded.count, 1); if let g = faded.first { XCTAssertGreaterThan(likeness(g, long), 0.75) }
     }
     func testItComesAsAPictureThatGrows() {
         let s = Hell.sound(Self.ink(text), hz: 1_500, rate: rate), (got, said) = pictures(noisy(silence(1) + s + silence(20), 6, like: s))
