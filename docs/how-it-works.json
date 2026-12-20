@@ -638,6 +638,18 @@
           ]
         },
         {
+          "idea" : "In Throb every letter is a chord. One or two of nine tones swell together and fade again, then comes the next letter, so it sounds as if it were breathing. E is the highest tone alone, T the highest and the lowest together, and a break in typing is the middle tone alone, over and over.\n\nSoft edges keep the signal narrow: all nine tones fit into about 70 Hz, or 140 Hz in the fastest kind. And it’s slow. There is one letter a second, or two, or four. A slow tone lasts longer, so it can be weaker and still be found.\n\nThrobX has eleven tones and always uses two of them. A space has two chords that take turns, so that several in a row can be told apart.\n\nThere are no small letters, and nothing is sent twice, so what gets lost is lost. Lionel Sear, G3PPT, made Throb in 2000 and ThrobX in 2003.",
+          "kind" : "9 or 11 tones, one or two at a time",
+          "more" : "",
+          "name" : "Throb, two tones that swell and fade",
+          "reading" : "The app looks for places where the two strongest of the nine or eleven tones hold nearly everything that can be heard around them, one, two or four times a second. Other signals look like that for a moment as well. So it checks that the sound fades between two letters, because other modes go on there. It reads all the kinds that fit, keeps the one that makes the most sense, and shows it only if there are words. Which tones mean which letter was read from recordings whose text is known. They had letters and digits in them but no signs, so where a sign was sent there is a low line.",
+          "readingTitle" : "How the app reads it",
+          "slug" : "throb-two-tones-that-swell-and-fade",
+          "table" : [
+
+          ]
+        },
+        {
           "idea" : "Other modes send a code for each letter, and the receiver has to know the code. Hellschreiber sends what the letter looks like. Each is drawn in seven narrow columns, from the bottom to the top, and the tone is on wherever there is ink. That makes 17½ columns a second, or two and a half letters.\n\nSo there are no wrong letters. With much noise the paper gets dirty and the letters pale, but eyes are very good at finding letters in a mess.\n\nRudolf Hell patented it in Germany in 1929. Teleprinters were complicated and expensive then, and his receiver had only two moving parts. News agencies used it until the 1980s. It printed the text twice, one line above the other: if the two machines didn’t run at quite the same speed, the text climbed slowly, but one of the two lines could always be read.\n\nHell means bright in German, so some take the name for a description. It was simply his name. Amateurs brought his machines back to life, and today programs do the printing.",
           "kind" : "One tone that draws letters, column by column",
           "more" : "",
