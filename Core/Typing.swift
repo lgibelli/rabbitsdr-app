@@ -10,6 +10,8 @@ protocol TypingStation: AnyObject {
     var isOver: Bool { get }
     /// Whether what was read fits the mode well enough. What it says is looked at besides.
     var isText: Bool { get }
+    /// Who writes to whom, if the mode itself says so and that is certain.
+    var addressed: (from: String, to: String?)? { get }
     /// Everything read since the last time somebody took it away.
     var letters: [Typing.Letter] { get set }
 }
@@ -23,7 +25,10 @@ protocol TypingBand: AnyObject {
     func clean(at now: Double)
 }
 extension TypingBand { func finish() {} }
-extension TypingStation { var isText: Bool { true } }
+extension TypingStation {
+    var isText: Bool { true }
+    var addressed: (from: String, to: String?)? { nil }
+}
 
 /// What radio amateurs type to each other.
 enum Typing {
@@ -149,7 +154,7 @@ enum Typing {
     }
 }
 
-/// Finds everybody who types in the 3 kHz of one sideband channel, in PSK31 and its relatives, RTTY, Olivia, MFSK, THOR or DominoEX, and reads all of them at once.
+/// Finds everybody who types in the 3 kHz of one sideband channel, in PSK31 and its relatives, RTTY, Olivia, MFSK, THOR, DominoEX or FSQ, and reads all of them at once.
 final class TypingReader: Decoder {
     private static let rate = 12_000.0, chunk = 13_200      // can be divided by what both kinds need
     private let range: ClosedRange<Double>
@@ -173,8 +178,8 @@ final class TypingReader: Decoder {
     private var fresh: [Float] = [], last = Date(), busy = false, shown: String?, active = false
     // Only used on the queue.
     private var sound: [Float] = [], end = 0.0, searched = 0.0, stations: [Station] = [], vain: [(tone: Double, until: Double)] = []
-    private let olivia: Olivia.Band, tones: Tones.Band, qpsk: QPSK.Band
-    private var bands: [TypingBand] { [olivia, tones, qpsk] }
+    private let olivia: Olivia.Band, tones: Tones.Band, qpsk: QPSK.Band, fsq: FSQ.Band
+    private var bands: [TypingBand] { [olivia, tones, qpsk, fsq] }
     private var said: [ObjectIdentifier: [Typing.Letter]] = [:]
     private let tunes: RSID.Listener
     private var announced: [(name: String, tone: Double, time: Double)] = []
@@ -184,7 +189,7 @@ final class TypingReader: Decoder {
         self.dial = dial; side = isLower ? -1 : 1; self.emit = emit
         let shift = above.map { dial - $0 } ?? 3_000
         func rest(_ low: Double, _ high: Double) -> ClosedRange<Double> { max(low, high - shift)...high }
-        range = rest(165, 2_835); olivia = Olivia.Band(rate: Self.rate, in: rest(300, 2_700)); tones = Tones.Band(rate: Self.rate, in: rest(300, 2_700)); qpsk = QPSK.Band(rate: Self.rate, in: rest(200, 2_800)); tunes = RSID.Listener(rate: Self.rate, in: rest(200, 2_800))
+        range = rest(165, 2_835); olivia = Olivia.Band(rate: Self.rate, in: rest(300, 2_700)); tones = Tones.Band(rate: Self.rate, in: rest(300, 2_700)); qpsk = QPSK.Band(rate: Self.rate, in: rest(200, 2_800)); fsq = FSQ.Band(rate: Self.rate, in: rest(350, 2_650)); tunes = RSID.Listener(rate: Self.rate, in: rest(200, 2_800))
     }
 
     /// What is being typed right now, for somebody who is listening. Each station has a heading with its frequency.
@@ -245,7 +250,7 @@ final class TypingReader: Decoder {
     private var others: [TypingStation] {
         bands.flatMap(\.everybody).filter { s in
             guard let all = said[ObjectIdentifier(s)], !all.isEmpty else { return false }
-            return s.kind == .olivia || all.count >= 8 && s.isText && Typing.isLanguage(String(all.map(\.character)))
+            return s.kind == .olivia || s.addressed != nil || all.count >= 8 && s.isText && Typing.isLanguage(String(all.map(\.character)))
         }
     }
     private func hearOthers(_ new: [Float], _ now: Date, isOver: Bool) {
@@ -267,7 +272,10 @@ final class TypingReader: Decoder {
             said[id, default: []] += s.letters; s.letters = []
             guard let letters = said[id], s.isOver || isOver || letters.count > 4_000 else { continue }
             said[id] = nil
-            guard s.isText, let first = letters.first, let m = Typing.message(String(letters.map(\.character)), s.kind, at: now.addingTimeInterval(first.time - end), hz: dial + side * s.hz), Typing.isLanguage(m.text) else { continue }
+            guard s.isText, let first = letters.first else { continue }
+            let text = String(letters.map(\.character)), time = now.addingTimeInterval(first.time - end), hz = dial + side * s.hz
+            if let (from, to) = s.addressed { emit(.message(Message(time: time, hz: hz, kind: s.kind, from: from, to: to, text: Typing.tidy(text)))); continue }
+            guard let m = Typing.message(text, s.kind, at: time, hz: hz), Typing.isLanguage(m.text) else { continue }
             emit(.message(m))
         }
         bands.forEach { $0.clean(at: end) }

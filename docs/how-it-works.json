@@ -614,6 +614,18 @@
           ]
         },
         {
+          "idea" : "FSQ is made for chatting on one frequency that everybody in a group listens to, a little like text messages. Somebody types a sentence, and only when it’s finished does it go out as a whole.\n\nIt uses 33 tones, 8.8 Hz apart. As in DominoEX, not the tone itself counts but how far it is from the last one, so it doesn’t matter if a radio is a little off. With 32 possible steps, one is enough for each small letter, the space and the full stop. Capitals, digits and signs take two. That’s why six tones a second or fewer are as fast as most people type.\n\nMost programs put the sender’s call sign before each sentence, and after it two characters calculated from that call sign. If they fit, the beginning was read correctly, and the programs can do things by themselves: show only what is meant for you, answer how well they hear somebody, or pass a message on.\n\nCon Wassilieff, ZL2AFP, and Murray Greenman, ZL1BPU, made FSQ in New Zealand in 2014. The name stands for Fast Simple QSO, and QSO is what amateurs call a conversation.",
+          "kind" : "33 tones, one at a time, and every letter is a step to the next tone",
+          "more" : "",
+          "name" : "FSQ, short sentences to each other",
+          "reading" : "Nobody says how fast they send, so the app doesn’t look for a rhythm. It searches for the line of steady tones that fits best to what it hears, with the method of Andrew Viterbi, and takes every step from one tone to the next as a letter. Only when the two characters after a call sign are right does it show the sentence. So noise never becomes a message, but sentences without a call sign at the beginning are missed.",
+          "readingTitle" : "How the app reads it",
+          "slug" : "fsq-short-sentences-to-each-other",
+          "table" : [
+
+          ]
+        },
+        {
           "idea" : "Amateurs have invented dozens of ways to send text, and many of them sound alike. So some programs play a short tune first. It’s always 15 tones long, each tone has one of 16 pitches, and every way of sending has a tune of its own. Whoever knows the tunes knows what comes next, and on exactly which frequency.\n\nThey are made with the mathematics that also repairs scratches on a CD, the Reed-Solomon code, which gives RSID its name. Any two tunes differ in at least 13 of their 15 tones, so one is still recognised when a few tones get lost. Patrick Lindecker, F6CTE, invented it in 2006.",
           "kind" : "15 tones in 1.4 seconds that name what follows",
           "more" : "",
