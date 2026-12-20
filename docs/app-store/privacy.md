@@ -10,7 +10,7 @@ The text for sdrspy.com/privacy, which the App Store needs as the privacy policy
 
 ### What stays on your Mac
 
-Everything the app receives stays on your Mac: recordings, the diary, transcripts, the signals it found, the planes, ships and sensors it heard, your bookmarks and your notes. So does your place, if you enter it to see when satellites come over and how far planes are. None of it is ever sent anywhere, with two exceptions that you choose: looking up planes, and finding your town, below.
+Everything the app receives stays on your Mac: recordings, the diary, transcripts, the signals it found, the planes, ships and sensors it heard, the messages and stations from a MeshCore radio if you connect one, your bookmarks and your notes. So does your place, if you enter it to see when satellites come over and how far planes are. None of it is ever sent anywhere, with two exceptions that you choose: looking up planes, and finding your town, below.
 
 Transcripts are made by the speech recogniser of macOS, on your Mac.
 

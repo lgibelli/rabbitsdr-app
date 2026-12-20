@@ -240,6 +240,11 @@ struct Diary {
                 let about = m.from ?? "typing \(Int(m.hz / 100))"
                 guard isNews(.message, about, after: 900, at: now) else { continue }
                 add(Entry(time: m.time, kind: .message, text: "On \(m.kind.rawValue), " + (m.spoken.map { "\(Self.whose($0.from)) \($0.says)" } ?? "somebody writes"), details: "“\(Self.short(m.text.onOneLine))”", hz: m.hz, snr: m.snr, about: about))
+            case .mesh:
+                // What waited in the radio may be days old.
+                let from = m.from ?? "somebody", about = "MeshCore \(from)"
+                guard now.timeIntervalSince(m.time) < 600, isNews(.message, about, after: 900, at: now) else { continue }
+                add(Entry(time: m.time, kind: .message, text: "On MeshCore, \(from) writes " + (m.to.map { "on \($0)" } ?? "to your radio"), details: "“\(Self.short(m.text.onOneLine))”", hz: m.hz, snr: m.snr, about: about))
             case .navtex, .teletype:
                 add(Entry(time: m.time, kind: .message, text: "\(m.kind == .navtex ? "Ships were told" : "The German weather service sent"): \(m.meaning)", details: Self.short(m.text.onOneLine), hz: m.hz, snr: m.snr, about: m.id.uuidString))
             }

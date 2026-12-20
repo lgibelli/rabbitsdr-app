@@ -18,7 +18,7 @@ enum Locator {
 extension Message {
     /// The radio amateurs in a message, as QRZ.com knows them. Aircraft, ships and weather services aren't among them.
     var calls: [String] {
-        guard ![.acars, .navtex, .teletype].contains(kind) else { return [] }
+        guard ![.acars, .navtex, .teletype, .mesh].contains(kind) else { return [] }
         let all = [exchange?.from, exchange?.to, from, to].compactMap { $0 }.compactMap(CallSign.base)
         return all.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
     }

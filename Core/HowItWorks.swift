@@ -41,6 +41,7 @@ struct HowItWorks: Equatable {
         case .fsq: return fsq
         case .mt63: return mt63
         case .throb: return throb
+        case .mesh: return meshCore
         case nil: return of(s)
         }
     }
@@ -305,6 +306,15 @@ struct HowItWorks: Equatable {
     static let packet = HowItWorks(name: "Packet radio and APRS", kind: "Two tones on narrow FM, 1,200 bits a second",
         idea: "A message is packed like a letter: who it’s from, who it’s for, the text, and a checksum. The bits become two tones, 1,200 and 2,200 Hz, as in old telephone modems. What counts is whether the tone changes or stays.\n\nAPRS is its best-known use. Stations send their position, the weather or a short message, and relays on hills repeat it so that it gets further.",
         reading: "The app follows the changes between the tones, finds where each packet begins and ends, and works out the checksum. If it doesn’t fit, the packet is thrown away.")
+    static let meshCore = HowItWorks(name: "MeshCore, messages from radio to radio", kind: "Tones that slide, passed on by repeaters",
+        idea: """
+        Small, cheap radios, in a pocket or on a roof, make a network of their own, without the internet and without anybody who runs it. Whoever writes a message sends it to everybody in reach. A repeater that hears it sends it again, and so it goes from hill to hill. Each repeater adds a short mark, so the message shows how many have passed it on.
+
+        The radios speak LoRa. A tone slides up through the whole width of the channel, and when it reaches the top it goes on from the bottom. What counts is where it begins. With 256 places to begin, each slide carries 8 bits and, in a channel 62.5 kHz wide, takes four thousandths of a second. A slide is so unlike noise that it’s found even when the noise is ten times stronger.
+
+        Every message is encrypted, but not every one is secret. The key of the channel Public is published, and the key of a channel such as #boats is made from its name. Anybody can read along there. What somebody writes to one person, only those two can read. Now and then each station announces its name and, if its owner wants, its place. Everybody can read that, and a signature shows that nobody changed it.
+        """,
+        reading: "Receiving LoRa is covered by patents, so the app leaves that to a MeshCore radio on USB, which has a chip made for it. The radio tells the app which messages came in on its channels, which stations announced themselves, and how strong they were. An announcement whose signature doesn’t fit is left out. The app only listens: it never asks the radio to send.\n\nThe strength is that of the last hop. If a message came through repeaters, it tells how well you hear the last of them, not whoever wrote it.")
     static let acars = HowItWorks(name: "ACARS, text messages of airliners", kind: "Two tones on AM, 2,400 bits a second",
         idea: "Airliners and their companies exchange short texts: departure times, weather, reports about the engines. The bits travel as tones of 1,200 and 2,400 Hz on the same kind of AM signal that carries voices. The higher tone means that a bit is the same as the last one, the lower one that it isn’t.\n\nOne message takes less than a second. By ear it’s a short rasp.",
         reading: "The app follows the tones and works out the checksum of the whole message. If it fits, the text is shown with the aircraft and the flight.")
@@ -516,7 +526,7 @@ struct HowItWorks: Equatable {
         ("Aircraft and ships", [planes, airband, airport, acars, airportWeather, vor, landing, beacon, ships, navtex]),
         ("Phones", [masts]),
         ("Satellites and pictures", [orbits, weatherSatellite, sstv, weatherMap]),
-        ("Messages and data", [ft8, ft4, js8, wspr, psk31, qpsk, rtty, olivia, mfsk, thor, fsq, mt63, throb, hell, rsid, packet, teletype, navy, unread]),
+        ("Messages and data", [ft8, ft4, js8, wspr, psk31, qpsk, rtty, olivia, mfsk, thor, fsq, mt63, throb, hell, rsid, packet, meshCore, teletype, navy, unread]),
         ("Beacons and clocks", [dcf77, rwm, clock, standard, beaconProject]),
         ("Around the house", [thermometer, tyre, remote]),
     ]

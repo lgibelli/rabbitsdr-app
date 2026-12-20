@@ -236,6 +236,8 @@ final class AppModel {
     private var loops: LoopStore
     private var store: RecordingStore
     private var mail: MessageStore
+    /// Beside the receiver, if there is one.
+    let mesh = MeshRadio()
     private static let messagesShown = 20_000
     /// Messages are text and take almost no room, so they stay longer than recordings: a busy day is some hundred kilobytes.
     static let messageDays = 90
@@ -262,6 +264,8 @@ final class AppModel {
         speaker.finished = { [unowned self] in MainActor.assumeIsolated { if self.playsAll { self.playNext() } else { self.stopPlaying() } } }
         Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in MainActor.assumeIsolated { if !self.cars.isEmpty { Car.forget(&self.cars) }; self.planeArchive.note(self.crafts(.planes)); self.forgetCrafts(); self.planPasses() } }
         Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { _ in MainActor.assumeIsolated { self.store.tidy(); self.mail.tidy(); self.planeArchive.tidy(); self.updateLists(); self.expectSatellites() } }
+        mesh.received = { [unowned self] in add([$0]); if $1 { messages.sort { $0.time > $1.time } } }
+        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in MainActor.assumeIsolated { self.mesh.look() } }
         loadBookmarks()
         FreshList.folder = home.appending(path: "Lists"); FreshList.forget(unlessFrom: Self.version)
         if CommandLine.arguments.contains("--demo") { start(demo: true) } else { start() }
@@ -273,6 +277,7 @@ final class AppModel {
                 guard let self else { return }
                 self.save()
                 self.diaryStore.flush()
+                self.mesh.save()
                 self.planeArchive.note(self.crafts(.planes), at: Date().addingTimeInterval(PlaneLog.ended))      // the last messages of each
                 self.planeArchive.flush()
                 self.writeHabits()
@@ -408,6 +413,7 @@ final class AppModel {
         mail = MessageStore(folder: place, days: Self.messageDays)
         mail.tidy()
         loadDiary()
+        mesh.begin(demo: demo, folder: place)
         signals = demo ? [] : ((try? JSONDecoder().decode([Signal].self, from: Data(contentsOf: savedSignals))) ?? [])
             .filter { Date().timeIntervalSince($0.lastSeen) < Scanner.patience($0) }
         for i in signals.indices { signals[i].category = .current(signals[i]) }
