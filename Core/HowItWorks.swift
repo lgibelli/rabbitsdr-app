@@ -17,7 +17,7 @@ struct HowItWorks: Equatable {
 
     /// What has been received counts more than what usually is on a frequency.
     static func of(_ s: Signal, read: Message.Kind?, guidance: Guidance?, picture: Picture?) -> HowItWorks {
-        if let picture, s.mode != .lrpt { return picture.mode == Fax.mode ? weatherMap : sstv }
+        if let picture, s.mode != .lrpt { return picture.mode == Fax.mode ? weatherMap : picture.mode == Hell.mode ? hell : sstv }
         switch guidance {
         case .bearing: return vor
         case .landing: return landing
@@ -260,6 +260,17 @@ struct HowItWorks: Equatable {
         Con Wassilieff, ZL2AFP, and Murray Greenman, ZL1BPU, made FSQ in New Zealand in 2014. The name stands for Fast Simple QSO, and QSO is what amateurs call a conversation.
         """,
         reading: "Nobody says how fast they send, so the app doesn’t look for a rhythm. It searches for the line of steady tones that fits best to what it hears, with the method of Andrew Viterbi, and takes every step from one tone to the next as a letter. Only when the two characters after a call sign are right does it show the sentence. So noise never becomes a message, but sentences without a call sign at the beginning are missed.")
+    static let hell = HowItWorks(name: "Hellschreiber", kind: "One tone that draws letters, column by column",
+        idea: """
+        Other modes send a code for each letter, and the receiver has to know the code. Hellschreiber sends what the letter looks like. Each is drawn in seven narrow columns, from the bottom to the top, and the tone is on wherever there is ink. That makes 17½ columns a second, or two and a half letters.
+
+        So there are no wrong letters. With much noise the paper gets dirty and the letters pale, but eyes are very good at finding letters in a mess.
+
+        Rudolf Hell patented it in Germany in 1929. Teleprinters were complicated and expensive then, and his receiver had only two moving parts. News agencies used it until the 1980s. It printed the text twice, one line above the other: if the two machines didn’t run at quite the same speed, the text climbed slowly, but one of the two lines could always be read.
+
+        Hell means bright in German, so some take the name for a description. It was simply his name. Amateurs brought his machines back to life, and today programs do the printing.
+        """,
+        reading: "Above and below the letters, some rows are always empty. The app looks for a tone that is silent 17½ times a second at the same moment, which hardly anything else does, and then knows where the columns begin. It follows them if the sender’s clock is a little fast or slow, so one line is enough. The app doesn’t turn the drawing into text. It shows it to you, with lines broken between the words, and keeps it with the pictures.")
     static let rsid = HowItWorks(name: "RSID, a signature tune", kind: "15 tones in 1.4 seconds that name what follows",
         idea: """
         Amateurs have invented dozens of ways to send text, and many of them sound alike. So some programs play a short tune first. It’s always 15 tones long, each tone has one of 16 pitches, and every way of sending has a tune of its own. Whoever knows the tunes knows what comes next, and on exactly which frequency.
@@ -481,7 +492,7 @@ struct HowItWorks: Equatable {
         ("Aircraft and ships", [planes, airband, airport, acars, airportWeather, vor, landing, beacon, ships, navtex]),
         ("Phones", [masts]),
         ("Satellites and pictures", [orbits, weatherSatellite, sstv, weatherMap]),
-        ("Messages and data", [ft8, ft4, js8, wspr, psk31, qpsk, rtty, olivia, mfsk, thor, fsq, rsid, packet, teletype, navy, unread]),
+        ("Messages and data", [ft8, ft4, js8, wspr, psk31, qpsk, rtty, olivia, mfsk, thor, fsq, hell, rsid, packet, teletype, navy, unread]),
         ("Beacons and clocks", [dcf77, rwm, clock, standard, beaconProject]),
         ("Around the house", [thermometer, tyre, remote]),
     ]

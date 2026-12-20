@@ -917,7 +917,7 @@ final class AppModel {
         case .picture(let p):
             picture = (s.id, s.hz, p, Date())
             if p.progress >= 1 {
-                store.add(Recording(id: p.id, kind: .picture, hz: s.hz, mode: s.mode, name: p.mode == Fax.mode && !s.name.hasPrefix("Weather maps") ? "Weather maps" : s.name.isEmpty ? "Picture" : s.name, band: s.band, category: s.category, start: Date(), seconds: 0, snr: s.snr, text: p.note ?? "Picture in \(p.mode) format"), picture: p)
+                store.add(Recording(id: p.id, kind: .picture, hz: s.hz, mode: s.mode, name: p.mode == Fax.mode && !s.name.hasPrefix("Weather maps") ? "Weather maps" : p.mode == Hell.mode ? Hell.mode : s.name.isEmpty ? "Picture" : s.name, band: s.band, category: s.category, start: Date(), seconds: 0, snr: s.snr, text: p.note ?? "Picture in \(p.mode) format"), picture: p)
             }
         case .guidance(let g): guidance[s.id] = g
         case .clock(let t): clock = (t, Date().timeIntervalSince(t)); tell { $0.heardClock(t, s, at: Date()) }
@@ -937,8 +937,10 @@ final class AppModel {
     /// Messages from around the frequency being listened to.
     func explanation(_ s: Signal) -> HowItWorks {
         if isAirport(s) { return .airport }
-        return .of(s, read: s.id == picked?.id ? messages(around: s).first?.kind : nil, guidance: guidance(s), picture: picture.flatMap { $0.signal == s.id ? $0.picture : nil })
+        return .of(s, read: s.id == picked?.id ? messages(around: s).first?.kind : nil, guidance: guidance(s), picture: drawing(s) ?? picture.flatMap { $0.signal == s.id && $0.picture.mode != Hell.mode ? $0.picture : nil })
     }
+    /// Letters drawn in Hellschreiber. Others type at the same place, so they make room again two minutes after the end.
+    func drawing(_ s: Signal) -> Picture? { picture.flatMap { $0.signal == s.id && $0.picture.mode == Hell.mode && Date().timeIntervalSince($0.at) < 120 ? $0.picture : nil } }
     /// What was measured just now, or else the last time.
     func guidance(_ s: Signal) -> Guidance? { guidance[s.id] ?? s.direction }
     func messages(around s: Signal) -> [Message] {

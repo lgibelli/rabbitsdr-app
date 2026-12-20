@@ -105,7 +105,10 @@ struct DecodedView: View {
     var body: some View {
         let s = signal, live = Self.isLive(s, model), mark = BandPlan.landmark(near: s.hz)
         Group {
-            if live, let p = model.picture, p.signal == s.id { PictureView(picture: p.picture) }
+            if live, let p = model.drawing(s) {
+                VStack(alignment: .leading, spacing: 16) { PictureView(picture: p); if Self.isTyped(s) { TeletypeView(signal: s, isLive: live).id(s.id) } }
+            }
+            else if live, let p = model.picture, p.signal == s.id, p.picture.mode != Hell.mode { PictureView(picture: p.picture) }
             else if let g = model.guidance(s) { GuidanceView(guidance: g, signal: s, isLive: live) }
             else if Self.isNavigation(s) {
                 note(live ? "Measuring your direction" : "Your direction isn’t known yet",
@@ -368,14 +371,16 @@ private struct TeletypeView: View {
 private struct PictureView: View {
     let picture: Picture
     private var isMap: Bool { picture.mode == Fax.mode }
+    private var isDrawn: Bool { picture.mode == Hell.mode }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let image = picture.image { Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit).frame(maxHeight: 420) }
             VStack(alignment: .leading, spacing: 8) {
-                Text(isMap ? picture.progress < 1 ? "Receiving a weather map" : "Weather map received" : picture.progress < 1 ? "Receiving a picture" : "Picture received").font(.title2.weight(.semibold))
+                Text(isMap ? picture.progress < 1 ? "Receiving a weather map" : "Weather map received" : isDrawn ? picture.progress < 1 ? "Somebody is drawing letters" : "Somebody drew letters" : picture.progress < 1 ? "Receiving a picture" : "Picture received").font(.title2.weight(.semibold))
                 // While it arrives, a map is shown at half its size.
-                if !isMap || picture.progress == 1 { Text("\(picture.mode), \(picture.width) by \(picture.height) points").foregroundStyle(.secondary) }
-                if picture.progress < 1, let note = picture.note { HStack { ProgressView().controlSize(.small); Text(note) }; Text(isMap ? "Two lines a second. The map is kept when it’s complete, or when you stop." : "The satellite sends it line by line as it flies. It is kept when the pass is over.").foregroundStyle(.secondary).frame(maxWidth: 300, alignment: .leading) }
+                if isDrawn { Text(Hell.mode).foregroundStyle(.secondary) }
+                else if !isMap || picture.progress == 1 { Text("\(picture.mode), \(picture.width) by \(picture.height) points").foregroundStyle(.secondary) }
+                if picture.progress < 1, let note = picture.note { HStack { ProgressView().controlSize(.small); Text(note) }; Text(isMap ? "Two lines a second. The map is kept when it’s complete, or when you stop." : isDrawn ? "The text comes as a picture of itself, column by column. It is kept when the sender stops." : "The satellite sends it line by line as it flies. It is kept when the pass is over.").foregroundStyle(.secondary).frame(maxWidth: 300, alignment: .leading) }
                 else if picture.progress < 1 { ProgressView(value: picture.progress).frame(width: 220) } else { Text("It is under All recordings, where you can save or share it.").foregroundStyle(.secondary) }
             }
         }

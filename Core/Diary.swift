@@ -262,7 +262,7 @@ struct Diary {
             // Those from before this session were told at the time, or were too long ago.
             guard now.timeIntervalSince(end) < 600 else { continue }
             let text: String
-            if kind == .picture { text = r.name.contains("satellite") ? "A weather satellite sent a picture of the Earth" : r.isMap ? "\(r.name.contains("German") ? "The German" : "A") weather service sent a map to ships" : "Somebody sent a picture" } else {
+            if kind == .picture { text = r.name.contains("satellite") ? "A weather satellite sent a picture of the Earth" : r.isMap ? "\(r.name.contains("German") ? "The German" : "A") weather service sent a map to ships" : r.isDrawn ? "Somebody drew letters in Hellschreiber" : "Somebody sent a picture" } else {
                 let who = [r.station, r.band].compactMap { $0 }.joined(separator: ", ")
                 text = "\(who.isEmpty ? megahertz(r.hz) : who): somebody talked for \(Self.duration(r.seconds))"
             }

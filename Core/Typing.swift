@@ -155,6 +155,7 @@ enum Typing {
 }
 
 /// Finds everybody who types in the 3 kHz of one sideband channel, in PSK31 and its relatives, RTTY, Olivia, MFSK, THOR, DominoEX or FSQ, and reads all of them at once.
+/// Hellschreiber is drawn instead, so that comes as a picture.
 final class TypingReader: Decoder {
     private static let rate = 12_000.0, chunk = 13_200      // can be divided by what both kinds need
     private let range: ClosedRange<Double>
@@ -180,6 +181,8 @@ final class TypingReader: Decoder {
     private var sound: [Float] = [], end = 0.0, searched = 0.0, stations: [Station] = [], vain: [(tone: Double, until: Double)] = []
     private let olivia: Olivia.Band, tones: Tones.Band, qpsk: QPSK.Band, fsq: FSQ.Band
     private var bands: [TypingBand] { [olivia, tones, qpsk, fsq] }
+    private let hell: Hell.Band
+    private var drawn = 0.0
     private var said: [ObjectIdentifier: [Typing.Letter]] = [:]
     private let tunes: RSID.Listener
     private var announced: [(name: String, tone: Double, time: Double)] = []
@@ -189,7 +192,7 @@ final class TypingReader: Decoder {
         self.dial = dial; side = isLower ? -1 : 1; self.emit = emit
         let shift = above.map { dial - $0 } ?? 3_000
         func rest(_ low: Double, _ high: Double) -> ClosedRange<Double> { max(low, high - shift)...high }
-        range = rest(165, 2_835); olivia = Olivia.Band(rate: Self.rate, in: rest(300, 2_700)); tones = Tones.Band(rate: Self.rate, in: rest(300, 2_700)); qpsk = QPSK.Band(rate: Self.rate, in: rest(200, 2_800)); fsq = FSQ.Band(rate: Self.rate, in: rest(350, 2_650)); tunes = RSID.Listener(rate: Self.rate, in: rest(200, 2_800))
+        range = rest(165, 2_835); olivia = Olivia.Band(rate: Self.rate, in: rest(300, 2_700)); tones = Tones.Band(rate: Self.rate, in: rest(300, 2_700)); qpsk = QPSK.Band(rate: Self.rate, in: rest(200, 2_800)); fsq = FSQ.Band(rate: Self.rate, in: rest(350, 2_650)); hell = Hell.Band(rate: Self.rate, in: rest(300, 2_700)); tunes = RSID.Listener(rate: Self.rate, in: rest(200, 2_800))
     }
 
     /// What is being typed right now, for somebody who is listening. Each station has a heading with its frequency.
@@ -221,6 +224,7 @@ final class TypingReader: Decoder {
         sound += new; end += Double(new.count) / Self.rate
         for s in stations { feed(s, new, now) }
         hearOthers(new, now, isOver: isOver)
+        draw(new, isOver: isOver)
         if end - searched > 4 || isOver, end > 5, Double(sound.count) / Self.rate > 2 { searched = end; search(now) }
         sound.removeFirst(max(0, sound.count / 1_320 - 91) * 1_320)         // ten seconds
         for s in stations { tell(s, now, isOver: isOver) }
@@ -242,7 +246,7 @@ final class TypingReader: Decoder {
         } + others.filter { end - $0.heard < 20 }.map { s in
             Typing.heading(dial + side * s.hz, s.kind) + Typing.tidy(String(said[ObjectIdentifier(s)]!.map(\.character))).suffix(1_200)
         } + announced.map { Typing.announcement($0.name, dial + side * $0.tone) }
-        let writes = others.contains { !$0.isOver }
+        let writes = others.contains { !$0.isOver } || hell.stations.contains(where: \.isText)
         lock.withLock { shown = lines.isEmpty ? nil : lines.joined(separator: "\n\n"); active = writes || stations.contains { end - $0.heard(end) < ($0.rtty == nil ? 5 : 9) && ($0.rtty != nil || isText($0.over)) } }
     }
 
@@ -283,6 +287,15 @@ final class TypingReader: Decoder {
     }
     /// Modes whose tune needs no explanation, because what follows gets read anyway.
     private static let readable = Set(["BPSK31", "BPSK63", "BPSK125", "QPSK31", "QPSK63", "QPSK125", "RTTY 45", "Morse code", "SSTV"]).union(Tones.usual.joined().map(\.name))
+
+    /// Everybody's strip of paper is kept once they stop. Until then the longest is shown as it grows.
+    private func draw(_ new: [Float], isOver: Bool) {
+        hell.process(new); if isOver { hell.finish() }
+        func show(_ s: Hell.Station) { emit(.picture(Hell.picture(s, isOver: s.isOver, note: "Drawn on \(megahertz(dial + side * s.hz)) for \(Int(s.seconds)) seconds"))) }
+        for s in hell.stations where s.isOver && s.isText { show(s) }
+        hell.clean()
+        if end - drawn >= 2, let s = hell.stations.filter(\.isText).max(by: { $0.columns.count < $1.columns.count }) { drawn = end; show(s) }
+    }
 
     private func feed(_ s: Station, _ x: [Float], _ now: Date) {
         if let c = s.psk {

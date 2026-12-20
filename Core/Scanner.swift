@@ -361,6 +361,7 @@ final class Scanner {
         case .picture(let p) where p.mode == Fax.mode:
             s.text = p.progress < 1 ? "Receiving a map, \(p.note ?? "")" : p.note
             prove(&s)
+        case .picture(let p) where p.mode == Hell.mode: s.text = p.progress < 1 ? "Somebody is drawing letters in Hellschreiber" : "Somebody drew letters in Hellschreiber"
         case .picture(let p): s.text = p.progress < 1 ? "Receiving a picture, \(p.mode), \(Int(p.progress * 100)) %" : "Sent a picture, \(p.mode)"
         case .guidance(.bearing(let degrees, _, _)): s.text = "You are \(Compass.name(degrees)) of this beacon (\(Int(degrees.rounded()) % 360)°)"; s.name = "VOR beacon"
         case .guidance(.landing(let side, _)): s.text = abs(side) < 0.1 ? "You are on the runway line" : "You are to the \(side < 0 ? "left" : "right") of the runway line"; s.name = "Landing beam (ILS)"
