@@ -63,6 +63,7 @@ Names come from the band plan for Europe (ITU Region 1), so they say what a freq
 | Teletype of the German weather service | The forecasts and measurements as they are sent | Generated signals |
 | Aircraft text messages (ACARS) | The text, with aircraft and flight. Airport weather in them (METAR, SPECI, TAF) group by group in words. | Generated signals, and written reports |
 | Pictures (SSTV) | The picture, line by line: Martin, Scottie, Robot and PD formats | Generated signals and files made by [PySSTV](https://github.com/dnet/pySSTV) |
+| Hellschreiber (Feld-Hell), letters that are drawn | The strip of paper as a picture, with lines broken between the words, down to about 10 dB below the noise | Generated signals, and a sample from the same wiki |
 | Weather maps of the German weather service (short-wave fax) | The map as it is drawn, two lines a second, with what it shows. Also from its middle on, if you tune in late. On other frequencies the app waits for the tone that begins a map. | Generated signals with noise, fading and echoes, and three samples from the same wiki |
 | Weather satellites (Meteor-M, LRPT) | Pictures of the Earth, daylight and infrared, as the satellite passes | Generated signals |
 | Times of their passes | When, how high and in which direction | 35 passes over Berlin compared with [Heavens-Above](https://www.heavens-above.com): times within 5 seconds, heights within 1° |

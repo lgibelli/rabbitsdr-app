@@ -626,6 +626,18 @@
           ]
         },
         {
+          "idea" : "Other modes send a code for each letter, and the receiver has to know the code. Hellschreiber sends what the letter looks like. Each is drawn in seven narrow columns, from the bottom to the top, and the tone is on wherever there is ink. That makes 17½ columns a second, or two and a half letters.\n\nSo there are no wrong letters. With much noise the paper gets dirty and the letters pale, but eyes are very good at finding letters in a mess.\n\nRudolf Hell patented it in Germany in 1929. Teleprinters were complicated and expensive then, and his receiver had only two moving parts. News agencies used it until the 1980s. It printed the text twice, one line above the other: if the two machines didn’t run at quite the same speed, the text climbed slowly, but one of the two lines could always be read.\n\nHell means bright in German, so some take the name for a description. It was simply his name. Amateurs brought his machines back to life, and today programs do the printing.",
+          "kind" : "One tone that draws letters, column by column",
+          "more" : "",
+          "name" : "Hellschreiber",
+          "reading" : "Above and below the letters, some rows are always empty. The app looks for a tone that is silent 17½ times a second at the same moment, which hardly anything else does, and then knows where the columns begin. It follows them if the sender’s clock is a little fast or slow, so one line is enough. The app doesn’t turn the drawing into text. It shows it to you, with lines broken between the words, and keeps it with the pictures.",
+          "readingTitle" : "How the app reads it",
+          "slug" : "hellschreiber",
+          "table" : [
+
+          ]
+        },
+        {
           "idea" : "Amateurs have invented dozens of ways to send text, and many of them sound alike. So some programs play a short tune first. It’s always 15 tones long, each tone has one of 16 pitches, and every way of sending has a tune of its own. Whoever knows the tunes knows what comes next, and on exactly which frequency.\n\nThey are made with the mathematics that also repairs scratches on a CD, the Reed-Solomon code, which gives RSID its name. Any two tunes differ in at least 13 of their 15 tones, so one is still recognised when a few tones get lost. Patrick Lindecker, F6CTE, invented it in 2006.",
           "kind" : "15 tones in 1.4 seconds that name what follows",
           "more" : "",

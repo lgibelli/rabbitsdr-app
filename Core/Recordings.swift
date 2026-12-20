@@ -29,6 +29,8 @@ struct Recording: Identifiable, Codable, Equatable {
     var note: String?
     /// A weather map that came by short-wave fax.
     var isMap: Bool { kind == .picture && name.hasPrefix("Weather maps") }
+    /// Letters somebody drew in Hellschreiber.
+    var isDrawn: Bool { kind == .picture && name == Hell.mode }
     /// The low tone a repeater sent, in hertz.
     var tone: Double?
     /// Pressed on somebody's radio, to control a repeater.

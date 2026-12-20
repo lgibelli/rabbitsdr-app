@@ -51,6 +51,7 @@ final class HowItWorksTests: XCTestCase {
         func picture(_ mode: String) -> Picture { Picture(id: UUID(), mode: mode, width: 1, height: 1, rgb: [0, 0, 0], progress: 1) }
         XCTAssertEqual(HowItWorks.of(s, read: nil, guidance: nil, picture: picture("Robot 36")), .sstv)
         XCTAssertEqual(HowItWorks.of(s, read: nil, guidance: nil, picture: picture(Fax.mode)), .weatherMap)
+        XCTAssertEqual(HowItWorks.of(s, read: nil, guidance: nil, picture: picture(Hell.mode)), .hell)
         XCTAssertEqual(HowItWorks.of(s, read: .aprs, guidance: nil, picture: nil), .packet)
         XCTAssertEqual(HowItWorks.of(s, read: nil, guidance: .landing(0, tones: .zero), picture: nil), .landing)
     }
