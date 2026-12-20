@@ -109,7 +109,7 @@ private struct RecordingSettings: View {
                 }
                 LabeledContent("Other recordings") { Text(size(sizes.other)).monospacedDigit() }
             } header: { Text("Keeping") } footer: {
-                Text("Recordings saved to the library are never deleted automatically. FT8, FT4, JS8, WSPR, PSK31, RTTY, Olivia, MFSK, packet radio, ACARS and teletype are kept as text for \(AppModel.messageDays) days, because they take almost no room. The lines in the diary, also those about planes and ships, are deleted after the same time as the recordings. Cars are never saved.")
+                Text("Recordings saved to the library are never deleted automatically. FT8, FT4, JS8, WSPR, PSK31, RTTY, Olivia, MFSK, THOR, DominoEX, packet radio, ACARS and teletype are kept as text for \(AppModel.messageDays) days, because they take almost no room. The lines in the diary, also those about planes and ships, are deleted after the same time as the recordings. Cars are never saved.")
             }
         }
         .settingsPane(height: 400)

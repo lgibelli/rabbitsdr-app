@@ -10,7 +10,7 @@ final class MFSKTests: TypingCase {
         func moving(_ t: [Int]) -> [Int] { let a = t.firstIndex { $0 != 0 }!, b = t.lastIndex { $0 != 0 }!; return Array(t[a...b]) }
         for f in MFSK.usual { XCTAssertEqual(moving(MFSK.tones(fox, f)), usual, f.name) }
         // With five bits in a tone, a text can begin at any of them, so here the recorded tones themselves are read.
-        let s = MFSK.sound([Int](repeating: 0, count: 8) + slow + [Int](repeating: 0, count: 24), hz: 1_500, MFSK.slow, rate: rate)
+        let s = Tones.sound([Int](repeating: 0, count: 8) + slow + [Int](repeating: 0, count: 24), hz: 1_500, MFSK.slow, rate: rate)
         XCTAssertEqual(read(silence(1) + RSID.sound(60, hz: 1_500, rate: rate) + s + silence(14)).map(\.text), [fox])
     }
     func testTheAlphabet() {

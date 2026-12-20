@@ -36,6 +36,7 @@ struct HowItWorks: Equatable {
         case .rtty: return rtty
         case .olivia: return olivia
         case .mfsk: return mfsk
+        case .thor, .domino: return thor
         case nil: return of(s)
         }
     }
@@ -224,6 +225,17 @@ struct HowItWorks: Equatable {
         Against crackles and short fades, every bit is sent as two, each a mixture of seven bits in a row, and the four bits of one tone come from moments up to two seconds apart. If a few tones are lost, the gaps are spread so thinly that the rest is enough to fill them. Murray Greenman, ZL1BPU, and Nino Porcino, IZ8BLY, invented it in 2000.
         """,
         reading: "The app looks for places where one of 16 tones stands out at every step. There it searches for the text that fits all the tones best, with the method Andrew Viterbi found in 1967. Some text fits even noise a little, so only one that fits almost perfectly counts. The letters come about four seconds late in MFSK16 and two in MFSK32, because their bits are so far apart. MFSK8, which is slower and has 32 tones, is read once RSID has announced it.")
+    static let thor = HowItWorks(name: "THOR and DominoEX, steps instead of tones", kind: "18 tones, one at a time, and only the steps between them count",
+        idea: """
+        MFSK only works if the receiver is tuned to within a few hertz, and stays there. Radios warm up and drift. So these two don’t say anything with the tones themselves, only with the step from one tone to the next. If everything is 50 Hz too high, the steps are still the same, like a song that somebody sings in another key.
+
+        There are 18 tones in a circle, and 16 different steps, enough for four bits each. Every step is made two larger than it has to be, so no tone ever comes twice in a row, nor the one right above it. An echo of the last tone that arrives late is then never mistaken for the next one. That helps most on evenings when short waves come straight down again from high above.
+
+        DominoEX uses the steps for letters directly: one step for e or a space, two for capitals, and three for rare signs. The first step of a letter is always a small one and the others are large, so it’s clear where each letter begins. THOR uses the steps for the same doubled and spread out bits as MFSK, which makes it half as fast, but it can repair what gets lost.
+
+        Steve Olney, VK2ZTO, had the idea of sending steps. Murray Greenman, ZL1BPU, and Con, ZL2AFP, made DominoEX of it in 2004, and Dave Freese, W1HKJ, made THOR.
+        """,
+        reading: "The app looks for places where one of 18 tones stands out, 11, 16 or 22 times a second, and then reads the steps in both ways. In THOR only a text that fits almost perfectly counts. DominoEX has no check for mistakes, but some steps never happen in it: none or just one tone up, and three large ones in a row. Where they do, it’s something else. The letters of THOR 11 come about six seconds late, those of DominoEX almost at once. The slower kinds, with 4, 5 or 8 steps a second, are read once RSID has announced them.")
     static let rsid = HowItWorks(name: "RSID, a signature tune", kind: "15 tones in 1.4 seconds that name what follows",
         idea: """
         Amateurs have invented dozens of ways to send text, and many of them sound alike. So some programs play a short tune first. It’s always 15 tones long, each tone has one of 16 pitches, and every way of sending has a tune of its own. Whoever knows the tunes knows what comes next, and on exactly which frequency.
@@ -445,7 +457,7 @@ struct HowItWorks: Equatable {
         ("Aircraft and ships", [planes, airband, airport, acars, airportWeather, vor, landing, beacon, ships, navtex]),
         ("Phones", [masts]),
         ("Satellites and pictures", [orbits, weatherSatellite, sstv, weatherMap]),
-        ("Messages and data", [ft8, ft4, js8, wspr, psk31, rtty, olivia, mfsk, rsid, packet, teletype, navy, unread]),
+        ("Messages and data", [ft8, ft4, js8, wspr, psk31, rtty, olivia, mfsk, thor, rsid, packet, teletype, navy, unread]),
         ("Beacons and clocks", [dcf77, rwm, clock, standard, beaconProject]),
         ("Around the house", [thermometer, tyre, remote]),
     ]
