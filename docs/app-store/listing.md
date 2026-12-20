@@ -116,7 +116,7 @@ Data not collected. OpenStreetMap, which serves the map pictures, sees the Mac's
 
 > The app needs an Airspy HF+ or RTL-SDR radio receiver connected by USB. Without one, choose Receiver, Open Demo, to see every function with made-up stations. The demo needs no network and no account. At the first start, a note says that the law about listening differs from country to country and asks whether to record conversations. Listen Without Recording is the default; then no sound of a conversation is kept and nothing is transcribed. Recording can be switched on later in Settings.
 >
-> The USB entitlement is for the receiver. The network entitlement is for map pictures from OpenStreetMap, for lists of satellite orbits and beacons from sdrspy.com, or, when that doesn't answer, orbits from celestrak.org, and, when the user turns it on, for the type, route and photo of a plane from adsbdb.com, adsb.lol and Planespotters.net. A town typed in Settings is found with MapKit.
+> The USB entitlement is for the receiver. The serial entitlement is for a MeshCore radio, which some people connect by USB beside it. The app opens no serial port until the user chooses one. The network entitlement is for map pictures from OpenStreetMap, for lists of satellite orbits and beacons from sdrspy.com, or, when that doesn't answer, orbits from celestrak.org, and, when the user turns it on, for the type, route and photo of a plane from adsbdb.com, adsb.lol and Planespotters.net. A town typed in Settings is found with MapKit.
 
 ## Screenshots
 

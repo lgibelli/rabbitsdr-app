@@ -2,7 +2,7 @@ import Foundation
 
 /// One message received in a digital mode.
 struct Message: Identifiable, Codable, Equatable {
-    enum Kind: String, Codable { case ft8 = "FT8", ft4 = "FT4", js8 = "JS8", wspr = "WSPR", aprs = "APRS", packet = "Packet", acars = "ACARS", navtex = "NAVTEX", teletype = "Teletype", psk = "PSK31", psk63 = "PSK63", psk125 = "PSK125", qpsk = "QPSK", rtty = "RTTY", olivia = "Olivia", mfsk = "MFSK", thor = "THOR", domino = "DominoEX", fsq = "FSQ", mt63 = "MT63", throb = "Throb" }
+    enum Kind: String, Codable { case ft8 = "FT8", ft4 = "FT4", js8 = "JS8", wspr = "WSPR", aprs = "APRS", packet = "Packet", acars = "ACARS", navtex = "NAVTEX", teletype = "Teletype", psk = "PSK31", psk63 = "PSK63", psk125 = "PSK125", qpsk = "QPSK", rtty = "RTTY", olivia = "Olivia", mfsk = "MFSK", thor = "THOR", domino = "DominoEX", fsq = "FSQ", mt63 = "MT63", throb = "Throb", mesh = "MeshCore" }
     var id = UUID()
     var time: Date
     var hz: Double
@@ -32,6 +32,7 @@ extension Message {
         case .js8: return spoken.map { "\($0.from) \($0.says)" + Self.whence($0.from, $0.square) } ?? "Text whose sender wasn’t heard"
         case .aprs: return latitude.map { String(format: "At %.3f° %@, %.3f° %@", abs($0), $0 < 0 ? "S" : "N", abs(longitude ?? 0), (longitude ?? 0) < 0 ? "W" : "E") } ?? ""
         case .packet: return to.map { "To \($0)" } ?? ""
+        case .mesh: return to.map { "To everybody on \($0)" } ?? "Only to your radio"
         case .acars: return weather.first.map { $0.summary + (weather.count > 1 ? ", and \(weather.count - 1) more" : "") } ?? "Between an airliner and its company"
         case .navtex:
             guard let from, from.count == 4 else { return "Safety message for ships, its beginning was missed" }
@@ -86,10 +87,10 @@ extension Message {
     }
 
     /// Longer than one line, so it needs a place of its own.
-    var isLong: Bool { isBulletin || kind.isTyped }
+    var isLong: Bool { isBulletin || kind.isTyped || kind == .mesh && text.count > 60 }
     var isBulletin: Bool { kind == .navtex || kind == .teletype }
     /// For lists, where a message has only one line.
-    var line: String { isLong ? text.onOneLine : [from, text].compactMap { $0 }.joined(separator: ": ") }
+    var line: String { isLong && kind != .mesh ? text.onOneLine : [from, text].compactMap { $0 }.joined(separator: ": ") }
 
     /// Safety messages are sent again every few hours, and the weather service sends the same on several frequencies.
     func repeats(_ old: Message) -> Bool {

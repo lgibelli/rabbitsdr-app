@@ -5,7 +5,7 @@ A release is two things made from the same commit:
 - **The download:** the app, signed with a Developer ID, notarized and stapled, in a disk image on a GitHub release.
 - **The App Store build:** the same app, signed for the Mac App Store and uploaded to App Store Connect, which puts it into TestFlight. Review and the store come after that.
 
-Both run in the sandbox with permission for USB and outgoing connections only, and have the same bundle id, so they share their recordings.
+Both run in the sandbox with permission for USB, serial ports and outgoing connections only, and have the same bundle id, so they share their recordings.
 
 ## Each release
 

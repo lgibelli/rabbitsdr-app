@@ -204,22 +204,32 @@ private struct ShipsPage: View {
 
 /// What computers send each other: on a map with who talks to whom, or as signals on the dial.
 private struct DataPage: View {
-    enum Part: String, CaseIterable { case messages = "Messages", signals = "Signals" }
+    enum Part: String, CaseIterable { case messages = "Messages", mesh = "MeshCore", signals = "Signals" }
     @Environment(AppModel.self) private var model
     @AppStorage("dataPart") private var part = Part.messages
     @AppStorage("mapSpan") private var span = MessagesPage.Span.day
+    private func count(_ p: Part) -> Int {
+        switch p {
+        case .messages: model.messages.count { $0.time >= span.start }
+        case .mesh: model.messages.count { $0.kind == .mesh && $0.time >= span.start }
+        case .signals: model.listed(Choice(subject: .data)).count
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            PageHeader(Subject.data.title, "Radio amateurs on FT8, JS8, WSPR, PSK31, RTTY, Olivia, MFSK, THOR, DominoEX, FSQ, MT63, Throb and packet radio, the German weather service, and navies that write to their submarines.", about: .ft8) {
-                PartPicker(part: $part) { $0 == .messages ? model.messages.count { $0.time >= span.start } : model.listed(Choice(subject: .data)).count }
+            PageHeader(Subject.data.title, part == .mesh ? "Small radios that pass each other’s messages on, from pocket to roof to hill. A MeshCore radio of your own listens to them." : "Radio amateurs on FT8, JS8, WSPR, PSK31, RTTY, Olivia, MFSK, THOR, DominoEX, FSQ, MT63, Throb and packet radio, the German weather service, and navies that write to their submarines.", about: part == .mesh ? .meshCore : .ft8) {
+                PartPicker(part: $part, count: count)
             }
             Divider()
-            ReceiverBar(job: .messages)
-            if part == .messages { MessagesPage() } else { SignalsView(Choice(subject: .data)) }
+            // MeshCore has a radio of its own, so the receiver needn't stay for it.
+            switch part {
+            case .mesh: MeshPage()
+            case .messages: VStack(spacing: 0) { ReceiverBar(job: .messages); MessagesPage() }.visits(.messages)
+            case .signals: VStack(spacing: 0) { ReceiverBar(job: .messages); SignalsView(Choice(subject: .data)) }.visits(.messages)
+            }
         }
-        .visits(.messages)
-        .onAppear { if model.arriving?.kind == .message { part = .messages } }
+        .onAppear { if let e = model.arriving, e.kind == .message { part = e.about.hasPrefix("MeshCore ") ? .mesh : .messages } }
     }
 }
 

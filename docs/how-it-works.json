@@ -686,6 +686,18 @@
           ]
         },
         {
+          "idea" : "Small, cheap radios, in a pocket or on a roof, make a network of their own, without the internet and without anybody who runs it. Whoever writes a message sends it to everybody in reach. A repeater that hears it sends it again, and so it goes from hill to hill. Each repeater adds a short mark, so the message shows how many have passed it on.\n\nThe radios speak LoRa. A tone slides up through the whole width of the channel, and when it reaches the top it goes on from the bottom. What counts is where it begins. With 256 places to begin, each slide carries 8 bits and, in a channel 62.5 kHz wide, takes four thousandths of a second. A slide is so unlike noise that it’s found even when the noise is ten times stronger.\n\nEvery message is encrypted, but not every one is secret. The key of the channel Public is published, and the key of a channel such as #boats is made from its name. Anybody can read along there. What somebody writes to one person, only those two can read. Now and then each station announces its name and, if its owner wants, its place. Everybody can read that, and a signature shows that nobody changed it.",
+          "kind" : "Tones that slide, passed on by repeaters",
+          "more" : "",
+          "name" : "MeshCore, messages from radio to radio",
+          "reading" : "Receiving LoRa is covered by patents, so the app leaves that to a MeshCore radio on USB, which has a chip made for it. The radio tells the app which messages came in on its channels, which stations announced themselves, and how strong they were. An announcement whose signature doesn’t fit is left out. The app only listens: it never asks the radio to send.\n\nThe strength is that of the last hop. If a message came through repeaters, it tells how well you hear the last of them, not whoever wrote it.",
+          "readingTitle" : "How the app reads it",
+          "slug" : "meshcore-messages-from-radio-to-radio",
+          "table" : [
+
+          ]
+        },
+        {
           "idea" : "This is how telex machines talked to each other for most of the 20th century. Each letter has five steps, each on one of two tones, with one more step in front and one and a half behind to keep the machines together.\n\nFive steps give only 32 patterns, too few for letters and figures. So one pattern means “letters from here”, and another “figures from here”. If such a sign gets lost, what follows is nonsense.",
           "kind" : "Two tones, 50 steps a second",
           "more" : "",
