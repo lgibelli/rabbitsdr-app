@@ -414,6 +414,32 @@ final class CoreTests: XCTestCase {
         }
     }
 
+    /// Olivia is called right below FT8, and at these moments a click of FT8 reached down to there.
+    func testClicksOfFT8AreNotOlivia() {
+        let hz = 14_074_000.0, centre = Scanner.windows.min { abs($0 - hz) < abs($1 - hz) }!
+        for (epoch, looks) in [(1_800_002_960.0, 24), (1_800_008_880, 4), (1_800_009_255, 48), (1_800_001_855, 28)] {
+            let radio = DemoSource(realtime: false, epoch: Date(timeIntervalSince1970: epoch)); radio.tune(centre)
+            for n in 0..<looks {
+                XCTAssertFalse(detect(centre, radio).contains { $0.name == "Olivia" }, "\(epoch), look \(n)")
+                _ = radio.read()
+            }
+        }
+    }
+    func testOliviaBesideFT8IsFound() {
+        let centre = 14_100_000.0
+        /// Several tones at once look like a station over a while.
+        func found(olivia: Float, ft8: Float) -> Set<Double> {
+            var x = IQ(re: (0..<20 * Rate.block).map { _ in .random(in: -1e-4...1e-4) }, im: (0..<20 * Rate.block).map { _ in .random(in: -1e-4...1e-4) })
+            for (middle, level) in [(14_072_900.0, olivia), (14_075_200, ft8)] where level > 0 { for k in 0..<8 {
+                let w = 2 * Double.pi * (middle - centre + (Double(k) - 3.5) * 31.25) / Rate.radio
+                for i in 0..<x.count { let a = (w * Double(i) + Double(k * k)).truncatingRemainder(dividingBy: 2 * .pi); x.re[i] += level * Float(cos(a)); x.im[i] += level * Float(sin(a)) }
+            } }
+            return Set(Detector(spectrum: Spectrum().power(x), centre: centre).find().map(\.hz).filter { abs($0 - 14_073_000) < 3_000 })
+        }
+        XCTAssertEqual(found(olivia: 1e-4, ft8: 0), [14_071_500]); XCTAssertEqual(found(olivia: 1e-4, ft8: 3e-4), [14_071_500, 14_074_000])
+        XCTAssertEqual(found(olivia: 0, ft8: 3e-4), [14_074_000])
+    }
+
     /// Its 120 kHz of even noise must not be taken for a row of voice channels. The scanner looks for it in another way.
     func testSatelliteIsNotTakenForOtherSignals() {
         let hz = BandPlan.weatherSatellites.max()!

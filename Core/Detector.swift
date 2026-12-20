@@ -345,7 +345,7 @@ struct Detector {
 
     /// Bands without channels: group neighbouring strong bins into one signal.
     private func free(_ band: Band, _ a: Double, _ b: Double) -> [Detection] {
-        var out: [Detection] = []
+        var out: [Detection] = [], bumps: [(from: Double, to: Double, snr: Float)] = [], calls: [Double: Int] = [:]
         var taken = Set<Double>()
         let limit = floor * 8, gap = Int(600 / bin)
         var i = max(0, index(a))
@@ -357,9 +357,11 @@ struct Detector {
             let from = frequency(i), to = frequency(last), top = spectrum[i...last].max()!
             let width = to - from, snr = dB(top / floor), middle = (from + to) / 2
             i = last + 1
+            bumps.append((from, to, snr))
             if let mark = BandPlan.landmark(near: middle) {
                 // A bump in the noise could be anything. The scanner looks for satellites itself, by their structure.
                 if mark.mode == .lrpt { continue }
+                if mark.name == "Olivia", calls[mark.hz].map({ bumps[$0].snr < snr }) ?? true { calls[mark.hz] = bumps.count - 1 }
                 if taken.insert(mark.hz).inserted { out.append(make(mark.hz, snr, band, mark, bare: false, tolerance: 500)) }
                 continue
             }
@@ -384,7 +386,12 @@ struct Detector {
         }
         // A voice or data signal that starts or stops abruptly spills over, far weaker than itself. Morse stations
         // do sit this close together.
-        return out.filter { d in !out.contains { $0.mode != .cw && $0.snr > d.snr + 20 && abs($0.hz - d.hz) < 1_500 } }
+        // Olivia is called right below FT8, so there it matters where the signals themselves are. Whoever calls does so for
+        // minutes, and is seen when FT8 pauses.
+        return out.filter { d in
+            if d.mode == .usb, let call = calls[d.hz].map({ bumps[$0] }), bumps.contains(where: { $0.snr > call.snr + 20 && $0.from < call.to + 3_000 && $0.to > call.from - 3_000 }) { return false }
+            return !out.contains { $0.mode != .cw && $0.snr > d.snr + 20 && abs($0.hz - d.hz) < 1_500 }
+        }
     }
 
     static let dabBand = "DAB digital radio"
