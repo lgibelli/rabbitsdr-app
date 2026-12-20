@@ -294,7 +294,7 @@ struct HowItWorks: Equatable {
 
         Hell means bright in German, so some take the name for a description. It was simply his name. Amateurs brought his machines back to life, and today programs do the printing.
         """,
-        reading: "Above and below the letters, some rows are always empty. The app looks for a tone that is silent 17½ times a second at the same moment, which hardly anything else does, and then knows where the columns begin. It follows them if the sender’s clock is a little fast or slow, so one line is enough. The app doesn’t turn the drawing into text. It shows it to you, with lines broken between the words, and keeps it with the pictures.")
+        reading: "Above and below the letters, some rows are always empty. The app looks for a tone that is silent 17½ times a second at the same moment, which hardly anything else does, and then knows where the columns begin. It follows them if the sender’s clock is a little fast or slow, so one line is enough. When somebody else answers after a pause, it looks for the columns again and begins a new strip. The app doesn’t turn the drawing into text. It shows it to you, with lines broken between the words, and keeps it with the pictures.")
     static let rsid = HowItWorks(name: "RSID, a signature tune", kind: "15 tones in 1.4 seconds that name what follows",
         idea: """
         Amateurs have invented dozens of ways to send text, and many of them sound alike. So some programs play a short tune first. It’s always 15 tones long, each tone has one of 16 pitches, and every way of sending has a tune of its own. Whoever knows the tunes knows what comes next, and on exactly which frequency.

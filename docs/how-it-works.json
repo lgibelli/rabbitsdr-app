@@ -654,7 +654,7 @@
           "kind" : "One tone that draws letters, column by column",
           "more" : "",
           "name" : "Hellschreiber",
-          "reading" : "Above and below the letters, some rows are always empty. The app looks for a tone that is silent 17½ times a second at the same moment, which hardly anything else does, and then knows where the columns begin. It follows them if the sender’s clock is a little fast or slow, so one line is enough. The app doesn’t turn the drawing into text. It shows it to you, with lines broken between the words, and keeps it with the pictures.",
+          "reading" : "Above and below the letters, some rows are always empty. The app looks for a tone that is silent 17½ times a second at the same moment, which hardly anything else does, and then knows where the columns begin. It follows them if the sender’s clock is a little fast or slow, so one line is enough. When somebody else answers after a pause, it looks for the columns again and begins a new strip. The app doesn’t turn the drawing into text. It shows it to you, with lines broken between the words, and keeps it with the pictures.",
           "readingTitle" : "How the app reads it",
           "slug" : "hellschreiber",
           "table" : [
