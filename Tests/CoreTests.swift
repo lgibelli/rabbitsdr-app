@@ -158,6 +158,12 @@ final class CoreTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(shown.split(separator: "\n").count, 3, shown)
     }
 
+    /// A picture from one frequency was shown at the next one too, because both had the same name.
+    func testWhatIsTunedInByHandIsToldApart() {
+        func signal(_ id: String, _ hz: Double) -> Signal { Signal(id: id, hz: hz, mode: .usb, name: "", band: "", category: .ham, snr: 0, firstSeen: Date(), lastSeen: Date()) }
+        XCTAssertNotEqual(signal(Signal.byHand, 14_070_000).key, signal(Signal.byHand, 21_070_000).key); XCTAssertEqual(signal(Signal.byHand, 14_070_000).key, signal(Signal.byHand, 14_070_000.2).key)
+        XCTAssertEqual(signal("14070000 usb", 14_070_000).key, "14070000 usb")
+    }
     /// It used to be filed under a signal of its own that nobody ever saw.
     func testWhatIsReadAfterTuningByHandIsShown() {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

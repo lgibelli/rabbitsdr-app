@@ -108,6 +108,8 @@ struct Signal: Identifiable, Codable, Equatable {
     /// The id of whatever somebody tuned to by hand.
     static let byHand = "manual"
     var isByHand: Bool { id == Self.byHand }
+    /// What was received from it is kept under this. All that somebody tunes to by hand has the same `id`, wherever it is.
+    var key: String { isByHand ? "\(id) \(Int(hz.rounded()))" : id }
     /// People may talk on it, so keeping its sound records a conversation. Broadcasts, beacons, data and pictures don't
     /// count. Something unidentified that sounds like a voice does: it may be a baby monitor or a cordless phone.
     var carriesTalk: Bool {

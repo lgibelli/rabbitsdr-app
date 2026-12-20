@@ -915,17 +915,17 @@ final class AppModel {
         case .slot(_, let m): add(m.sorted { ($0.snr ?? 0) > ($1.snr ?? 0) })
         case .message(let m): add([m])
         case .picture(let p):
-            picture = (s.id, s.hz, p, Date())
+            picture = (s.key, s.hz, p, Date())
             if p.progress >= 1 {
                 store.add(Recording(id: p.id, kind: .picture, hz: s.hz, mode: s.mode, name: p.mode == Fax.mode && !s.name.hasPrefix("Weather maps") ? "Weather maps" : p.mode == Hell.mode ? Hell.mode : s.name.isEmpty ? "Picture" : s.name, band: s.band, category: s.category, start: Date(), seconds: 0, snr: s.snr, text: p.note ?? "Picture in \(p.mode) format"), picture: p)
             }
-        case .guidance(let g): guidance[s.id] = g
+        case .guidance(let g): guidance[s.key] = g
         case .clock(let t): clock = (t, Date().timeIntervalSince(t)); tell { $0.heardClock(t, s, at: Date()) }
         case .navy, .ensemble: break        // what a DAB block carries comes with the signal
-        case .ticking(let t): ticking[s.id] = (t, Date())
-        case .beat(let b): strip.add(b, of: s.id)
+        case .ticking(let t): ticking[s.key] = (t, Date())
+        case .beat(let b): strip.add(b, of: s.key)
         case .beacon(let call, let h): project[call] = h; tell { $0.heard(call, h, at: Date()) }; if !isDemo { try? JSONEncoder().encode(project).write(to: savedProject, options: .atomic) }
-        case .satellite(let t): satellite = (s.id, t, Date()); if t.frames > 0 { tell { $0.heardSatellite(s, at: Date()) } }
+        case .satellite(let t): satellite = (s.key, t, Date()); if t.frames > 0 { tell { $0.heardSatellite(s, at: Date()) } }
         }
     }
     private func add(_ new: [Message]) {
@@ -937,12 +937,12 @@ final class AppModel {
     /// Messages from around the frequency being listened to.
     func explanation(_ s: Signal) -> HowItWorks {
         if isAirport(s) { return .airport }
-        return .of(s, read: s.id == picked?.id ? messages(around: s).first?.kind : nil, guidance: guidance(s), picture: drawing(s) ?? picture.flatMap { $0.signal == s.id && $0.picture.mode != Hell.mode ? $0.picture : nil })
+        return .of(s, read: s.id == picked?.id ? messages(around: s).first?.kind : nil, guidance: guidance(s), picture: drawing(s) ?? picture.flatMap { $0.signal == s.key && $0.picture.mode != Hell.mode ? $0.picture : nil })
     }
     /// Letters drawn in Hellschreiber. Others type at the same place, so they make room again two minutes after the end.
-    func drawing(_ s: Signal) -> Picture? { picture.flatMap { $0.signal == s.id && $0.picture.mode == Hell.mode && Date().timeIntervalSince($0.at) < 120 ? $0.picture : nil } }
+    func drawing(_ s: Signal) -> Picture? { picture.flatMap { $0.signal == s.key && $0.picture.mode == Hell.mode && Date().timeIntervalSince($0.at) < 120 ? $0.picture : nil } }
     /// What was measured just now, or else the last time.
-    func guidance(_ s: Signal) -> Guidance? { guidance[s.id] ?? s.direction }
+    func guidance(_ s: Signal) -> Guidance? { guidance[s.key] ?? s.direction }
     func messages(around s: Signal) -> [Message] {
         messages.filter { $0.hz >= s.hz - (s.mode == .lsb ? 3_100 : 100) && $0.hz <= s.hz + (s.mode == .usb ? 3_100 : 100) }
     }
@@ -968,11 +968,11 @@ final class AppModel {
     /// The last minute of a time signal, read from the recording that plays, unless the station was received live after it.
     private func readClock(_ s: Signal, recorded: Date) {
         guard BandPlan.landmark(near: s.hz)?.isClock == true else { return }
-        if let t = ticking[s.id], !t.state.isRecorded, t.at > recorded { return }
+        if let t = ticking[s.key], !t.state.isRecorded, t.at > recorded { return }
         let x = speaker.sound, station = TimeSignal.Station(hz: s.hz)
         DispatchQueue.global(qos: .userInitiated).async {
             let state = TimeSignal.read(x, rate: LoopStore.rate, station: station)
-            DispatchQueue.main.async { MainActor.assumeIsolated { if self.current?.id == s.id, self.playing != .live { self.ticking[s.id] = (state, recorded) } } }
+            DispatchQueue.main.async { MainActor.assumeIsolated { if self.current?.id == s.id, self.playing != .live { self.ticking[s.key] = (state, recorded) } } }
         }
     }
     private func readKeys(_ s: Signal) {

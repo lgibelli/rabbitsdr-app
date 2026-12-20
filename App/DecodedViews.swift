@@ -18,7 +18,7 @@ struct MessagesView: View {
                     TableColumn("Time") { m in
                         Text(m.time, format: Calendar.current.isDateInToday(m.time) ? .dateTime.hour().minute().second() : .dateTime.day().month(.abbreviated).hour().minute()).monospacedDigit().lineLimit(1)
                     }.width(min: 66, ideal: 90, max: 120)
-                    TableColumn("Mode") { Text($0.kind.rawValue) }.width(60)
+                    TableColumn("Mode") { Text($0.kind.rawValue) }.width(72)
                     TableColumn("Frequency") { Text(String(format: "%.3f", $0.hz / 1e6)).monospacedDigit() }.width(66)
                     TableColumn("Message") { m in Text(m.line).fontWeight(.medium).lineLimit(1).help(m.text).textSelection(.enabled) }
                     TableColumn("What it means") { m in Text(m.meaning).foregroundStyle(.secondary).lineLimit(1).help(m.meaning) }
@@ -92,9 +92,9 @@ struct DecodedView: View {
         let mark = BandPlan.landmark(near: s.hz)
         // Nothing new arrives unless somebody listens live, but what came before can still be read.
         guard isLive(s, model) else {
-            return s.mode == .cw && (mark?.isNavy == true || s.text != nil && mark?.isClock != true && mark?.teletype == nil) || mark?.isClock == true && model.ticking[s.id] != nil || !model.messages(around: s).isEmpty
+            return s.mode == .cw && (mark?.isNavy == true || s.text != nil && mark?.isClock != true && mark?.teletype == nil) || mark?.isClock == true && model.ticking[s.key] != nil || !model.messages(around: s).isEmpty
         }
-        if model.picture?.signal == s.id || !model.messages(around: s).isEmpty { return true }
+        if model.picture?.signal == s.key || !model.messages(around: s).isEmpty { return true }
         return s.category.isData || s.mode == .cw || s.mode == .lrpt || isTyped(s) || mark?.isData == true || mark?.name.contains("packet") == true
     }
     private static func isLive(_ s: Signal, _ model: AppModel) -> Bool { model.playing == .live && model.current?.id == s.id }
@@ -106,9 +106,9 @@ struct DecodedView: View {
         let s = signal, live = Self.isLive(s, model), mark = BandPlan.landmark(near: s.hz)
         Group {
             if live, let p = model.drawing(s) {
-                VStack(alignment: .leading, spacing: 16) { PictureView(picture: p); if Self.isTyped(s) { TeletypeView(signal: s, isLive: live).id(s.id) } }
+                VStack(alignment: .leading, spacing: 16) { PictureView(picture: p); if Self.isTyped(s), !model.messages(around: s).isEmpty || s.text.map(Typing.isLive) == true { TeletypeView(signal: s, isLive: live).id(s.id) } }
             }
-            else if live, let p = model.picture, p.signal == s.id, p.picture.mode != Hell.mode { PictureView(picture: p.picture) }
+            else if live, let p = model.picture, p.signal == s.key, p.picture.mode != Hell.mode { PictureView(picture: p.picture) }
             else if let g = model.guidance(s) { GuidanceView(guidance: g, signal: s, isLive: live) }
             else if Self.isNavigation(s) {
                 note(live ? "Measuring your direction" : "Your direction isn’t known yet",
@@ -118,7 +118,7 @@ struct DecodedView: View {
             else if mark?.isClock == true { ClockView(signal: s) }
             else if mark?.teletype != nil || Self.isTyped(s) { TeletypeView(signal: s, isLive: live).id(s.id) }
             else if s.mode == .cw { MorseView(signal: s) }
-            else if s.mode == .lrpt { SatelliteWaitView(state: model.satellite.flatMap { $0.signal == s.id && Date().timeIntervalSince($0.at) < 30 ? $0.state : nil }) }
+            else if s.mode == .lrpt { SatelliteWaitView(state: model.satellite.flatMap { $0.signal == s.key && Date().timeIntervalSince($0.at) < 30 ? $0.state : nil }) }
             else { MessageLines(messages: model.messages(around: s), waiting: waiting(s)) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -400,7 +400,7 @@ private struct ClockView: View {
     private var compares: Binding<Bool> { isCoded ? $comparesCoded : $comparesPlain }
 
     var body: some View {
-        if let t = model.ticking[signal.id], !t.state.rows.isEmpty {
+        if let t = model.ticking[signal.key], !t.state.rows.isEmpty {
             // A recording doesn't know when each of its samples came, to the thousandth of a second.
             let comparing = compares.wrappedValue && !t.state.isRecorded
             VStack(alignment: .leading, spacing: 8) {
