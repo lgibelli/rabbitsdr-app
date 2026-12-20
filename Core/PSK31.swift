@@ -1,7 +1,7 @@
 import Accelerate
 import Foundation
 
-/// PSK31, for typing to each other live: one tone that turns its phase around, or doesn't, 31.25 times a second.
+/// PSK31, for typing to each other live: one tone that turns its phase around, or doesn't, 31.25 times a second. PSK63 and PSK125 do the same faster.
 /// Written after the specification the ARRL publishes and Peter Martinez' (G3PLX) description of his mode.
 enum PSK31 {
     /// How each character is sent, in the order of ASCII. The most common ones are the shortest, as in Morse code. None has two zeros
@@ -18,9 +18,15 @@ enum PSK31 {
         """.split(separator: " ").map { $0.map { $0 == "1" } }
     private static let characters = Dictionary(uniqueKeysWithValues: codes.enumerated().map { (i, code) in (code.reduce(0) { $0 << 1 | ($1 ? 1 : 0) }, Character(UnicodeScalar(UInt8(i)))) })
 
-    static let baud = 31.25
-    /// Values a second and for each step, once a station has been picked out.
-    private static let rate = 500.0, each = 16
+    /// The same at two and four times the speed, and as wide again.
+    struct Format: Hashable {
+        let kind: Message.Kind, baud: Double
+        /// How much wider it is than PSK31, and everything that has to do with frequencies.
+        var wide: Double { baud / plain.baud }
+    }
+    static let plain = Format(kind: .psk, baud: 31.25), usual = [plain, Format(kind: .psk63, baud: 62.5), Format(kind: .psk125, baud: 125)]
+    /// Values for each step, once a station has been picked out.
+    private static let each = 16
     /// How clean the turns have to be. Noise alone stays below 0.3, a station at the edge of being readable is at 0.6.
     static let clean: Float = 0.4
 
@@ -33,13 +39,14 @@ enum PSK31 {
 
     /// Reads one station. The frequency needs to be right to 20 Hz or so and is followed from there.
     final class Channel {
+        let format: Format
         private(set) var hz: Double
         /// Everything read since the last time somebody took it away.
         var letters: [Letter] = []
         /// Seconds it has listened, and the last moments when the turns were clean and when there was one.
         private(set) var time: Double, good = -1.0, turned = -1.0
         private(set) var quality: Float = 0
-        private let source: Double, filters: (FIR, FIR)
+        private let source: Double, baud: Double, slow: Double, filters: (FIR, FIR)
         private var phase = 0.0, left: [Float] = [], z = IQ(), next = 2 * each, shift = 0
         private var timing = [Float](repeating: 0, count: each), last: (Float, Float) = (0, 0), square: (Float, Float) = (0, 0), bits = 0
         /// The strength of all steps and of those that turn, and how many do.
@@ -53,16 +60,17 @@ enum PSK31 {
         /// How much the signal contradicts what was read, for how long it has been clean, and how fast it really goes around.
         private var wrong: Float = 0.3, clear = 0, around: (Float, Float) = (0, 0)
 
-        /// `rate` is that of the sound, a multiple of 500 a second, which begins at `time`.
-        init(hz: Double, rate: Double, time: Double = 0, turn: Int = 0) {
+        /// `rate` is that of the sound, a multiple of 16 values for each step, which begins at `time`.
+        init(_ format: Format = plain, hz: Double, rate: Double, time: Double = 0, turn: Int = 0) {
+            self.format = format; baud = format.baud; slow = baud * Double(each)
             self.hz = hz; self.time = time; self.turn = turn; paused = time; origin = hz; isSettled = turn > 0; source = rate
-            let by = Int(rate / PSK31.rate), taps = lowpass(cutoff: 60, rate: rate, taps: 12 * by + 1)
+            let by = Int(rate / slow), taps = lowpass(cutoff: 60 * format.wide, rate: rate, taps: 12 * by + 1)
             filters = (FIR(taps, by: by), FIR(taps, by: by))
         }
 
         func process(_ sound: [Float]) {
             // Two steps at a time, so that the frequency is corrected before the next ones.
-            let some = Int(source / PSK31.rate) * 2 * each, x = left + sound, n = x.count / some * some
+            let some = Int(source / slow) * 2 * each, x = left + sound, n = x.count / some * some
             for at in stride(from: 0, to: n, by: some) { take(x[at..<(at + some)]) }
             left = Array(x[n...])
         }
@@ -89,7 +97,7 @@ enum PSK31 {
             let r = now * last.0 + over * last.1, i = over * last.0 - now * last.1
             last = (now, over)
             next += each + (off > 0.75 ? 1 : off < -0.75 ? -1 : 0)
-            time += Double(each) / PSK31.rate
+            time += Double(each) / slow
 
             // Turned or not looks the same after squaring. What is left then is the error of the frequency.
             let m = max(hypot(r, i), 1e-20), keep: Float = 0.97, new = 1 - keep
@@ -134,7 +142,8 @@ enum PSK31 {
     // MARK: Finding stations
 
     /// Looks for turning phases everywhere between two frequencies.
-    static func find(_ x: [Float], rate: Double, in range: ClosedRange<Double>) -> [Double] {
+    static func find(_ x: [Float], rate: Double, in range: ClosedRange<Double>, _ format: Format = plain) -> [Double] {
+        let baud = format.baud
         // Two steps at a time with the shape that stations give them, at eight moments of each step.
         let step = Int(rate / baud / 8), size = 16 * step, full = 2 * size, frames = (x.count - size) / step, count = frames / 8
         guard count > 60, let dft = try? vDSP.DiscreteFourierTransform(previous: nil, count: full, direction: .forward, transformType: .complexComplex, ofType: Float.self) else { return [] }
@@ -168,23 +177,24 @@ enum PSK31 {
 
     // MARK: Sending, for the demo and the tests
 
-    /// A second of turns to tune in to, the text, and a steady tone at the end.
-    static func bits(_ text: String) -> [Bool] {
-        [Bool](repeating: false, count: 32) + text.unicodeScalars.filter(\.isASCII).flatMap { codes[Int($0.value)] + [false, false] } + [Bool](repeating: true, count: 32)
+    /// A second of turns to tune in to, the text, and a second of steady tone at the end.
+    static func bits(_ text: String, _ format: Format = plain) -> [Bool] {
+        let second = Int(format.baud.rounded(.up))
+        return [Bool](repeating: false, count: second) + text.unicodeScalars.filter(\.isASCII).flatMap { codes[Int($0.value)] + [false, false] } + [Bool](repeating: true, count: second)
     }
     /// The strength at a moment, with a sign for the phase. Where it changes the strength goes through zero, so that the signal stays narrow.
-    static func levels(_ text: String) -> (Double) -> Double {
+    static func levels(_ text: String, _ format: Format = plain) -> (Double) -> Double {
         var signs = [1.0]
-        for b in bits(text) { signs.append(b ? signs.last! : -signs.last!) }
+        for b in bits(text, format) { signs.append(b ? signs.last! : -signs.last!) }
         return { [signs] seconds in
-            let t = seconds * baud, k = Int(t)
+            let t = seconds * format.baud, k = Int(t)
             guard t >= 0, k + 1 < signs.count else { return 0 }
             return (signs[k] + signs[k + 1]) / 2 + (signs[k] - signs[k + 1]) / 2 * cos(.pi * (t - Double(k)))
         }
     }
-    static func seconds(_ text: String) -> Double { Double(bits(text).count) / baud }
-    static func sound(_ text: String, hz: Double, rate: Double) -> [Float] {
-        let level = levels(text)
-        return (0..<Int(seconds(text) * rate)).map { let t = Double($0) / rate; return Float(level(t) * sin(2 * .pi * hz * t)) }
+    static func seconds(_ text: String, _ format: Format = plain) -> Double { Double(bits(text, format).count) / format.baud }
+    static func sound(_ text: String, hz: Double, _ format: Format = plain, rate: Double) -> [Float] {
+        let level = levels(text, format)
+        return (0..<Int(seconds(text, format) * rate)).map { let t = Double($0) / rate; return Float(level(t) * sin(2 * .pi * hz * t)) }
     }
 }

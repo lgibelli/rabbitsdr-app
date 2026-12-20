@@ -542,11 +542,11 @@
           ]
         },
         {
-          "idea" : "Two people type and read along, letter by letter. All they send is one steady tone. A tone is a wave that goes up and down, and 31 times a second there is a choice: go on as before, or turn the wave upside down. A turn is a 0, no turn is a 1.\n\nAs in Morse code, common letters are short: an “e” is 11, a “Z” is 1010101101. Two zeros in a row never happen inside a letter, so they mark the gap between two. That is about as fast as most people type, and why capital letters take longer.\n\nFor each turn the tone fades out and in again, because a sudden one would click far across the band. The whole signal is only about 60 Hz wide, and 30 conversations fit where one voice would be.",
+          "idea" : "Two people type and read along, letter by letter. All they send is one steady tone. A tone is a wave that goes up and down, and 31 times a second there is a choice: go on as before, or turn the wave upside down. A turn is a 0, no turn is a 1.\n\nAs in Morse code, common letters are short: an “e” is 11, a “Z” is 1010101101. Two zeros in a row never happen inside a letter, so they mark the gap between two. That is about as fast as most people type, and why capital letters take longer.\n\nFor each turn the tone fades out and in again, because a sudden one would click far across the band. The whole signal is only about 60 Hz wide, and 30 conversations fit where one voice would be.\n\nPSK63 and PSK125 are the same at two and four times the speed. They are two and four times as wide, and need a stronger signal, because each turn has less time to be heard.",
           "kind" : "One tone that turns around, 31 times a second",
           "more" : "",
           "name" : "PSK31, typing to each other",
-          "reading" : "The app looks for tones that turn 31 times a second, anywhere in the 3 kHz it hears, and reads all of them at once. It doesn’t need to know where the wave began, only whether it looks like the moment before. There is no check for mistakes, so noise makes wrong letters. Where it can’t tell the turns from noise, the app shows nothing.",
+          "reading" : "The app looks for tones that turn 31, 63 or 125 times a second, anywhere in the 3 kHz it hears, and reads all of them at once. It doesn’t need to know where the wave began, only whether it looks like the moment before. There is no check for mistakes, so noise makes wrong letters. Where it can’t tell the turns from noise, the app shows nothing.",
           "readingTitle" : "How the app reads it",
           "slug" : "psk31-typing-to-each-other",
           "table" : [

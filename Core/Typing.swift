@@ -146,7 +146,7 @@ enum Typing {
     }
 }
 
-/// Finds everybody who types in the 3 kHz of one sideband channel, in PSK31, RTTY, Olivia, MFSK, THOR or DominoEX, and reads all of them at once.
+/// Finds everybody who types in the 3 kHz of one sideband channel, in PSK31 and its faster kinds, RTTY, Olivia, MFSK, THOR or DominoEX, and reads all of them at once.
 final class TypingReader: Decoder {
     private static let rate = 12_000.0, chunk = 13_200      // can be divided by what both kinds need
     private let range: ClosedRange<Double>
@@ -157,7 +157,7 @@ final class TypingReader: Decoder {
         /// When it was found.
         var found = 0.0
         var over: [PSK31.Letter] = []
-        init(_ tone: Double, _ start: Double, psk: PSK31.Channel) { kind = .psk; self.tone = tone; self.start = start; self.psk = psk }
+        init(_ tone: Double, _ start: Double, psk: PSK31.Channel) { kind = psk.format.kind; self.tone = tone; self.start = start; self.psk = psk }
         init(_ tone: Double, _ start: Double, rtty: TeletypeReader) { kind = .rtty; self.tone = tone; self.start = start; self.rtty = rtty }
         var hz: Double { psk?.hz ?? tone }
         /// When it last sent something that could be read.
@@ -271,7 +271,7 @@ final class TypingReader: Decoder {
         let known = Set(bands.flatMap(\.everybody).map { ObjectIdentifier($0) }); said = said.filter { known.contains($0.key) }
     }
     /// Modes whose tune needs no explanation, because what follows gets read anyway.
-    private static let readable = Set(["BPSK31", "RTTY 45", "Morse code", "SSTV"]).union(Tones.usual.joined().map(\.name))
+    private static let readable = Set(["BPSK31", "BPSK63", "BPSK125", "RTTY 45", "Morse code", "SSTV"]).union(Tones.usual.joined().map(\.name))
 
     private func feed(_ s: Station, _ x: [Float], _ now: Date) {
         if let c = s.psk {
@@ -280,7 +280,7 @@ final class TypingReader: Decoder {
                 // Listens to the beginning once more, now where it was sent.
                 tell(s, now, isOver: false, until: c.turn)
                 s.over.removeAll { $0.turn == c.turn }
-                let again = PSK31.Channel(hz: c.hz, rate: Self.rate, time: max(c.paused, end - Double(sound.count) / Self.rate), turn: c.turn)
+                let again = PSK31.Channel(c.format, hz: c.hz, rate: Self.rate, time: max(c.paused, end - Double(sound.count) / Self.rate), turn: c.turn)
                 s.psk = again; again.process(since(again.time))
             }
         }
@@ -294,20 +294,20 @@ final class TypingReader: Decoder {
     private func search(_ now: Date) {
         let recent = Array(sound.suffix(Int(8.8 * Self.rate))), from = end - Double(sound.count) / Self.rate
         /// Where to begin, so that nothing is read twice. Nil if the station is known already.
-        func begin(_ tone: Double) -> Double? {
-            guard let i = stations.firstIndex(where: { $0.psk != nil && abs($0.hz - tone) < 20 }) else { return from }
+        func begin(_ tone: Double, _ f: PSK31.Format) -> Double? {
+            guard let i = stations.firstIndex(where: { $0.psk?.format == f && abs($0.hz - tone) < 20 * f.wide }) else { return from }
             let s = stations[i], heard = s.heard(end)
-            guard end - max(heard, s.start) > 6, abs(s.hz - tone) > 5 else { return nil }
+            guard end - max(heard, s.start) > 6, abs(s.hz - tone) > 5 * f.wide else { return nil }
             // Somebody else answers, a little beside the first one.
             tell(s, now, isOver: true); stations.remove(at: i)
             return max(from, heard)
         }
-        for tone in PSK31.find(recent, rate: Self.rate, in: range) where stations.count < 40 {
+        for f in PSK31.usual { for tone in PSK31.find(recent, rate: Self.rate, in: range, f) where stations.count < 40 {
             // Next to a strong station there are faint echoes of it.
-            guard !stations.contains(where: { s in s.psk.map { end - $0.turned < 2 && (20..<45).contains(abs(s.hz - tone)) } ?? false }), let start = begin(tone) else { continue }
-            let s = Station(tone, start, psk: PSK31.Channel(hz: tone, rate: Self.rate, time: start))
+            guard !stations.contains(where: { s in s.psk.map { end - $0.turned < 2 && (20..<45).contains(abs(s.hz - tone) / f.wide) } ?? false }), let start = begin(tone, f) else { continue }
+            let s = Station(tone, start, psk: PSK31.Channel(f, hz: tone, rate: Self.rate, time: start))
             feed(s, since(start), now); stations.append(s)
-        }
+        } }
         let pairs = Typing.pairs(recent, rate: Self.rate, in: max(250, range.lowerBound)...2_750)
         for tone in pairs.best where stations.count(where: { $0.rtty != nil }) < 8 && !vain.contains(where: { abs($0.tone - tone) < 40 }) {
             let start: Double
@@ -339,7 +339,7 @@ final class TypingReader: Decoder {
         if isOver { c.finish() }
         for l in c.letters where l.turn < turn {
             // The answer comes after a second or two, seldom on exactly the same frequency. A station that only fades stays where it was.
-            if let before = s.over.last, l.turn != before.turn, l.time - before.time > 2.5 || abs(l.hz - before.hz) > 2 { report(s, now) }
+            if let before = s.over.last, l.turn != before.turn, l.time - before.time > 2.5 || abs(l.hz - before.hz) > 2 * c.format.wide { report(s, now) }
             s.over.append(l)
         }
         c.letters = []
@@ -347,7 +347,7 @@ final class TypingReader: Decoder {
     }
     private func report(_ s: Station, _ now: Date) {
         defer { s.over = [] }
-        guard let first = s.over.first, isText(s.over), let m = Typing.message(String(s.over.map(\.character)), .psk, at: now.addingTimeInterval(first.time - end), hz: dial + side * s.over[s.over.count / 2].hz) else { return }
+        guard let first = s.over.first, isText(s.over), let m = Typing.message(String(s.over.map(\.character)), s.kind, at: now.addingTimeInterval(first.time - end), hz: dial + side * s.over[s.over.count / 2].hz) else { return }
         emit(.message(m))
     }
 }

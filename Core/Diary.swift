@@ -235,7 +235,7 @@ struct Diary {
                 let from = m.from ?? ""
                 guard isNews(.message, "ACARS \(from)", after: 3_600, at: now) else { continue }
                 add(Entry(time: m.time, kind: .message, text: "\(from.isEmpty ? "An airliner" : "The airliner \(from)") and its company exchange text messages", details: Self.listed([Self.short(m.text.onOneLine)]), hz: m.hz, snr: m.snr, about: "ACARS \(from)"))
-            case .psk, .rtty, .olivia, .mfsk, .thor, .domino:
+            case .psk, .psk63, .psk125, .rtty, .olivia, .mfsk, .thor, .domino:
                 // A conversation goes back and forth, so each of them is news only now and then.
                 let about = m.from ?? "typing \(Int(m.hz / 100))"
                 guard isNews(.message, about, after: 900, at: now) else { continue }
