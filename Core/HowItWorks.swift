@@ -39,6 +39,7 @@ struct HowItWorks: Equatable {
         case .mfsk: return mfsk
         case .thor, .domino: return thor
         case .fsq: return fsq
+        case .mt63: return mt63
         case nil: return of(s)
         }
     }
@@ -260,6 +261,17 @@ struct HowItWorks: Equatable {
         Con Wassilieff, ZL2AFP, and Murray Greenman, ZL1BPU, made FSQ in New Zealand in 2014. The name stands for Fast Simple QSO, and QSO is what amateurs call a conversation.
         """,
         reading: "Nobody says how fast they send, so the app doesn’t look for a rhythm. It searches for the line of steady tones that fits best to what it hears, with the method of Andrew Viterbi, and takes every step from one tone to the next as a letter. Only when the two characters after a call sign are right does it show the sentence. So noise never becomes a message, but sentences without a call sign at the beginning are missed.")
+    static let mt63 = HowItWorks(name: "MT63, a choir of 64 voices", kind: "64 tones, all at once",
+        idea: """
+        MT63 sounds like rushing water, because 64 tones sing at the same time, side by side. In the usual kind they take 1,000 Hz and make ten steps a second. Others are half or twice as wide, and half or twice as fast.
+
+        At each step a tone either turns its wave upside down or goes on as before, as in PSK31. One letter is sent as 64 such turns, one in each tone, but not all at the same moment: every tone has its own delay. So a letter is spread over the whole width and over several seconds. A crackle spoils only a little of many letters, and a whistle only one of the 64 tones.
+
+        There are 64 patterns, and each can also be sent with every turn reversed. That makes 128, one for each letter, digit and sign. Any two of them differ in at least half of their turns, so up to 15 of the 64 can arrive wrong and the right letter is still the nearest.
+
+        The price is room: MT63 takes as much of the band as thirty conversations in PSK31. And it needs patience, because a letter isn’t complete before its last tone has come. Pawel Jalocha, SP9VRC, who later invented Olivia, made it.
+        """,
+        reading: "The app looks for 64 tones at the right distance whose waves only turn around or go on, with every other tone half a step behind its neighbours. Then it collects the 64 turns of each letter and looks for the pattern that fits best. It tries the short and the long kind at once, and only one of them makes letters. In the usual width they come about three seconds late in the short kind and six in the long one. Letters that don’t fit clearly aren’t shown.")
     static let hell = HowItWorks(name: "Hellschreiber", kind: "One tone that draws letters, column by column",
         idea: """
         Other modes send a code for each letter, and the receiver has to know the code. Hellschreiber sends what the letter looks like. Each is drawn in seven narrow columns, from the bottom to the top, and the tone is on wherever there is ink. That makes 17½ columns a second, or two and a half letters.
@@ -492,7 +504,7 @@ struct HowItWorks: Equatable {
         ("Aircraft and ships", [planes, airband, airport, acars, airportWeather, vor, landing, beacon, ships, navtex]),
         ("Phones", [masts]),
         ("Satellites and pictures", [orbits, weatherSatellite, sstv, weatherMap]),
-        ("Messages and data", [ft8, ft4, js8, wspr, psk31, qpsk, rtty, olivia, mfsk, thor, fsq, hell, rsid, packet, teletype, navy, unread]),
+        ("Messages and data", [ft8, ft4, js8, wspr, psk31, qpsk, rtty, olivia, mfsk, thor, fsq, mt63, hell, rsid, packet, teletype, navy, unread]),
         ("Beacons and clocks", [dcf77, rwm, clock, standard, beaconProject]),
         ("Around the house", [thermometer, tyre, remote]),
     ]

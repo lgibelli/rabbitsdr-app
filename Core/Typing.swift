@@ -154,7 +154,7 @@ enum Typing {
     }
 }
 
-/// Finds everybody who types in the 3 kHz of one sideband channel, in PSK31 and its relatives, RTTY, Olivia, MFSK, THOR, DominoEX or FSQ, and reads all of them at once.
+/// Finds everybody who types in the 3 kHz of one sideband channel, in PSK31 and its relatives, RTTY, Olivia, MFSK, THOR, DominoEX, FSQ or MT63, and reads all of them at once.
 /// Hellschreiber is drawn instead, so that comes as a picture.
 final class TypingReader: Decoder {
     private static let rate = 12_000.0, chunk = 13_200      // can be divided by what both kinds need
@@ -179,8 +179,8 @@ final class TypingReader: Decoder {
     private var fresh: [Float] = [], last = Date(), busy = false, shown: String?, active = false
     // Only used on the queue.
     private var sound: [Float] = [], end = 0.0, searched = 0.0, stations: [Station] = [], vain: [(tone: Double, until: Double)] = []
-    private let olivia: Olivia.Band, tones: Tones.Band, qpsk: QPSK.Band, fsq: FSQ.Band
-    private var bands: [TypingBand] { [olivia, tones, qpsk, fsq] }
+    private let olivia: Olivia.Band, tones: Tones.Band, qpsk: QPSK.Band, fsq: FSQ.Band, mt63: MT63.Band
+    private var bands: [TypingBand] { [olivia, tones, qpsk, fsq, mt63] }
     private let hell: Hell.Band
     private var drawn = 0.0
     private var said: [ObjectIdentifier: [Typing.Letter]] = [:]
@@ -192,7 +192,7 @@ final class TypingReader: Decoder {
         self.dial = dial; side = isLower ? -1 : 1; self.emit = emit
         let shift = above.map { dial - $0 } ?? 3_000
         func rest(_ low: Double, _ high: Double) -> ClosedRange<Double> { max(low, high - shift)...high }
-        range = rest(165, 2_835); olivia = Olivia.Band(rate: Self.rate, in: rest(300, 2_700)); tones = Tones.Band(rate: Self.rate, in: rest(300, 2_700)); qpsk = QPSK.Band(rate: Self.rate, in: rest(200, 2_800)); fsq = FSQ.Band(rate: Self.rate, in: rest(350, 2_650)); hell = Hell.Band(rate: Self.rate, in: rest(300, 2_700)); tunes = RSID.Listener(rate: Self.rate, in: rest(200, 2_800))
+        range = rest(165, 2_835); olivia = Olivia.Band(rate: Self.rate, in: rest(300, 2_700)); tones = Tones.Band(rate: Self.rate, in: rest(300, 2_700)); qpsk = QPSK.Band(rate: Self.rate, in: rest(200, 2_800)); fsq = FSQ.Band(rate: Self.rate, in: rest(350, 2_650)); mt63 = MT63.Band(rate: Self.rate, in: rest(300, 2_700)); hell = Hell.Band(rate: Self.rate, in: rest(300, 2_700)); tunes = RSID.Listener(rate: Self.rate, in: rest(200, 2_800))
     }
 
     /// What is being typed right now, for somebody who is listening. Each station has a heading with its frequency.
@@ -286,7 +286,7 @@ final class TypingReader: Decoder {
         let known = Set(bands.flatMap(\.everybody).map { ObjectIdentifier($0) }); said = said.filter { known.contains($0.key) }
     }
     /// Modes whose tune needs no explanation, because what follows gets read anyway.
-    private static let readable = Set(["BPSK31", "BPSK63", "BPSK125", "QPSK31", "QPSK63", "QPSK125", "RTTY 45", "Morse code", "SSTV"]).union(Tones.usual.joined().map(\.name))
+    private static let readable = Set(["BPSK31", "BPSK63", "BPSK125", "QPSK31", "QPSK63", "QPSK125", "RTTY 45", "Morse code", "SSTV"]).union(Tones.usual.joined().map(\.name)).union(MT63.widths.flatMap { w in ["S", "L"].map { "MT63-\(Int(w))\($0)" } })
 
     /// Everybody's strip of paper is kept once they stop. Until then the longest is shown as it grows.
     private func draw(_ new: [Float], isOver: Bool) {
