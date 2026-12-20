@@ -14,10 +14,23 @@ concurrency:
 
 jobs:
   build:
+    name: ${{ matrix.name }}
     runs-on: xcode-27
-    timeout-minutes: 25
+    # All tests one after the other take over half an hour here, so the slowest classes have machines of their own.
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: 1, name: "Tests of DominoEX and MFSK" }
+          - { part: 2, name: "Tests of typing and FSQ" }
+          - { part: 3, name: "Tests of QPSK, Throb and Olivia" }
+          - { part: rest, name: "All other tests, and the release version" }
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      # The classes of parts 1, 2 and 3, separated by commas. The rest runs every class but these, so a new one is never left out.
+      SLOW: DominoTests MFSKTests, TypingTests FSQTests, QPSKTests ThrobTests OliviaTests
+      PART: ${{ matrix.part }}
     steps:
       - uses: actions/checkout@v7
       - name: Generate the Xcode project
@@ -25,12 +38,18 @@ jobs:
       - name: Test
         run: |
           set -o pipefail
-          xcodebuild -project SDRSpy.xcodeproj -scheme SDRSpy -derivedDataPath build test | tee test.log | grep -E "error:|warning: unre|Test Case.*(passed|failed)|Executed|TEST"
+          IFS=, read -ra parts <<< "$SLOW"
+          if [ "$PART" = rest ]; then flag=-skip-testing; classes="${parts[*]}"; else flag=-only-testing; classes="${parts[$((PART - 1))]}"; fi
+          args=(); for c in $classes; do args+=("$flag:CoreTests/$c"); done
+          echo "${args[*]}"
+          xcodebuild -project SDRSpy.xcodeproj -scheme SDRSpy -derivedDataPath build test "${args[@]}" | tee test.log | grep -E "error:|warning: unre|Test Case.*(passed|failed)|Executed|TEST"
       - name: Build the release version
+        if: matrix.part == 'rest'
         run: |
           scripts/build.sh
           ditto -c -k --keepParent build/Build/Products/Release/SDRSpy.app SDRSpy.zip
       - uses: actions/upload-artifact@v7
+        if: matrix.part == 'rest'
         with:
           name: SDRSpy
           path: SDRSpy.zip
