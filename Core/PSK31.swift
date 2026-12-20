@@ -17,6 +17,8 @@ enum PSK31 {
         111111 110111111 10101 10111 101 110111 1111011 1101011 11011111 1011101 111010101 1010110111 110111011 1010110101 1011010111 1110110101
         """.split(separator: " ").map { $0.map { $0 == "1" } }
     private static let characters = Dictionary(uniqueKeysWithValues: codes.enumerated().map { (i, code) in (code.reduce(0) { $0 << 1 | ($1 ? 1 : 0) }, Character(UnicodeScalar(UInt8(i)))) })
+    /// What a letter's bits mean, without the two zeros after it.
+    static func character(_ code: Int) -> Character? { characters[code] }
 
     /// The same at two and four times the speed, and as wide again.
     struct Format: Hashable {

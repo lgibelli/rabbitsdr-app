@@ -33,6 +33,7 @@ struct HowItWorks: Equatable {
         case .navtex: return navtex
         case .teletype: return teletype
         case .psk, .psk63, .psk125: return psk31
+        case .qpsk: return qpsk
         case .rtty: return rtty
         case .olivia: return olivia
         case .mfsk: return mfsk
@@ -202,6 +203,15 @@ struct HowItWorks: Equatable {
         PSK63 and PSK125 are the same at two and four times the speed. They are two and four times as wide, and need a stronger signal, because each turn has less time to be heard.
         """,
         reading: "The app looks for tones that turn 31, 63 or 125 times a second, anywhere in the 3 kHz it hears, and reads all of them at once. It doesn’t need to know where the wave began, only whether it looks like the moment before. There is no check for mistakes, so noise makes wrong letters. Where it can’t tell the turns from noise, the app shows nothing.")
+    static let qpsk = HowItWorks(name: "QPSK31, PSK31 that mends itself", kind: "One tone with four phases, 31 steps a second",
+        idea: """
+        PSK31 has only one choice at each step: turn the wave upside down, or go on. Between the two there’s room for more, a quarter turn forwards or backwards. With four possible turns each step carries two bits instead of one, and the signal gets no wider.
+
+        The second bit isn’t used for more speed, but for safety. Which of the four turns is sent depends on the newest bit and the four before it, so every bit leaves its mark on five steps in a row. If a crackle spoils one of them, the other four still tell what it was.
+
+        It has a price. A quarter turn is harder to recognise than a half one, so a very weak signal that only fights with noise is better off with PSK31. Where signals fade and crackle, as they mostly do on short waves, QPSK31 makes fewer mistakes. Peter Martinez, G3PLX, made it together with PSK31. QPSK63 and QPSK125 are the same at two and four times the speed.
+        """,
+        reading: "The app looks for tones whose phase moves by quarter turns, 31, 63 or 125 times a second. Then it searches for the text that fits all these turns best, with the method Andrew Viterbi found in 1967. Noise alone fits a text to about 80 percent, so only what fits better than that counts. The strength has to agree too: it must go down to nothing where the phase turns around, and stay as it is where it goes on. The letters come two seconds late in QPSK31, because what is sent after each letter has to fit as well.")
     static let rtty = HowItWorks(name: "RTTY, radio teletype", kind: "Two tones, 45 steps a second",
         idea: """
         This is how typewriters talked to each other by wire in the 1930s, and amateurs still send it the same way, most of all in contests. Two tones, 170 Hz apart, take turns. By ear it warbles.
@@ -459,7 +469,7 @@ struct HowItWorks: Equatable {
         ("Aircraft and ships", [planes, airband, airport, acars, airportWeather, vor, landing, beacon, ships, navtex]),
         ("Phones", [masts]),
         ("Satellites and pictures", [orbits, weatherSatellite, sstv, weatherMap]),
-        ("Messages and data", [ft8, ft4, js8, wspr, psk31, rtty, olivia, mfsk, thor, rsid, packet, teletype, navy, unread]),
+        ("Messages and data", [ft8, ft4, js8, wspr, psk31, qpsk, rtty, olivia, mfsk, thor, rsid, packet, teletype, navy, unread]),
         ("Beacons and clocks", [dcf77, rwm, clock, standard, beaconProject]),
         ("Around the house", [thermometer, tyre, remote]),
     ]

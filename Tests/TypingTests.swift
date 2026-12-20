@@ -33,7 +33,7 @@ final class TypingTests: XCTestCase {
         let r = TypingReader(dial: 14_070_000, isLower: lower) { if case .message(let m) = $0 { lock.withLock { got.append(m) } } }
         let n = Int(seconds * rate)
         for i in stride(from: 0, to: x.count, by: n) {
-            r.hear(Array(x[i..<min(x.count, i + n)]), at: start.addingTimeInterval(Double(i + n) / rate))
+            r.hear(Array(x[i..<min(x.count, i + n)]), at: start.addingTimeInterval(Double(min(x.count, i + n)) / rate))
             r.wait(); if let live, let t = r.text { live(t) }
         }
         r.finish()
