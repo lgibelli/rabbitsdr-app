@@ -40,6 +40,7 @@ struct HowItWorks: Equatable {
         case .thor, .domino: return thor
         case .fsq: return fsq
         case .mt63: return mt63
+        case .throb: return throb
         case nil: return of(s)
         }
     }
@@ -272,6 +273,17 @@ struct HowItWorks: Equatable {
         The price is room: MT63 takes as much of the band as thirty conversations in PSK31. And it needs patience, because a letter isn’t complete before its last tone has come. Pawel Jalocha, SP9VRC, who later invented Olivia, made it.
         """,
         reading: "The app looks for 64 tones at the right distance whose waves only turn around or go on, with every other tone half a step behind its neighbours. Then it collects the 64 turns of each letter and looks for the pattern that fits best. It tries the short and the long kind at once, and only one of them makes letters. In the usual width they come about three seconds late in the short kind and six in the long one. Letters that don’t fit clearly aren’t shown.")
+    static let throb = HowItWorks(name: "Throb, two tones that swell and fade", kind: "9 or 11 tones, one or two at a time",
+        idea: """
+        In Throb every letter is a chord. One or two of nine tones swell together and fade again, then comes the next letter, so it sounds as if it were breathing. E is the highest tone alone, T the highest and the lowest together, and a break in typing is the middle tone alone, over and over.
+
+        Soft edges keep the signal narrow: all nine tones fit into about 70 Hz, or 140 Hz in the fastest kind. And it’s slow. There is one letter a second, or two, or four. A slow tone lasts longer, so it can be weaker and still be found.
+
+        ThrobX has eleven tones and always uses two of them. A space has two chords that take turns, so that several in a row can be told apart.
+
+        There are no small letters, and nothing is sent twice, so what gets lost is lost. Lionel Sear, G3PPT, made Throb in 2000 and ThrobX in 2003.
+        """,
+        reading: "The app looks for places where the two strongest of the nine or eleven tones hold nearly everything that can be heard around them, one, two or four times a second. Other signals look like that for a moment as well. So it checks that the sound fades between two letters, because other modes go on there. It reads all the kinds that fit, keeps the one that makes the most sense, and shows it only if there are words. Which tones mean which letter was read from recordings whose text is known. They had letters and digits in them but no signs, so where a sign was sent there is a low line.")
     static let hell = HowItWorks(name: "Hellschreiber", kind: "One tone that draws letters, column by column",
         idea: """
         Other modes send a code for each letter, and the receiver has to know the code. Hellschreiber sends what the letter looks like. Each is drawn in seven narrow columns, from the bottom to the top, and the tone is on wherever there is ink. That makes 17½ columns a second, or two and a half letters.
@@ -504,7 +516,7 @@ struct HowItWorks: Equatable {
         ("Aircraft and ships", [planes, airband, airport, acars, airportWeather, vor, landing, beacon, ships, navtex]),
         ("Phones", [masts]),
         ("Satellites and pictures", [orbits, weatherSatellite, sstv, weatherMap]),
-        ("Messages and data", [ft8, ft4, js8, wspr, psk31, qpsk, rtty, olivia, mfsk, thor, fsq, mt63, hell, rsid, packet, teletype, navy, unread]),
+        ("Messages and data", [ft8, ft4, js8, wspr, psk31, qpsk, rtty, olivia, mfsk, thor, fsq, mt63, throb, hell, rsid, packet, teletype, navy, unread]),
         ("Beacons and clocks", [dcf77, rwm, clock, standard, beaconProject]),
         ("Around the house", [thermometer, tyre, remote]),
     ]
