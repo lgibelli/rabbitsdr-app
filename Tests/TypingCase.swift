@@ -21,7 +21,7 @@ class TypingCase: XCTestCase {
         var got: [Message] = []; let lock = NSLock()
         let r = TypingReader(dial: 14_071_500, above: above) { if case .message(let m) = $0 { lock.withLock { got.append(m) } } }, n = 13_200
         for i in stride(from: 0, to: x.count, by: n) {
-            r.hear(Array(x[i..<min(x.count, i + n)]), at: start.addingTimeInterval(Double(i + n) / rate))
+            r.hear(Array(x[i..<min(x.count, i + n)]), at: start.addingTimeInterval(Double(min(x.count, i + n)) / rate))
             r.wait(); if let live, let t = r.text { live(t) }
         }
         r.finish()

@@ -8,6 +8,8 @@ protocol TypingStation: AnyObject {
     /// When they last sent something, in seconds of sound.
     var heard: Double { get }
     var isOver: Bool { get }
+    /// Whether what was read fits the mode well enough. What it says is looked at besides.
+    var isText: Bool { get }
     /// Everything read since the last time somebody took it away.
     var letters: [Typing.Letter] { get set }
 }
@@ -21,6 +23,7 @@ protocol TypingBand: AnyObject {
     func clean(at now: Double)
 }
 extension TypingBand { func finish() {} }
+extension TypingStation { var isText: Bool { true } }
 
 /// What radio amateurs type to each other.
 enum Typing {
@@ -146,7 +149,7 @@ enum Typing {
     }
 }
 
-/// Finds everybody who types in the 3 kHz of one sideband channel, in PSK31 and its faster kinds, RTTY, Olivia, MFSK, THOR or DominoEX, and reads all of them at once.
+/// Finds everybody who types in the 3 kHz of one sideband channel, in PSK31 and its relatives, RTTY, Olivia, MFSK, THOR or DominoEX, and reads all of them at once.
 final class TypingReader: Decoder {
     private static let rate = 12_000.0, chunk = 13_200      // can be divided by what both kinds need
     private let range: ClosedRange<Double>
@@ -170,8 +173,8 @@ final class TypingReader: Decoder {
     private var fresh: [Float] = [], last = Date(), busy = false, shown: String?, active = false
     // Only used on the queue.
     private var sound: [Float] = [], end = 0.0, searched = 0.0, stations: [Station] = [], vain: [(tone: Double, until: Double)] = []
-    private let olivia: Olivia.Band, tones: Tones.Band
-    private var bands: [TypingBand] { [olivia, tones] }
+    private let olivia: Olivia.Band, tones: Tones.Band, qpsk: QPSK.Band
+    private var bands: [TypingBand] { [olivia, tones, qpsk] }
     private var said: [ObjectIdentifier: [Typing.Letter]] = [:]
     private let tunes: RSID.Listener
     private var announced: [(name: String, tone: Double, time: Double)] = []
@@ -181,7 +184,7 @@ final class TypingReader: Decoder {
         self.dial = dial; side = isLower ? -1 : 1; self.emit = emit
         let shift = above.map { dial - $0 } ?? 3_000
         func rest(_ low: Double, _ high: Double) -> ClosedRange<Double> { max(low, high - shift)...high }
-        range = rest(165, 2_835); olivia = Olivia.Band(rate: Self.rate, in: rest(300, 2_700)); tones = Tones.Band(rate: Self.rate, in: rest(300, 2_700)); tunes = RSID.Listener(rate: Self.rate, in: rest(200, 2_800))
+        range = rest(165, 2_835); olivia = Olivia.Band(rate: Self.rate, in: rest(300, 2_700)); tones = Tones.Band(rate: Self.rate, in: rest(300, 2_700)); qpsk = QPSK.Band(rate: Self.rate, in: rest(200, 2_800)); tunes = RSID.Listener(rate: Self.rate, in: rest(200, 2_800))
     }
 
     /// What is being typed right now, for somebody who is listening. Each station has a heading with its frequency.
@@ -242,7 +245,7 @@ final class TypingReader: Decoder {
     private var others: [TypingStation] {
         bands.flatMap(\.everybody).filter { s in
             guard let all = said[ObjectIdentifier(s)], !all.isEmpty else { return false }
-            return s.kind == .olivia || all.count >= 8 && Typing.isLanguage(String(all.map(\.character)))
+            return s.kind == .olivia || all.count >= 8 && s.isText && Typing.isLanguage(String(all.map(\.character)))
         }
     }
     private func hearOthers(_ new: [Float], _ now: Date, isOver: Bool) {
@@ -264,14 +267,14 @@ final class TypingReader: Decoder {
             said[id, default: []] += s.letters; s.letters = []
             guard let letters = said[id], s.isOver || isOver || letters.count > 4_000 else { continue }
             said[id] = nil
-            guard let first = letters.first, let m = Typing.message(String(letters.map(\.character)), s.kind, at: now.addingTimeInterval(first.time - end), hz: dial + side * s.hz), Typing.isLanguage(m.text) else { continue }
+            guard s.isText, let first = letters.first, let m = Typing.message(String(letters.map(\.character)), s.kind, at: now.addingTimeInterval(first.time - end), hz: dial + side * s.hz), Typing.isLanguage(m.text) else { continue }
             emit(.message(m))
         }
         bands.forEach { $0.clean(at: end) }
         let known = Set(bands.flatMap(\.everybody).map { ObjectIdentifier($0) }); said = said.filter { known.contains($0.key) }
     }
     /// Modes whose tune needs no explanation, because what follows gets read anyway.
-    private static let readable = Set(["BPSK31", "BPSK63", "BPSK125", "RTTY 45", "Morse code", "SSTV"]).union(Tones.usual.joined().map(\.name))
+    private static let readable = Set(["BPSK31", "BPSK63", "BPSK125", "QPSK31", "QPSK63", "QPSK125", "RTTY 45", "Morse code", "SSTV"]).union(Tones.usual.joined().map(\.name))
 
     private func feed(_ s: Station, _ x: [Float], _ now: Date) {
         if let c = s.psk {

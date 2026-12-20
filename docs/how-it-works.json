@@ -554,6 +554,18 @@
           ]
         },
         {
+          "idea" : "PSK31 has only one choice at each step: turn the wave upside down, or go on. Between the two there’s room for more, a quarter turn forwards or backwards. With four possible turns each step carries two bits instead of one, and the signal gets no wider.\n\nThe second bit isn’t used for more speed, but for safety. Which of the four turns is sent depends on the newest bit and the four before it, so every bit leaves its mark on five steps in a row. If a crackle spoils one of them, the other four still tell what it was.\n\nIt has a price. A quarter turn is harder to recognise than a half one, so a very weak signal that only fights with noise is better off with PSK31. Where signals fade and crackle, as they mostly do on short waves, QPSK31 makes fewer mistakes. Peter Martinez, G3PLX, made it together with PSK31. QPSK63 and QPSK125 are the same at two and four times the speed.",
+          "kind" : "One tone with four phases, 31 steps a second",
+          "more" : "",
+          "name" : "QPSK31, PSK31 that mends itself",
+          "reading" : "The app looks for tones whose phase moves by quarter turns, 31, 63 or 125 times a second. Then it searches for the text that fits all these turns best, with the method Andrew Viterbi found in 1967. Noise alone fits a text to about 80 percent, so only what fits better than that counts. The strength has to agree too: it must go down to nothing where the phase turns around, and stay as it is where it goes on. The letters come two seconds late in QPSK31, because what is sent after each letter has to fit as well.",
+          "readingTitle" : "How the app reads it",
+          "slug" : "qpsk31-psk31-that-mends-itself",
+          "table" : [
+
+          ]
+        },
+        {
           "idea" : "This is how typewriters talked to each other by wire in the 1930s, and amateurs still send it the same way, most of all in contests. Two tones, 170 Hz apart, take turns. By ear it warbles.\n\nEach letter begins with a step of the lower tone, then come five steps that say which letter it is, and one and a half of the upper tone, in which the machine had time to get ready for the next. Five steps make only 32 patterns, too few for letters and figures. So two of them mean “figures from now on” and “letters again”. If that one gets lost, “TOO” turns into “599”.",
           "kind" : "Two tones, 45 steps a second",
           "more" : "",
