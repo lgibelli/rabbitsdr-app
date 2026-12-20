@@ -590,6 +590,18 @@
           ]
         },
         {
+          "idea" : "MFSK only works if the receiver is tuned to within a few hertz, and stays there. Radios warm up and drift. So these two don’t say anything with the tones themselves, only with the step from one tone to the next. If everything is 50 Hz too high, the steps are still the same, like a song that somebody sings in another key.\n\nThere are 18 tones in a circle, and 16 different steps, enough for four bits each. Every step is made two larger than it has to be, so no tone ever comes twice in a row, nor the one right above it. An echo of the last tone that arrives late is then never mistaken for the next one. That helps most on evenings when short waves come straight down again from high above.\n\nDominoEX uses the steps for letters directly: one step for e or a space, two for capitals, and three for rare signs. The first step of a letter is always a small one and the others are large, so it’s clear where each letter begins. THOR uses the steps for the same doubled and spread out bits as MFSK, which makes it half as fast, but it can repair what gets lost.\n\nSteve Olney, VK2ZTO, had the idea of sending steps. Murray Greenman, ZL1BPU, and Con, ZL2AFP, made DominoEX of it in 2004, and Dave Freese, W1HKJ, made THOR.",
+          "kind" : "18 tones, one at a time, and only the steps between them count",
+          "more" : "",
+          "name" : "THOR and DominoEX, steps instead of tones",
+          "reading" : "The app looks for places where one of 18 tones stands out, 11, 16 or 22 times a second, and then reads the steps in both ways. In THOR only a text that fits almost perfectly counts. DominoEX has no check for mistakes, but some steps never happen in it: none or just one tone up, and three large ones in a row. Where they do, it’s something else. The letters of THOR 11 come about six seconds late, those of DominoEX almost at once. The slower kinds, with 4, 5 or 8 steps a second, are read once RSID has announced them.",
+          "readingTitle" : "How the app reads it",
+          "slug" : "thor-and-dominoex-steps-instead-of-tones",
+          "table" : [
+
+          ]
+        },
+        {
           "idea" : "Amateurs have invented dozens of ways to send text, and many of them sound alike. So some programs play a short tune first. It’s always 15 tones long, each tone has one of 16 pitches, and every way of sending has a tune of its own. Whoever knows the tunes knows what comes next, and on exactly which frequency.\n\nThey are made with the mathematics that also repairs scratches on a CD, the Reed-Solomon code, which gives RSID its name. Any two tunes differ in at least 13 of their 15 tones, so one is still recognised when a few tones get lost. Patrick Lindecker, F6CTE, invented it in 2006.",
           "kind" : "15 tones in 1.4 seconds that name what follows",
           "more" : "",

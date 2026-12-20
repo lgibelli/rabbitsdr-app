@@ -86,7 +86,7 @@ enum Typing {
     /// Whether this is such a text. FT8 and others only give the last message, which has its own list.
     static func isLive(_ text: String) -> Bool {
         let line = text.prefix { $0 != "\n" }
-        return line.count < text.count && ([Message.Kind.psk, .rtty, .olivia, .mfsk].contains { line.hasSuffix(" MHz, " + $0.rawValue) } || line.contains(" MHz, ") && line.hasSuffix(announced))
+        return line.count < text.count && (Message.Kind.typed.contains { line.hasSuffix(" MHz, " + $0.rawValue) } || line.contains(" MHz, ") && line.hasSuffix(announced))
     }
 
     /// Nil if it's too little to be worth a message, or no text at all.
@@ -146,7 +146,7 @@ enum Typing {
     }
 }
 
-/// Finds everybody who types in the 3 kHz of one sideband channel, in PSK31, RTTY, Olivia or MFSK, and reads all of them at once.
+/// Finds everybody who types in the 3 kHz of one sideband channel, in PSK31, RTTY, Olivia, MFSK, THOR or DominoEX, and reads all of them at once.
 final class TypingReader: Decoder {
     private static let rate = 12_000.0, chunk = 13_200      // can be divided by what both kinds need
     private let range: ClosedRange<Double>
@@ -170,8 +170,8 @@ final class TypingReader: Decoder {
     private var fresh: [Float] = [], last = Date(), busy = false, shown: String?, active = false
     // Only used on the queue.
     private var sound: [Float] = [], end = 0.0, searched = 0.0, stations: [Station] = [], vain: [(tone: Double, until: Double)] = []
-    private let olivia: Olivia.Band, mfsk: MFSK.Band
-    private var bands: [TypingBand] { [olivia, mfsk] }
+    private let olivia: Olivia.Band, tones: Tones.Band
+    private var bands: [TypingBand] { [olivia, tones] }
     private var said: [ObjectIdentifier: [Typing.Letter]] = [:]
     private let tunes: RSID.Listener
     private var announced: [(name: String, tone: Double, time: Double)] = []
@@ -181,7 +181,7 @@ final class TypingReader: Decoder {
         self.dial = dial; side = isLower ? -1 : 1; self.emit = emit
         let shift = above.map { dial - $0 } ?? 3_000
         func rest(_ low: Double, _ high: Double) -> ClosedRange<Double> { max(low, high - shift)...high }
-        range = rest(165, 2_835); olivia = Olivia.Band(rate: Self.rate, in: rest(300, 2_700)); mfsk = MFSK.Band(rate: Self.rate, in: rest(300, 2_700)); tunes = RSID.Listener(rate: Self.rate, in: rest(200, 2_800))
+        range = rest(165, 2_835); olivia = Olivia.Band(rate: Self.rate, in: rest(300, 2_700)); tones = Tones.Band(rate: Self.rate, in: rest(300, 2_700)); tunes = RSID.Listener(rate: Self.rate, in: rest(200, 2_800))
     }
 
     /// What is being typed right now, for somebody who is listening. Each station has a heading with its frequency.
@@ -249,12 +249,13 @@ final class TypingReader: Decoder {
         for b in bands { b.process(new); if isOver { b.finish() } }
         // Whoever is announced is read from the end of the tune on, which is in the sound already. When that was is only known roughly.
         for t in tunes.process(new) {
+            tones.skip(t.hz, until: t.end - 0.3)
             announced.removeAll { abs($0.tone - t.hz) < 100 }
             guard let name = RSID.names[t.number] else { continue }
             if let f = RSID.olivia[t.number].map({ Olivia.Format(tones: $0.tones, width: $0.width) }) {
                 let old = since(max(t.end - 0.3, end - Double(sound.count) / Self.rate))
                 olivia.expect(f, at: t.hz, old, from: end - Double(old.count) / Self.rate)
-            } else if let f = MFSK.announced[t.number] { mfsk.expect(f, at: t.hz)
+            } else if let f = Tones.others.first(where: { $0.name == name }) { tones.expect(f, at: t.hz)
             } else if !Self.readable.contains(name) { announced.append((name, t.hz, t.end)) }
         }
         announced.removeAll { end - $0.time > 60 }
@@ -270,7 +271,7 @@ final class TypingReader: Decoder {
         let known = Set(bands.flatMap(\.everybody).map { ObjectIdentifier($0) }); said = said.filter { known.contains($0.key) }
     }
     /// Modes whose tune needs no explanation, because what follows gets read anyway.
-    private static let readable: Set<String> = ["BPSK31", "RTTY 45", "MFSK16", "MFSK32", "Morse code", "SSTV"]
+    private static let readable = Set(["BPSK31", "RTTY 45", "Morse code", "SSTV"]).union(Tones.usual.joined().map(\.name))
 
     private func feed(_ s: Station, _ x: [Float], _ now: Date) {
         if let c = s.psk {
