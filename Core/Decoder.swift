@@ -2,7 +2,7 @@ import Foundation
 
 /// One message received in a digital mode.
 struct Message: Identifiable, Codable, Equatable {
-    enum Kind: String, Codable { case ft8 = "FT8", ft4 = "FT4", js8 = "JS8", wspr = "WSPR", aprs = "APRS", packet = "Packet", acars = "ACARS", navtex = "NAVTEX", teletype = "Teletype", psk = "PSK31", psk63 = "PSK63", psk125 = "PSK125", qpsk = "QPSK", rtty = "RTTY", olivia = "Olivia", mfsk = "MFSK", thor = "THOR", domino = "DominoEX" }
+    enum Kind: String, Codable { case ft8 = "FT8", ft4 = "FT4", js8 = "JS8", wspr = "WSPR", aprs = "APRS", packet = "Packet", acars = "ACARS", navtex = "NAVTEX", teletype = "Teletype", psk = "PSK31", psk63 = "PSK63", psk125 = "PSK125", qpsk = "QPSK", rtty = "RTTY", olivia = "Olivia", mfsk = "MFSK", thor = "THOR", domino = "DominoEX", fsq = "FSQ" }
     var id = UUID()
     var time: Date
     var hz: Double
@@ -18,7 +18,7 @@ struct Message: Identifiable, Codable, Equatable {
 extension Message.Kind {
     /// What people type to each other, as they type it.
     var isTyped: Bool { Self.typed.contains(self) }
-    static let typed: [Self] = [.psk, .psk63, .psk125, .qpsk, .rtty, .olivia, .mfsk, .thor, .domino]
+    static let typed: [Self] = [.psk, .psk63, .psk125, .qpsk, .rtty, .olivia, .mfsk, .thor, .domino, .fsq]
 }
 
 extension Message {
@@ -45,7 +45,7 @@ extension Message {
             let about: [(String, String)] = [("FQ", "Forecast for the sea"), ("W", "Weather warning"), ("F", "Weather forecast"), ("SM", "Measurements from weather stations"), ("SI", "Measurements from weather stations"),
                                              ("SS", "Measurements from ships and buoys"), ("SN", "Measurements from weather stations"), ("SX", "Weather report"), ("S", "Measurements"), ("N", "Notice"), ("A", "Description of the weather")]
             return about.first { from.hasPrefix($0.0) }?.1 ?? "From the weather service"
-        case .psk, .psk63, .psk125, .qpsk, .rtty, .olivia, .mfsk, .thor, .domino: return spoken.map { $0.from + " " + $0.says + Self.whence($0.from, nil) } ?? "Typed by somebody, but it isn’t clear who"
+        case .psk, .psk63, .psk125, .qpsk, .rtty, .olivia, .mfsk, .thor, .domino, .fsq: return spoken.map { $0.from + " " + $0.says + Self.whence($0.from, nil) } ?? "Typed by somebody, but it isn’t clear who"
         }
     }
 
@@ -66,7 +66,7 @@ extension Message {
         if kind == .js8 { return JS8Messages.spoken(self) }
         var w = text.split(separator: " ").map(String.init)
         if kind == .wspr { return w.last.flatMap(Int.init).map { (w[0], "sends with " + WSPR.power($0), w.count > 2 ? w[1] : nil) } }
-        if kind.isTyped { return from.map { f in (f, to.map { "writes to " + $0 } ?? (w.contains { $0.uppercased() == "CQ" } ? "calls anyone" : "writes"), Typing.square(text)) } }
+        if kind.isTyped { return from.map { f in (f, to.map { "writes to " + $0 } ?? (kind == .fsq && text.hasSuffix(":") ? "says it’s there" : text.contains(":cqcqcq") || w.contains { $0.uppercased() == "CQ" } ? "calls anyone" : "writes"), Typing.square(text)) } }
         let square = w.last.flatMap { Locator.isSquare($0) ? $0 : nil }
         if square != nil { w.removeLast() }
         if w.first == "CQ" {

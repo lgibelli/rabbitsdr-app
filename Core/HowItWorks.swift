@@ -38,6 +38,7 @@ struct HowItWorks: Equatable {
         case .olivia: return olivia
         case .mfsk: return mfsk
         case .thor, .domino: return thor
+        case .fsq: return fsq
         case nil: return of(s)
         }
     }
@@ -248,6 +249,17 @@ struct HowItWorks: Equatable {
         Steve Olney, VK2ZTO, had the idea of sending steps. Murray Greenman, ZL1BPU, and Con, ZL2AFP, made DominoEX of it in 2004, and Dave Freese, W1HKJ, made THOR.
         """,
         reading: "The app looks for places where one of 18 tones stands out, 11, 16 or 22 times a second, and then reads the steps in both ways. In THOR only a text that fits almost perfectly counts. DominoEX has no check for mistakes, but some steps never happen in it: none or just one tone up, and three large ones in a row. Where they do, it’s something else. The letters of THOR 11 come about six seconds late, those of DominoEX almost at once. The slower kinds, with 4, 5 or 8 steps a second, are read once RSID has announced them.")
+    static let fsq = HowItWorks(name: "FSQ, short sentences to each other", kind: "33 tones, one at a time, and every letter is a step to the next tone",
+        idea: """
+        FSQ is made for chatting on one frequency that everybody in a group listens to, a little like text messages. Somebody types a sentence, and only when it’s finished does it go out as a whole.
+
+        It uses 33 tones, 8.8 Hz apart. As in DominoEX, not the tone itself counts but how far it is from the last one, so it doesn’t matter if a radio is a little off. With 32 possible steps, one is enough for each small letter, the space and the full stop. Capitals, digits and signs take two. That’s why six tones a second or fewer are as fast as most people type.
+
+        Most programs put the sender’s call sign before each sentence, and after it two characters calculated from that call sign. If they fit, the beginning was read correctly, and the programs can do things by themselves: show only what is meant for you, answer how well they hear somebody, or pass a message on.
+
+        Con Wassilieff, ZL2AFP, and Murray Greenman, ZL1BPU, made FSQ in New Zealand in 2014. The name stands for Fast Simple QSO, and QSO is what amateurs call a conversation.
+        """,
+        reading: "Nobody says how fast they send, so the app doesn’t look for a rhythm. It searches for the line of steady tones that fits best to what it hears, with the method of Andrew Viterbi, and takes every step from one tone to the next as a letter. Only when the two characters after a call sign are right does it show the sentence. So noise never becomes a message, but sentences without a call sign at the beginning are missed.")
     static let rsid = HowItWorks(name: "RSID, a signature tune", kind: "15 tones in 1.4 seconds that name what follows",
         idea: """
         Amateurs have invented dozens of ways to send text, and many of them sound alike. So some programs play a short tune first. It’s always 15 tones long, each tone has one of 16 pitches, and every way of sending has a tune of its own. Whoever knows the tunes knows what comes next, and on exactly which frequency.
@@ -469,7 +481,7 @@ struct HowItWorks: Equatable {
         ("Aircraft and ships", [planes, airband, airport, acars, airportWeather, vor, landing, beacon, ships, navtex]),
         ("Phones", [masts]),
         ("Satellites and pictures", [orbits, weatherSatellite, sstv, weatherMap]),
-        ("Messages and data", [ft8, ft4, js8, wspr, psk31, qpsk, rtty, olivia, mfsk, thor, rsid, packet, teletype, navy, unread]),
+        ("Messages and data", [ft8, ft4, js8, wspr, psk31, qpsk, rtty, olivia, mfsk, thor, fsq, rsid, packet, teletype, navy, unread]),
         ("Beacons and clocks", [dcf77, rwm, clock, standard, beaconProject]),
         ("Around the house", [thermometer, tyre, remote]),
     ]
