@@ -121,7 +121,7 @@ extension Job {
         switch self {
         case .sweep: "A look at everything, a fifth of a second at each place"
         case .voices: "Records when somebody talks"
-        case .messages: "FT8, JS8, WSPR, PSK31, RTTY, Olivia, MFSK, THOR, DominoEX, FSQ, packet radio, teletype. Stations on FT8 and JS8 take turns of 15 seconds."
+        case .messages: "FT8, JS8, WSPR, PSK31, RTTY, Olivia, MFSK, THOR, DominoEX, FSQ, MT63, packet radio, teletype. Stations on FT8 and JS8 take turns of 15 seconds."
         case .beacons: "Their names, the clocks, and the 18 world beacons every 40 minutes"
         case .stations: "The names of FM stations, and 12 seconds of the others to play"
         case .pictures: "Weather satellites, when they pass" + (WeatherMaps.timetable == nil ? "" : ", and a weather map four times a day")

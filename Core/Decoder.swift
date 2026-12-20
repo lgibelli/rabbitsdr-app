@@ -2,7 +2,7 @@ import Foundation
 
 /// One message received in a digital mode.
 struct Message: Identifiable, Codable, Equatable {
-    enum Kind: String, Codable { case ft8 = "FT8", ft4 = "FT4", js8 = "JS8", wspr = "WSPR", aprs = "APRS", packet = "Packet", acars = "ACARS", navtex = "NAVTEX", teletype = "Teletype", psk = "PSK31", psk63 = "PSK63", psk125 = "PSK125", qpsk = "QPSK", rtty = "RTTY", olivia = "Olivia", mfsk = "MFSK", thor = "THOR", domino = "DominoEX", fsq = "FSQ" }
+    enum Kind: String, Codable { case ft8 = "FT8", ft4 = "FT4", js8 = "JS8", wspr = "WSPR", aprs = "APRS", packet = "Packet", acars = "ACARS", navtex = "NAVTEX", teletype = "Teletype", psk = "PSK31", psk63 = "PSK63", psk125 = "PSK125", qpsk = "QPSK", rtty = "RTTY", olivia = "Olivia", mfsk = "MFSK", thor = "THOR", domino = "DominoEX", fsq = "FSQ", mt63 = "MT63" }
     var id = UUID()
     var time: Date
     var hz: Double
@@ -18,7 +18,7 @@ struct Message: Identifiable, Codable, Equatable {
 extension Message.Kind {
     /// What people type to each other, as they type it.
     var isTyped: Bool { Self.typed.contains(self) }
-    static let typed: [Self] = [.psk, .psk63, .psk125, .qpsk, .rtty, .olivia, .mfsk, .thor, .domino, .fsq]
+    static let typed: [Self] = [.psk, .psk63, .psk125, .qpsk, .rtty, .olivia, .mfsk, .thor, .domino, .fsq, .mt63]
 }
 
 extension Message {
@@ -45,7 +45,7 @@ extension Message {
             let about: [(String, String)] = [("FQ", "Forecast for the sea"), ("W", "Weather warning"), ("F", "Weather forecast"), ("SM", "Measurements from weather stations"), ("SI", "Measurements from weather stations"),
                                              ("SS", "Measurements from ships and buoys"), ("SN", "Measurements from weather stations"), ("SX", "Weather report"), ("S", "Measurements"), ("N", "Notice"), ("A", "Description of the weather")]
             return about.first { from.hasPrefix($0.0) }?.1 ?? "From the weather service"
-        case .psk, .psk63, .psk125, .qpsk, .rtty, .olivia, .mfsk, .thor, .domino, .fsq: return spoken.map { $0.from + " " + $0.says + Self.whence($0.from, nil) } ?? "Typed by somebody, but it isn’t clear who"
+        case .psk, .psk63, .psk125, .qpsk, .rtty, .olivia, .mfsk, .thor, .domino, .fsq, .mt63: return spoken.map { $0.from + " " + $0.says + Self.whence($0.from, nil) } ?? "Typed by somebody, but it isn’t clear who"
         }
     }
 

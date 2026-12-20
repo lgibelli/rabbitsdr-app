@@ -146,7 +146,7 @@ struct TodayPage: View {
         } open: { go(.people) }
     }
     private var data: some View {
-        Tile(.data, big: left(.messages) != nil ? "Left out" : "\(traffic.messages) in the last hour", text: left(.messages) ?? (traffic.farthest.map { "The farthest station is \(kilometres($0)) away. " } ?? "FT8, WSPR, PSK31, RTTY, Olivia, MFSK, THOR, DominoEX, FSQ, packet radio and teletype. ") + (model.doing == .messages ? "The receiver is here right now." : "")) {
+        Tile(.data, big: left(.messages) != nil ? "Left out" : "\(traffic.messages) in the last hour", text: left(.messages) ?? (traffic.farthest.map { "The farthest station is \(kilometres($0)) away. " } ?? "FT8, WSPR, PSK31, RTTY, Olivia, MFSK, THOR, DominoEX, FSQ, MT63, packet radio and teletype. ") + (model.doing == .messages ? "The receiver is here right now." : "")) {
             if left(.messages) != nil { include(.messages) }
         } open: { go(.data) }
     }
