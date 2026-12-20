@@ -32,7 +32,7 @@ struct HowItWorks: Equatable {
         case .acars: return acars
         case .navtex: return navtex
         case .teletype: return teletype
-        case .psk: return psk31
+        case .psk, .psk63, .psk125: return psk31
         case .rtty: return rtty
         case .olivia: return olivia
         case .mfsk: return mfsk
@@ -198,8 +198,10 @@ struct HowItWorks: Equatable {
         As in Morse code, common letters are short: an “e” is 11, a “Z” is 1010101101. Two zeros in a row never happen inside a letter, so they mark the gap between two. That is about as fast as most people type, and why capital letters take longer.
 
         For each turn the tone fades out and in again, because a sudden one would click far across the band. The whole signal is only about 60 Hz wide, and 30 conversations fit where one voice would be.
+
+        PSK63 and PSK125 are the same at two and four times the speed. They are two and four times as wide, and need a stronger signal, because each turn has less time to be heard.
         """,
-        reading: "The app looks for tones that turn 31 times a second, anywhere in the 3 kHz it hears, and reads all of them at once. It doesn’t need to know where the wave began, only whether it looks like the moment before. There is no check for mistakes, so noise makes wrong letters. Where it can’t tell the turns from noise, the app shows nothing.")
+        reading: "The app looks for tones that turn 31, 63 or 125 times a second, anywhere in the 3 kHz it hears, and reads all of them at once. It doesn’t need to know where the wave began, only whether it looks like the moment before. There is no check for mistakes, so noise makes wrong letters. Where it can’t tell the turns from noise, the app shows nothing.")
     static let rtty = HowItWorks(name: "RTTY, radio teletype", kind: "Two tones, 45 steps a second",
         idea: """
         This is how typewriters talked to each other by wire in the 1930s, and amateurs still send it the same way, most of all in contests. Two tones, 170 Hz apart, take turns. By ear it warbles.

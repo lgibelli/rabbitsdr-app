@@ -80,6 +80,27 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(low.map(\.hz).max() ?? 0, 14_069_300, accuracy: 2, "in lower sideband a higher tone is a lower frequency")
     }
 
+    // MARK: PSK63 and PSK125
+
+    func testConversationsInTheFasterKinds() {
+        let a = "CQ CQ CQ de Q1DEM Q1DEM Q1DEM pse k\n", b = "Q1DEM de Q4FUN Good evening and thanks for the call, your report is 599. I live by the sea, locator JJ22. How copy? Q1DEM de Q4FUN kn\n"
+        for (f, snr) in zip(PSK31.usual.dropFirst(), [-3.0, 0]) {
+            func say(_ text: String, _ hz: Double) -> [Float] { PSK31.sound(text, hz: hz, f, rate: rate) }
+            var seen = ""; let name = f.kind.rawValue
+            let got = read(noisy(silence(2) + say(a, 1_000) + silence(3) + say(b, 1_006.5) + silence(8), snr)) { seen = $0 }
+            XCTAssertEqual(got.map(\.text), [a, b].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }, name); XCTAssertEqual(got.map(\.kind), [f.kind, f.kind], name)
+            XCTAssertEqual(got.map(\.meaning), ["Q1DEM calls anyone", "Q4FUN writes to Q1DEM"], name); XCTAssertEqual(got.last?.hz ?? 0, 14_071_006.5, accuracy: 3, name)
+            XCTAssertTrue(Typing.isLive(seen) && seen.contains(name + "\n") && seen.contains("How copy?"), seen)
+        }
+    }
+    /// All three at once and side by side: each is read once, and as what it is.
+    func testTheSpeedsAreToldApart() {
+        let texts = ["CQ CQ de Q1DEM Q1DEM pse k and the cat helps", "Q2TOY de Q8VOX name is Vera, the weather is fine", "Q5TRY de Q3NOT thanks for the call and good luck"]
+        let x = zip(PSK31.usual, zip(texts, [800.0, 1_300, 1_900])).map { f, s in silence(2) + PSK31.sound(s.0 + " " + s.0, hz: s.1, f, rate: rate) + silence(9) }
+        let got = read(noisy(mixed(x[0], x[1], x[2]), 4)).sorted { $0.hz < $1.hz }
+        XCTAssertEqual(got.map(\.kind), [.psk, .psk63, .psk125]); XCTAssertEqual(got.map(\.text), texts.map { $0 + " " + $0 })
+    }
+
     // MARK: RTTY
 
     func testAContestInRTTY() {
