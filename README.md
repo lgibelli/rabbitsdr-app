@@ -10,7 +10,7 @@ More at [rabbitsdr.com](https://rabbitsdr.com). RabbitSDR is an independent proj
 
 ## Download
 
-**[SDRSpy.dmg](https://github.com/lgibelli/rabbitsdr-app/releases/latest/download/SDRSpy.dmg)** is the latest release, signed and notarised by Apple. It needs a Mac with Apple silicon and macOS 27. What the [changelog](CHANGELOG.md) lists as unreleased isn’t in it yet, and that includes the name: until December 2026, RabbitSDR was called SDRSpy.
+**[RabbitSDR.dmg](https://github.com/lgibelli/rabbitsdr-app/releases/latest/download/RabbitSDR.dmg)** is the latest release, signed and notarised by Apple. It needs a Mac with Apple silicon and macOS 27. What the [changelog](CHANGELOG.md) lists as unreleased isn’t in it yet. Until December 2026 and version 0.1.0, the app was called SDRSpy.
 
 ## What it does
 

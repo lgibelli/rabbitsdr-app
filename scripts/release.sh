@@ -84,11 +84,13 @@ staple "$dmg"
 
 say "Check it the way a download is checked"
 at=$(mktemp -d)
-trap 'hdiutil detach "$at" -quiet 2>/dev/null; rmdir "$at" 2>/dev/null' EXIT
+trap 'eject; rmdir "$at" 2>/dev/null' EXIT
+# Gatekeeper may still be reading the image for some seconds.
+eject() { for _ in 1 2 3 4 5 6; do hdiutil detach "$at" -quiet 2>/dev/null && return; sleep 5; done; hdiutil detach "$at" -force -quiet; }
 hdiutil attach "$dmg" -nobrowse -readonly -quiet -mountpoint "$at"
 verdict=$(spctl -a -vv -t execute "$at/RabbitSDR.app" 2>&1 || true)
 stapled=yes; xcrun stapler validate "$at/RabbitSDR.app" >/dev/null 2>&1 || stapled=no
-hdiutil detach "$at" -quiet; rmdir "$at"; trap - EXIT
+eject; rmdir "$at"; trap - EXIT
 echo "$verdict"
 [[ "$verdict" == *accepted*"Notarized Developer ID"* ]] || die "Gatekeeper doesn't accept the app in the image"
 [ "$stapled" = yes ] || die "the app in the image has no ticket"

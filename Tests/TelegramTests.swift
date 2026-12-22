@@ -44,26 +44,33 @@ final class TelegramTests: XCTestCase {
         }
     }
 
+    /// What the app reads has to be right each time. Reading the drawing at two points of each bit, as here, is cruder: with
+    /// this much noise it gets a bit wrong in about one message of a hundred, so a few of the 20 may differ.
     func testTyresAreDrawnAsTheyWereSent() throws {
         let id: UInt32 = 0xDE30_1357, sent = TyreCatcher.send(id: id, pressure: 2.3, temperature: -4)
         for noise: Float in [0.05, 0.6] {
-            let quiet = IQ(re: (0..<900).map { _ in .random(in: -noise...noise) }, im: (0..<900).map { _ in .random(in: -noise...noise) })
-            let z = IQ(re: quiet.re + sent.re.map { $0 + .random(in: -noise...noise) } + quiet.im, im: quiet.im + sent.im.map { $0 + .random(in: -noise...noise) } + quiet.re)
-            let t = try XCTUnwrap(TyreCatcher.find(z)).telegram
-            whole(t, "tyre")
-            XCTAssertEqual(t.digits(t.parts[0]).map(\.digit).joined(), "DE301357")
-            XCTAssertEqual(t.number(t.parts[0]), Int(id))
-            let again = t.parts.firstIndex { $0.name == "Pressure again" }!, pressure = t.parts.first { $0.name == "Pressure" }!
-            XCTAssertEqual(t.number(pressure) + t.number(t.parts[again]), 255)
-            var before = true       // the pattern at the beginning ends high
-            let seen: [UInt8] = t.bits.indices.map { k in
-                let long = t.edges[k + 1] - t.edges[k], a = t.height(at: t.edges[k] + long * 0.25) > 0.5, b = t.height(at: t.edges[k] + long * 0.75) > 0.5
-                XCTAssertNotEqual(a, before, "every bit begins with a jump"); before = b
-                return a == b ? 1 : 0
+            var different = 0
+            for _ in 0..<20 {
+                let quiet = IQ(re: (0..<900).map { _ in .random(in: -noise...noise) }, im: (0..<900).map { _ in .random(in: -noise...noise) })
+                let z = IQ(re: quiet.re + sent.re.map { $0 + .random(in: -noise...noise) } + quiet.im, im: quiet.im + sent.im.map { $0 + .random(in: -noise...noise) } + quiet.re)
+                let t = try XCTUnwrap(TyreCatcher.find(z)).telegram
+                whole(t, "tyre")
+                XCTAssertEqual(t.digits(t.parts[0]).map(\.digit).joined(), "DE301357")
+                XCTAssertEqual(t.number(t.parts[0]), Int(id))
+                let again = t.parts.firstIndex { $0.name == "Pressure again" }!, pressure = t.parts.first { $0.name == "Pressure" }!
+                XCTAssertEqual(t.number(pressure) + t.number(t.parts[again]), 255)
+                var before = true, jumps = true       // the pattern at the beginning ends high, and every bit begins with a jump
+                let seen: [UInt8] = t.bits.indices.map { k in
+                    let long = t.edges[k + 1] - t.edges[k], a = t.height(at: t.edges[k] + long * 0.25) > 0.5, b = t.height(at: t.edges[k] + long * 0.75) > 0.5
+                    if a == before { jumps = false }
+                    before = b
+                    return a == b ? 1 : 0
+                }
+                if !jumps || seen != t.bits { different += 1 }
+                guard case .jumps(let apart) = t.code else { return XCTFail("code") }
+                XCTAssertEqual(apart, 46_000, accuracy: 3_000)
             }
-            XCTAssertEqual(seen, t.bits)
-            guard case .jumps(let apart) = t.code else { return XCTFail("code") }
-            XCTAssertEqual(apart, 46_000, accuracy: 3_000)
+            XCTAssertLessThanOrEqual(different, 3, "of 20 drawings, with noise \(noise)")
         }
     }
 
