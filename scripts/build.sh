@@ -15,7 +15,8 @@ rm -rf build/Build/Products/Release
 xcodebuild -project RabbitSDR.xcodeproj -scheme RabbitSDR -configuration Release -derivedDataPath build \
   CURRENT_PROJECT_VERSION="$number" DEPLOYMENT_POSTPROCESSING=YES STRIP_INSTALLED_PRODUCT=YES STRIP_STYLE=debugging build | grep -E "error:|BUILD" >&2
 app=build/Build/Products/Release/RabbitSDR.app
-! nm -pa "$app/Contents/MacOS/RabbitSDR" | grep -q " OSO " || { echo "the app still names the folders it was built in" >&2; exit 1; }
+# Not grep -q: it stops at the first hit, nm is cut off, and with pipefail that would look as if there were none.
+! nm -pa "$app/Contents/MacOS/RabbitSDR" | grep " OSO " > /dev/null || { echo "the app still names the folders it was built in" >&2; exit 1; }
 scripts/check-release.sh "$app" >&2
 [ "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" = "$number" ] || { echo "the build number isn't $number" >&2; exit 1; }
 echo "$app"

@@ -24,7 +24,7 @@ number() { IFS=. read -r a b c <<<"$1"; echo $((a * 10000 + b * 100 + c)); }
 git fetch -q origin
 git merge-base --is-ancestor origin/main HEAD || die "GitHub has commits that aren't here: pull first"
 # Everything since the last release goes into its notes, so there has to be something.
-awk '/^## Unreleased/ {on=1; next} /^## / {on=0} on && /^- /' CHANGELOG.md | grep -q . || die "the Unreleased part of CHANGELOG.md is empty"
+awk '/^## Unreleased/ {on=1; next} /^## / {on=0} on && /^- / {found=1} END {exit !found}' CHANGELOG.md || die "the Unreleased part of CHANGELOG.md is empty"
 $here || [ -n "$(gh secret list --env release)" ] || die "GitHub has no release keys yet: run scripts/github-secrets.sh, or use --here"
 
 say "Version $old → $new"
