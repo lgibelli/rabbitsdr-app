@@ -59,7 +59,7 @@ struct WorldMap: NSViewRepresentable {
         v.choose = { chosen = $0 }
         v.closest = closest
         v.rays = rays
-        v.show(places, lines, trails.map { $0.map { MapWindow.project($0.0, $0.1) } }, chosen, area: area?.map { MapWindow.project($0.0, $0.1) })
+        v.show(places, lines, trails.map { MapWindow.unbroken($0.map { MapWindow.project($0.0, $0.1) }) }, chosen, area: area?.map { MapWindow.project($0.0, $0.1) })
     }
 
     // MARK: Drawing
@@ -67,7 +67,7 @@ struct WorldMap: NSViewRepresentable {
     final class Canvas: NSView {
         var choose: (String?) -> Void = { _ in }
         private var places: [Place] = [], lines: [Line] = [], trails: [[CGPoint]] = [], chosen: String?
-        fileprivate var rays: [Ray] = [] { didSet { if rays != oldValue { rayWays = rays.map { $0.points.map { MapWindow.project($0.latitude, $0.longitude) } }; needsDisplay = true } } }
+        fileprivate var rays: [Ray] = [] { didSet { if rays != oldValue { rayWays = rays.map { MapWindow.unbroken($0.points.map { MapWindow.project($0.latitude, $0.longitude) }) }; needsDisplay = true } } }
         private var rayWays: [[CGPoint]] = []
         fileprivate var closest = 24.0
         private var spots: [String: CGPoint] = [:], ways: [String: [CGPoint]] = [:], area: [CGPoint]?
@@ -130,17 +130,16 @@ struct WorldMap: NSViewRepresentable {
             for p in places { dot(p) }
             for (r, w) in zip(rays, rayWays) where w.count > 1 {
                 guard let label = r.label else { continue }
-                let c = camera.at(w[w.count / 4]), text = Self.tag(label, .black), s = text.size()
+                let c = camera.near(w[w.count / 4]), text = Self.tag(label, .black), s = text.size()
                 if bounds.contains(c) { Self.write(text, in: CGRect(x: c.x + 8, y: c.y - s.height / 2 - 1, width: s.width + 6, height: s.height + 2), on: .white) }
             }
             names()
         }
         fileprivate func stroke(_ way: [CGPoint], _ color: NSColor, _ width: Double, _ opacity: Double, _ cap: NSBezierPath.LineCapStyle = .round) {
-            let world = CGRect(origin: camera.at(.zero), size: .init(width: camera.scale, height: camera.scale))
             NSGraphicsContext.saveGraphicsState(); defer { NSGraphicsContext.restoreGraphicsState() }
-            world.clip()
-            // A way across the date line leaves on one side and comes back on the other.
-            for shift in [0.0, 1, -1] where shift == 0 || way.contains(where: { $0.x + shift >= 0 && $0.x + shift <= 1 }) && way.contains(where: { $0.x < 0 || $0.x > 1 }) {
+            if !camera.goesRound { CGRect(origin: camera.at(.zero), size: .init(width: camera.scale, height: camera.scale)).clip() }
+            // On a map of the whole world, a way across the date line leaves on one side and comes back on the other.
+            for shift in camera.shifts(of: way) {
                 let path = NSBezierPath()
                 for (k, p) in way.enumerated() { let q = camera.at(.init(x: p.x + shift, y: p.y)); if k == 0 { path.move(to: q) } else { path.line(to: q) } }
                 path.lineWidth = width; path.lineCapStyle = cap; path.lineJoinStyle = .round
@@ -148,7 +147,7 @@ struct WorldMap: NSViewRepresentable {
             }
         }
         private func dot(_ p: Place) {
-            let c = camera.at(spots[p.id]!), r = p.id == chosen ? 7.5 : 5
+            let c = camera.near(spots[p.id]!), r = p.id == chosen ? 7.5 : 5
             if let h = p.heading { return arrow(c, h, r * 1.7, p.color) }
             if p.rough { return cross(c, r, p.color.withAlphaComponent(p.filled ? 1 : 0.55)) }
             func circle(_ r: Double) -> NSBezierPath { NSBezierPath(ovalIn: .init(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)) }
@@ -174,9 +173,9 @@ struct WorldMap: NSViewRepresentable {
             NSColor.white.setStroke(); path.stroke(); color.setFill(); path.fill()
         }
         private func names() {
-            var taken = spots.values.map { p in let c = camera.at(p); return CGRect(x: c.x - 6, y: c.y - 6, width: 12, height: 12) }       // names don't cover stations
+            var taken = spots.values.map { p in let c = camera.near(p); return CGRect(x: c.x - 6, y: c.y - 6, width: 12, height: 12) }       // names don't cover stations
             for p in places.sorted(by: { ($0.id == chosen ? 1 : 0, $0.rank, $0.id) > ($1.id == chosen ? 1 : 0, $1.rank, $1.id) }) {
-                let c = camera.at(spots[p.id]!), text = Self.tag(p.label ?? p.id, .black), s = text.size()
+                let c = camera.near(spots[p.id]!), text = Self.tag(p.label ?? p.id, .black), s = text.size()
                 guard bounds.contains(c), p.label != "" else { continue }
                 // To the right, or wherever else there is room.
                 let w = s.width + 6, h = s.height + 2
@@ -199,6 +198,8 @@ struct WorldMap: NSViewRepresentable {
         private func touch(_ change: (inout MapWindow) -> Void) { untouched = false; glide = nil; change(&camera); needsDisplay = true; air.needsDisplay = true; window?.invalidateCursorRects(for: self) }
         private func move(_ to: MapWindow) {
             guard window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { camera = to; needsDisplay = true; return }
+            var to = to
+            if to.goesRound { to.x += (camera.x - to.x).rounded() }        // the shorter way, also across the date line
             glide = (camera, to, CACurrentMediaTime()); run()
         }
 
@@ -223,10 +224,10 @@ struct WorldMap: NSViewRepresentable {
             if call != nil || chosen != nil { choose(call == chosen ? nil : call) }
         }
         private func nearest(_ p: CGPoint) -> String? {
-            spots.map { ($0.key, hypot(camera.at($0.value).x - p.x, camera.at($0.value).y - p.y)) }.filter { $0.1 < 16 }.min { $0.1 < $1.1 }?.0
+            spots.map { ($0.key, hypot(camera.near($0.value).x - p.x, camera.near($0.value).y - p.y)) }.filter { $0.1 < 16 }.min { $0.1 < $1.1 }?.0
         }
         override func resetCursorRects() {
-            for p in spots.values { let c = camera.at(p), r = CGRect(x: c.x - 8, y: c.y - 8, width: 16, height: 16).intersection(bounds); if !r.isEmpty { addCursorRect(r, cursor: .pointingHand) } }
+            for p in spots.values { let c = camera.near(p), r = CGRect(x: c.x - 8, y: c.y - 8, width: 16, height: 16).intersection(bounds); if !r.isEmpty { addCursorRect(r, cursor: .pointingHand) } }
         }
         override func accessibilityRole() -> NSAccessibility.Role? { .group }
         override func isAccessibilityElement() -> Bool { true }
@@ -250,7 +251,7 @@ struct WorldMap: NSViewRepresentable {
                 // While it zooms, the middle moves along with the size, so that nothing swings out of sight.
                 let part = abs(g.to.scale / g.from.scale - 1) < 1e-6 ? e : (1 / camera.scale - 1 / g.from.scale) / (1 / g.to.scale - 1 / g.from.scale)
                 camera.x = g.from.x + (g.to.x - g.from.x) * part; camera.y = g.from.y + (g.to.y - g.from.y) * part
-                if f >= 1 { camera = g.to; glide = nil; window?.invalidateCursorRects(for: self) }
+                if f >= 1 { camera = g.to; camera.settle(); glide = nil; window?.invalidateCursorRects(for: self) }
                 needsDisplay = true
             }
             flights.removeAll { now > $0.start + Self.flight + Self.rest }
@@ -267,16 +268,16 @@ struct WorldMap: NSViewRepresentable {
                 let t = now - start, fade = min(1, max(0, (Self.flight + Self.rest - t) / 0.5))
                 guard let to = f.to, let b = at[to] else {
                     // For everybody: it spreads like a ring on water.
-                    for delay in [0.0, 0.7] { ring(camera.at(MapWindow.project(a.0, a.1)), (t - delay) / 1.8, 46) }
-                    label(f.text, camera.at(MapWindow.project(a.0, a.1)), min(fade, t * 4)); continue
+                    for delay in [0.0, 0.7] { ring(camera.near(MapWindow.project(a.0, a.1)), (t - delay) / 1.8, 46) }
+                    label(f.text, camera.near(MapWindow.project(a.0, a.1)), min(fade, t * 4)); continue
                 }
                 let way = MapWindow.way(a, b), p = min(1, t / Self.flight), e = p * p * (3 - 2 * p), head = Self.along(way, e)
                 for k in 0..<12 {
                     let from = max(0, e - 0.3 * Double(12 - k) / 12), to = max(0, e - 0.3 * Double(11 - k) / 12)
                     if to > from { stroke([Self.along(way, from), Self.along(way, to)], .systemOrange, 4, 0.9 * Double(k + 1) / 12 * fade, .butt) }
                 }
-                if p >= 1 { ring(camera.at(Self.inside(head)), (t - Self.flight) / 0.9, 26) }
-                let c = camera.at(Self.inside(head)), r = 6.0
+                if p >= 1 { ring(camera.near(Self.inside(head)), (t - Self.flight) / 0.9, 26) }
+                let c = camera.near(Self.inside(head)), r = 6.0
                 NSColor.white.withAlphaComponent(fade).setFill(); NSBezierPath(ovalIn: .init(x: c.x - r - 1.5, y: c.y - r - 1.5, width: 2 * r + 3, height: 2 * r + 3)).fill()
                 NSColor.systemOrange.withAlphaComponent(fade).setFill(); NSBezierPath(ovalIn: .init(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)).fill()
                 label(f.text, c, fade)
