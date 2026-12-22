@@ -44,8 +44,8 @@ private struct DiaryRow: View {
                     Text(entry.time, format: .dateTime.hour().minute()).monospacedDigit().foregroundStyle(.secondary).frame(minWidth: 40, alignment: .trailing)
                     Image(systemName: entry.kind.symbol).foregroundStyle(entry.kind.color).frame(width: 24)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(entry.text(from: model.place)).fixedSize(horizontal: false, vertical: true)
-                        if let d = entry.details(from: model.place) { Text(d).font(.callout).foregroundStyle(.secondary).lineLimit(2).help(d) }
+                        Text(entry.text(from: model.origin(of: entry))).fixedSize(horizontal: false, vertical: true)
+                        if let d = entry.details(from: model.origin(of: entry)) { Text(d).font(.callout).foregroundStyle(.secondary).lineLimit(2).help(d) }
                     }
                     .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                     Spacer(minLength: 12)
@@ -66,7 +66,7 @@ private struct DiaryRow: View {
         .contextMenu {
             Button("Show") { model.open(entry) }
             if !model.isDemo { ForEach(entry.links, id: \.name) { l in Link(l.name, destination: l.url) } }
-            Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString([entry.time.formatted(date: .abbreviated, time: .shortened), entry.text(from: model.place), entry.details(from: model.place), megahertz(entry.hz)].compactMap { $0 }.joined(separator: ". "), forType: .string) }
+            Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString([entry.time.formatted(date: .abbreviated, time: .shortened), entry.text(from: model.origin(of: entry)), entry.details(from: model.origin(of: entry)), megahertz(entry.hz)].compactMap { $0 }.joined(separator: ". "), forType: .string) }
             Button("Leave Out \(entry.job.rawValue)") { model.turn(entry.job, on: false) }
         }
     }
