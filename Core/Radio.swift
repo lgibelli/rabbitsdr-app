@@ -663,35 +663,53 @@ final class DemoWeather {
 }
 
 /// Lines for the demo, spoken by the Mac itself.
-final class DemoVoice {
+final class DemoVoice: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendable {
     static let shared = DemoVoice()
     static let rate = 24_000.0
     private let synthesizer = AVSpeechSynthesizer(), lock = NSLock()
     private var sounds: [String: [Float]] = [:], asked = Set<String>()
+    /// These belong to the main thread. macOS 27.3 speaks only one of several sentences asked for at once, and gives a single
+    /// sample for each of the others. So they are spoken one after the other, and one that failed gets another try.
+    private var waiting: [String] = [], now: (text: String, sound: [Float])?, tries: [String: Int] = [:]
 
     /// Empty until the voice is ready, which takes a moment the first time.
     func sound(_ text: String) -> [Float] {
         lock.lock()
         defer { lock.unlock() }
         if let s = sounds[text] { return s }
-        if asked.insert(text).inserted { DispatchQueue.main.async { self.speak(text) } }
+        if asked.insert(text).inserted { DispatchQueue.main.async { self.waiting.append(text); self.speakNext() } }
         return []
     }
 
-    private func speak(_ text: String) {
-        let words = AVSpeechUtterance(string: text)
+    private func speakNext() {
+        guard now == nil, !waiting.isEmpty else { return }
+        let text = waiting.removeFirst(), words = AVSpeechUtterance(string: text)
+        now = (text, [])
         words.voice = AVSpeechSynthesisVoice(language: "en-GB") ?? AVSpeechSynthesisVoice(language: "en-US")
-        var all: [Float] = []
+        synthesizer.delegate = self
         synthesizer.write(words) { [weak self] buffer in
             guard let self, let b = buffer as? AVAudioPCMBuffer else { return }
-            if b.frameLength > 0 {
-                let n = Int(b.frameLength), step = b.format.sampleRate / Self.rate, m = Int(Double(n) / step)
-                func at(_ i: Int) -> Float { b.floatChannelData.map { $0[0][min(i, n - 1)] } ?? b.int16ChannelData.map { Float($0[0][min(i, n - 1)]) / 32_768 } ?? 0 }
-                all += (0..<m).map { let x = Double($0) * step, i = Int(x); return at(i) + Float(x - Double(i)) * (at(i + 1) - at(i)) }
-            } else if !all.isEmpty {
-                let top = all.reduce(Float(0.01)) { max($0, abs($1)) }
-                lock.withLock { self.sounds[text] = all.map { $0 / top * 0.9 } }
-            }
+            let n = Int(b.frameLength), step = b.format.sampleRate / Self.rate, m = Int(Double(n) / step)
+            func at(_ i: Int) -> Float { b.floatChannelData.map { $0[0][min(i, n - 1)] } ?? b.int16ChannelData.map { Float($0[0][min(i, n - 1)]) / 32_768 } ?? 0 }
+            let part = (0..<m).map { let x = Double($0) * step, i = Int(x); return at(i) + Float(x - Double(i)) * (at(i + 1) - at(i)) }
+            DispatchQueue.main.async { if n == 0 { self.ended(text) } else if self.now?.text == text { self.now!.sound += part } }
         }
+    }
+    /// An empty piece used to mark the end. macOS 27.3 doesn't send it any more, and only says that it has finished.
+    func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish words: AVSpeechUtterance) {
+        let text = words.speechString
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self.ended(text) }
+    }
+    private func ended(_ text: String) {
+        guard let done = now, done.text == text else { return }
+        now = nil
+        if Double(done.sound.count) > Self.rate / 2 {
+            let top = done.sound.reduce(Float(0.01)) { max($0, abs($1)) }
+            lock.withLock { sounds[text] = done.sound.map { $0 / top * 0.9 } }
+        } else {
+            tries[text, default: 0] += 1
+            if tries[text]! < 3 { waiting.append(text) }
+        }
+        speakNext()
     }
 }
