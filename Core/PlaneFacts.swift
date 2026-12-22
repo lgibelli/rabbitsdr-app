@@ -5,6 +5,10 @@ import Foundation
 /// adsbdb.com is asked first, adsb.lol fills what it didn't know, and the photo comes from Planespotters.net.
 /// Each of them is named next to what it said.
 struct PlaneFacts: Equatable {
+    /// Whether a service with this status has said something about the plane, also that it doesn't know it. One that is overloaded,
+    /// broken or turns us away hasn't.
+    static func isAnswer(_ status: Int) -> Bool { [200, 400, 404].contains(status) }
+
     var registration: String?, type: String?, owner: String?
     var route: Route?
     var photo: Photo?

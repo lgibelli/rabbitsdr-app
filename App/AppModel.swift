@@ -14,7 +14,13 @@ final class AppModel {
     private(set) var turns = TurnLog()
     private(set) var firstSweep: Double?
     private(set) var isDemo = false
-    private(set) var running = false
+    private(set) var running = false { didSet { if running != oldValue { stayAwake(running) } } }
+    /// macOS slows down apps whose windows can't be seen, and then the receiver would lose samples. The Mac itself may still go to sleep.
+    private func stayAwake(_ on: Bool) {
+        if let a = awake { ProcessInfo.processInfo.endActivity(a); awake = nil }
+        if on { awake = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Receiving radio signals") }
+    }
+    @ObservationIgnored private var awake: NSObjectProtocol?
     private(set) var hf = Strip(range: 0...31e6)
     private(set) var vhf = Strip(range: 60e6...260e6)
     /// The 70 cm ham band and its neighbours, only for receivers that reach that far.
@@ -195,13 +201,14 @@ final class AppModel {
     /// Weather maps by short-wave fax. They come only while satellites and pictures have their turn as well.
     var watchesMaps = UserDefaults.standard.object(forKey: "maps") as? Bool ?? true { didSet { UserDefaults.standard.set(watchesMaps, forKey: "maps"); settle() } }
     private(set) var satellite: (signal: String, state: WeatherSatellite.State, at: Date)?
-    var keepDays = max(1, UserDefaults.standard.integer(forKey: "keepDays")) { didSet { UserDefaults.standard.set(keepDays, forKey: "keepDays"); keepSoon() } }
-    /// Whoever clicks from 30 days down to 14 may go one too far. So nothing is deleted until the number has stayed for a while.
+    var keepDays = max(1, UserDefaults.standard.integer(forKey: "keepDays")) { didSet { if keepDays < daysKept { keepSoon() } else { keepNow() } } }
+    /// Whoever clicks from 30 days down to 14 may go one too far. So nothing is deleted until the number has stayed for a while, and
+    /// until then it isn't remembered either, or the next start would delete at once.
     private func keepSoon() {
         keepTimer?.invalidate()
         keepTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.keepNow() } }
     }
-    private func keepNow() { keepTimer?.invalidate(); keepTimer = nil; daysKept = keepDays; store.days = daysKept; store.tidy(); saveDiary() }
+    private func keepNow() { keepTimer?.invalidate(); keepTimer = nil; daysKept = keepDays; UserDefaults.standard.set(keepDays, forKey: "keepDays"); store.days = daysKept; store.tidy(); saveDiary() }
     @ObservationIgnored private var keepTimer: Timer?
     /// The number of days that counts right now.
     @ObservationIgnored private lazy var daysKept = keepDays
@@ -274,7 +281,7 @@ final class AppModel {
         loadHabits()
         speaker.volume = volume
         // Only what was clicked plays, unless it was Play All or Play New.
-        speaker.finished = { [unowned self] in MainActor.assumeIsolated { if self.playsAll { self.playNext() } else { self.stopPlaying() } } }
+        speaker.finished = { [unowned self] in MainActor.assumeIsolated { if self.isOpening { self.endedMeanwhile = true } else if self.playsAll { self.playNext() } else { self.stopPlaying() } } }
         Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in MainActor.assumeIsolated { if !self.cars.isEmpty { Car.forget(&self.cars) }; self.planeArchive.note(self.crafts(.planes)); self.forgetCrafts(); self.planPasses() } }
         Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { _ in MainActor.assumeIsolated { self.store.tidy(); self.mail.tidy(); self.planeArchive.tidy(); self.updateLists(); self.expectSatellites() } }
         mesh.received = { [unowned self] in add([$0]); if $1 { messages.sort { $0.time > $1.time } } }
@@ -424,6 +431,7 @@ final class AppModel {
         let place = demo ? URL.temporaryDirectory.appending(path: "Demo") : home
         // Two stores for one folder would write over each other's list, so only the demo gets new ones, and whoever comes back from it.
         if demo || switches {
+            opening += 1        // a recording that is still being opened belongs to the store before
             if demo { try? FileManager.default.removeItem(at: place) }
             loops = LoopStore(folder: demo ? URL.temporaryDirectory.appending(path: "DemoLoops") : home.appending(path: "Loops"))
             store = RecordingStore(folder: place, days: daysKept)
@@ -460,6 +468,7 @@ final class AppModel {
         func main(_ work: @escaping @MainActor () -> Void) { DispatchQueue.main.async { if id == self.session { work() } } }
         // What was recorded still counts when the receiver is off, until the demo begins or ends.
         weak let mine = store
+        let own = store
         func kept(_ work: @escaping @MainActor () -> Void) { DispatchQueue.main.async { if mine === self.store { work() } } }
         store.changed = { all in kept { self.recordings = all; self.scribe.wake(); self.tell { $0.heard(all.filter { !self.isHidden($0.hz) }, at: Date()) } } }
         store.onError = { message in kept { self.storageError = message } }
@@ -486,14 +495,19 @@ final class AppModel {
             level: { v, o in main { self.level = (v, o) } },
             burst: { b in main { self.received(b) } },
             tyre: { t in main { self.received(t) } },
-            decoded: { s, d in kept { self.received(d, from: s) } },       // a picture is ready only after the end
+            decoded: { s, d in
+                // A picture is ready only when its signal is over. It goes straight to its own store, which may just be making way for the demo's.
+                if case .picture(let p) = d, p.progress >= 1 { own.add(Self.recording(of: p, from: s), picture: p) }
+                kept { self.received(d, from: s) }
+            },
             channels: { c in main { self.channels = c } },
             crafts: { c in main { self.received(c) } },
             masts: { m in main { self.masts.removeAll { $0.start == m.start }; self.masts.append(m); self.masts.sort { $0.start < $1.start } } }))
         running = true
         scanner?.watchSatellites(watchesSatellites)
         readOrbits()
-        // Configure both receivers before the first sweep.
+        // Configure both receivers before the first sweep. A pause ended with the scanner before.
+        if paused { activity = .idle }
         openSecond()
         settle()
         scanner?.start()
@@ -760,13 +774,22 @@ final class AppModel {
     func file(_ r: Recording) -> URL { store.url(r) }
 
     /// Counts what was asked for, because a long recording takes a moment to open and somebody may want something else by then.
-    @ObservationIgnored private var opening = 0
+    @ObservationIgnored private var opening = 0 { didSet { isOpening = false } }
+    /// While it opens, what played before goes on, and its end mustn't get in the way of what was asked for.
+    @ObservationIgnored private var isOpening = false
+    @ObservationIgnored private var endedMeanwhile = false
     func play(_ r: Recording, all: Bool = false) {
         guard r.kind != .picture else { return }
         opening += 1
         let file = store.url(r), mine = opening
         guard r.seconds > 120 else { if let s = Speaker.read(file) { play(r, s, all: all) }; return }
-        Task { if let s = await Task.detached(priority: .userInitiated, operation: { Speaker.read(file) }).value, opening == mine { play(r, s, all: all) } }
+        isOpening = true; endedMeanwhile = false
+        Task {
+            let s = await Task.detached(priority: .userInitiated) { Speaker.read(file) }.value
+            guard opening == mine else { return }
+            isOpening = false
+            if let s { play(r, s, all: all) } else if endedMeanwhile { stopPlaying() }
+        }
     }
     private func play(_ r: Recording, _ sound: Speaker.Sound, all: Bool) {
         let again = !all && repeatsIn(Subject.of(r.category, r.hz))
@@ -956,15 +979,15 @@ final class AppModel {
 
     // MARK: Decoded
 
+    private nonisolated static func recording(of p: Picture, from s: Signal) -> Recording {
+        Recording(id: p.id, kind: .picture, hz: s.hz, mode: s.mode, name: p.mode == Fax.mode && !s.name.hasPrefix("Weather maps") ? "Weather maps" : p.mode == Hell.mode ? Hell.mode : s.name.isEmpty ? "Picture" : s.name, band: s.band, category: s.category, start: Date(), seconds: 0, snr: s.snr, text: p.note ?? "Picture in \(p.mode) format")
+    }
     private func received(_ d: Decoded, from s: Signal) {
         switch d {
         case .slot(_, let m): add(m.sorted { ($0.snr ?? 0) > ($1.snr ?? 0) })
         case .message(let m): add([m])
         case .picture(let p):
             picture = (s.key, s.hz, p, Date())
-            if p.progress >= 1 {
-                store.add(Recording(id: p.id, kind: .picture, hz: s.hz, mode: s.mode, name: p.mode == Fax.mode && !s.name.hasPrefix("Weather maps") ? "Weather maps" : p.mode == Hell.mode ? Hell.mode : s.name.isEmpty ? "Picture" : s.name, band: s.band, category: s.category, start: Date(), seconds: 0, snr: s.snr, text: p.note ?? "Picture in \(p.mode) format"), picture: p)
-            }
         case .guidance(let g): guidance[s.key] = g
         case .clock(let t): clock = (t, Date().timeIntervalSince(t)); tell { $0.heardClock(t, s, at: Date()) }
         case .navy, .ensemble: break        // what a DAB block carries comes with the signal
@@ -1129,7 +1152,7 @@ final class AppModel {
     private func forgetCrafts() {
         let now = Date(), w = watching
         // The diary keeps its lines as long as the recordings, and so long the planes and ships it names can be shown.
-        known = known.filter { now.timeIntervalSince($0.value.lastSeen) < Double(keepDays) * 86_400 }
+        known = known.filter { now.timeIntervalSince($0.value.lastSeen) < Double(daysKept) * 86_400 }
         if w != watchingSince?.traffic { watchingSince = w.map { ($0, now) } }
         let stays = crafts.filter { x in
             let t: Craft.Traffic = x.kind == .plane ? .planes : .ships

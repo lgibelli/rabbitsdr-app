@@ -30,39 +30,40 @@ final class PlaneLookup {
         states[k] = .looking
         let hex = c.id.uppercased(), call = Self.call(c)
         Task {
-            let s = await Self.facts(hex: hex, call: call.isEmpty ? nil : call)
+            let (s, isWhole) = await Self.facts(hex: hex, call: call.isEmpty ? nil : call)
             states[k] = s
-            // Without an answer, try again in five minutes rather than in an hour.
-            if s == .failed { asked[k] = Date(timeIntervalSinceNow: 300 - Self.keep) }
+            // Without an answer from each of them, try again in five minutes rather than in an hour.
+            if !isWhole { asked[k] = Date(timeIntervalSinceNow: 300 - Self.keep) }
         }
     }
 
-    private nonisolated static func facts(hex: String, call: String?) async -> State {
+    private nonisolated static func facts(hex: String, call: String?) async -> (State, isWhole: Bool) {
         async let main = adsbdb(hex: hex, call: call)
         async let pictures = get("https://api.planespotters.net/pub/photos/hex/\(hex)")
-        var f = PlaneFacts(), answered = false
-        if let (data, status) = await main { answered = true; if status == 200, let a = data.flatMap(PlaneFacts.adsbdb) { f.fill(from: a) } }
-        if f.registration == nil || f.type == nil, let (data, status) = await get("https://api.adsb.lol/v2/hex/\(hex)") {
-            answered = true
-            if status == 200, let l = data.flatMap({ PlaneFacts.adsbLol($0, hex: hex) }) { f.fill(from: l) }
+        var f = PlaneFacts(), isWhole = true
+        if let (data, status) = await main { if status == 200, let a = data.flatMap(PlaneFacts.adsbdb) { f.fill(from: a) } } else { isWhole = false }
+        if f.registration == nil || f.type == nil {
+            if let (data, status) = await get("https://api.adsb.lol/v2/hex/\(hex)") {
+                if status == 200, let l = data.flatMap({ PlaneFacts.adsbLol($0, hex: hex) }) { f.fill(from: l) }
+            } else { isWhole = false }
         }
         if let (data, status) = await pictures {
-            answered = true
             if status == 200 { f.photo = data.flatMap { PlaneFacts.planespotters($0, registration: f.registration) } }
-        }
-        return !answered ? .failed : f.isEmpty ? .unknown : .found(f)
+        } else { isWhole = false }
+        // Nobody can say that a plane isn't known while one of them hasn't answered.
+        return (!f.isEmpty ? .found(f) : isWhole ? .unknown : .failed, isWhole)
     }
 
     /// adsbdb answers about the plane and its call sign at once. A plane it doesn't know may still fly a known route.
     private nonisolated static func adsbdb(hex: String, call: String?) async -> (Data?, Int)? {
         let both = await get("https://api.adsbdb.com/v0/aircraft/\(hex)" + (call.map { "?callsign=\($0)" } ?? ""))
         guard let call, both?.1 == 404 else { return both }
-        return await get("https://api.adsbdb.com/v0/callsign/\(call)") ?? both
+        return await get("https://api.adsbdb.com/v0/callsign/\(call)")
     }
 
-    /// The answer and its status, or nil when there was none at all.
+    /// The answer and its status, or nil when there was none, as from a service that is overloaded or turns us away.
     private nonisolated static func get(_ address: String) async -> (Data?, Int)? {
-        guard let url = URL(string: address), let (data, answer) = try? await session.data(from: url), let h = answer as? HTTPURLResponse else { return nil }
+        guard let url = URL(string: address), let (data, answer) = try? await session.data(from: url), let h = answer as? HTTPURLResponse, PlaneFacts.isAnswer(h.statusCode) else { return nil }
         return (data.count < 1_000_000 ? data : nil, h.statusCode)
     }
 }

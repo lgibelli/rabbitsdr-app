@@ -12,6 +12,11 @@ final class PlaneFactsTests: XCTestCase {
         "destination":{"iata_code":"","icao_code":"EGKK","municipality":"London","name":"London Gatwick Airport"}}}}
         """
 
+    /// An overloaded service hasn't said that it doesn't know the plane.
+    func testOnlyAnswersCount() {
+        for s in [200, 404, 400] { XCTAssertTrue(PlaneFacts.isAnswer(s), "\(s)") }
+        for s in [429, 500, 502, 503, 403, 408, 301] { XCTAssertFalse(PlaneFacts.isAnswer(s), "\(s)") }
+    }
     func testAdsbdbGivesTheAircraftAndItsRoute() throws {
         let f = try XCTUnwrap(PlaneFacts.adsbdb(data(both)))
         XCTAssertEqual(f.registration, "G-ABCD")

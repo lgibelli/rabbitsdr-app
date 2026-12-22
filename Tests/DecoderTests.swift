@@ -357,6 +357,18 @@ final class DecoderTests: XCTestCase {
         clock(c, from: 1_800_000_000 + 185, minutes: 0.95, snr: 45)
         XCTAssertEqual(got, [Date(timeIntervalSince1970: 1_800_000_240)]); XCTAssertEqual(state.time, got.last)
     }
+    /// A receiver that delivers nothing at all isn't a clock with one long pulse a second.
+    func testSilenceIsNoClock() {
+        var got: [Date] = [], state = TimeSignal.State()
+        let c = TimeSignal { if case .clock(let t) = $0 { got.append(t) }; if case .ticking(let s) = $0 { state = s } }
+        c.patience = 10
+        clock(c, from: 1_800_000_000 + 5, minutes: 2, snr: 45)
+        XCTAssertNotNil(state.time)
+        for _ in 0..<90 * 100 { c.feed(0, 0) }
+        got = []
+        for _ in 0..<180 * 100 { c.feed(0, 0) }
+        XCTAssertEqual(got, []); XCTAssertNil(state.time)
+    }
     func testNothingIsReadFromNoise() {
         for coded in [true, false] {
             var times = 0, most: Float = 0

@@ -710,14 +710,15 @@ func clock(_ d: Date) -> String {
 struct LoopView: View {
     @Environment(AppModel.self) private var model
     let signal: Signal
+    @State private var drag = PlayDrag()
 
     var body: some View {
         let seconds = model.playingSeconds
         VStack(spacing: 6) {
-            PlayLine(outline: model.outline, seconds: seconds, color: signal.category.color, place: { model.progress }, go: { model.progress = $0 })
+            PlayLine(outline: model.outline, seconds: seconds, color: signal.category.color, drag: drag, place: { model.progress }, go: { model.progress = $0 })
                 .frame(minHeight: 24, maxHeight: 92)
             HStack(spacing: 0) {
-                TimelineView(.periodic(from: .now, by: 0.5)) { _ in Text(place(min(1, model.progress) * seconds)).monospacedDigit().fixedSize() }
+                Text(place(seconds)).monospacedDigit().fixedSize().hidden().overlay { PlayTime { place(min(1, drag.to ?? model.progress) * seconds) } }
                 Spacer(minLength: 6)
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 14) { if model.playing == .loop { EarlierRecordings(signal: signal).fixedSize() }; repeats.labelStyle(.titleOnly).fixedSize() }

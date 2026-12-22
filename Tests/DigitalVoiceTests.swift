@@ -86,6 +86,8 @@ final class DigitalVoiceTests: XCTestCase {
         let nmea = DStar.place("$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47")
         XCTAssertEqual(nmea?.checked, true); XCTAssertEqual(nmea?.latitude ?? 0, 48.1173, accuracy: 1e-4); XCTAssertEqual(nmea?.longitude ?? 0, 11.516667, accuracy: 1e-5)
         XCTAssertNil(DStar.place("$GPGGA,123519,4807.038,N,01131.000,E,0,00,,,M,,M,,*4E"), "no fix")
+        XCTAssertEqual(DStar.place("$GPGLL,4916.45,N,12311.12,W,225444,A*31")?.checked, true)
+        XCTAssertNil(DStar.place("$GPGLL,4916.45,N,12311.12,W,225444,V*26"), "it remembers where it was, but doesn't know where it is")
         XCTAssertEqual(DStar.place("$$CRC0000," + report)?.checked, false)
         // One that fails its check counts only when it comes the same way again.
         let wrong = "$$CRC0000," + report

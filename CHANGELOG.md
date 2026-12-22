@@ -24,6 +24,9 @@
 - Speech in Cantonese is written down; the app used to turn all of it away as the wrong language.
 - The app opens without a pause of several seconds when many messages are kept and safety messages are among them.
 - Playing a recording no longer keeps a processor core busy. The line that moves along made the whole window work out its layout again and again.
+- Maps go on across the date line. Planes near Fiji, some east and some west of it, are shown close together; before, the map showed the whole world with one half at each end.
+- When a service that knows planes is overloaded, the app no longer says for an hour that the plane is unknown. It says that there was no answer, and asks again after five minutes.
+- The receiver goes on at full speed while the window is closed or covered.
 - Searching for “7.074 MHz” finds signals as well, and not only recordings.
 - The messages page, long recordings and small versions of satellite pictures no longer hold up the window.
 - What the app asks for online carries only its version: no longer the language of the Mac, and it takes no cookies.
