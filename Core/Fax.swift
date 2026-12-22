@@ -25,6 +25,11 @@ final class Fax: Decoder {
         var rows: [UInt8] = [], lines = 0, began: Date, id = UUID()
         /// For each line: how much of it was noise, and whether it's part of the tone at the end.
         var noise: [Float] = [], isEnd: [Bool] = []
+        /// A pitch further than this from the middle between black and white is noise.
+        var limit: Double { max((white - black) * 0.8, (white - black) / 2 + 250) }
+        /// Noise alone strays that far for a share of the time that depends on the limit: measured, 14 % at the swing of the German
+        /// maps and 16 % at 400 Hz to each side. A map that can still be made out stays below nine tenths of that.
+        var noisy: Float { Float(0.92 * (1 - limit / hypot(limit, 325))) }
     }
 
     /// The white pulses that say where lines begin, followed one by one.
@@ -73,13 +78,13 @@ final class Fax: Decoder {
 
         let end = first + across.count
         if end - looked >= Int(Self.rate / 2) { looked = end; look(end, time) }
-        draw(end, time)
+        draw(end)
         // Ten seconds are enough to find the beginning, and while drawing only the current line is needed.
         let spare = across.count - Int(Self.rate * 11)
         if spare > Int(Self.rate) { let k = spare / Self.fine; across.removeFirst(k * Self.fine); along.removeFirst(k * Self.fine); pitch.removeFirst(k); first += k * Self.fine }
     }
 
-    func finish() { close(Date()) }
+    func finish() { close() }
 
     // MARK: Finding the beginning and the end
 
@@ -110,13 +115,13 @@ final class Fax: Decoder {
         for (hz, width) in [(300.0, 1_809), (675, 904)] {
             let a = Self.alternation(recent, hz)
             guard a.share > 0.2, a.swing > 70, a.swing < 700, abs(a.mean) < 500 else { continue }
-            close(time)
+            close()
             tone = (width, end + Int(Self.rate * 50)); pulses = nil
             lock.withLock { now.step = .beginning }
             return
         }
         if sheet != nil {
-            if Self.alternation(recent, 450).share > 0.3 { close(time) }
+            if Self.alternation(recent, 450).share > 0.3 { close() }
             return
         }
         if let t = tone, end > t.until { tone = nil; lock.withLock { now.step = .waiting } }
@@ -133,7 +138,8 @@ final class Fax: Decoder {
             guard p.missed == 8 else { return }
             // They have ended, and not just in a fade, so the map has begun.
             pulses = nil
-            guard p.found.count >= 8 else { return }
+            // Too few to be the beginning of a map. Without its tone before them, nothing says that one comes.
+            guard p.found.count >= 8 else { if tone == nil { lock.withLock { now.step = .waiting } }; return }
             let (start, each) = Self.line(through: p.found, each: p.each), count = ((p.found.last! - start) / each).rounded() + 1
             sheet = Sheet(start: start + count * each, each: each, black: p.black, white: p.white, width: tone?.width ?? 1_809, began: time)
             tone = nil; shownAt = end
@@ -221,7 +227,7 @@ final class Fax: Decoder {
 
     // MARK: Drawing
 
-    private func draw(_ end: Int, _ time: Date) {
+    private func draw(_ end: Int) {
         guard var s = sheet else { return }
         sheet = nil         // so that the rows aren't copied
         var isOver = false
@@ -234,17 +240,17 @@ final class Fax: Decoder {
                 for i in a..<b { let x = min(s.width - 1, max(0, Int((Double(i) + shift) * points))); up[x] += across[i]; on[x] += along[i] }
                 let scale = 255 / (s.white - s.black), toHz = Self.rate / (2 * .pi)
                 for x in 0..<s.width { s.rows.append(UInt8(max(0, min(255, (Double(atan2(up[x], on[x])) * toHz - s.black) * scale)))) }
-                let part = pitch[min(pitch.count, a / Self.fine)..<min(pitch.count, b / Self.fine)], middle = Float(s.black + s.white) / 2, limit = Float(max((s.white - s.black) * 0.8, (s.white - s.black) / 2 + 250))
+                let part = pitch[min(pitch.count, a / Self.fine)..<min(pitch.count, b / Self.fine)], middle = Float(s.black + s.white) / 2, limit = Float(s.limit)
                 s.noise.append(Float(part.count { abs($0 - middle) > limit }) / Float(max(1, part.count)))
                 s.isEnd.append(Self.alternation(part, 450).share > 0.2)
             } else { s.rows += [UInt8](repeating: 0, count: s.width); s.noise.append(1); s.isEnd.append(false) }
             s.lines += 1
             // Half a minute of nothing but noise: the sender has gone, or the waves have.
-            isOver = s.lines >= Self.most || s.lines > 60 && s.noise.suffix(60).allSatisfy { $0 > 0.18 }
+            isOver = s.lines >= Self.most || s.lines > 60 && vDSP.mean(s.noise.suffix(60)) > s.noisy
         }
         sheet = s
         lock.withLock { now.lines = s.lines }
-        if isOver { return close(time) }
+        if isOver { return close() }
         guard end - shownAt > Int(Self.rate * 6), s.lines >= 20, lock.withLock({ !isDrawing }) else { return }
         shownAt = end
         lock.withLock { isDrawing = true }
@@ -257,7 +263,7 @@ final class Fax: Decoder {
         }
     }
 
-    private func close(_ time: Date) {
+    private func close() {
         tone = nil; pulses = nil
         lock.withLock { now = State() }
         guard var s = sheet else { return }
@@ -265,7 +271,10 @@ final class Fax: Decoder {
         // What has been heard up to here belongs to this map and mustn't be taken for the next.
         first += across.count; across = []; along = []; pitch = []
         let all = s.lines
-        while s.lines > 0, s.isEnd[s.lines - 1] || s.noise[s.lines - 1] > 0.18 { s.lines -= 1; s.noise.removeLast(); s.isEnd.removeLast() }
+        // Cut where the noise after it begins. Going back from the end, each line of noise speaks for it, and each line of the map against it.
+        var sum: Float = 0, most: Float = 0
+        for k in s.noise.indices.reversed() { sum += s.noise[k] - s.noisy; if sum > most { most = sum; s.lines = k } }
+        while s.lines > 0, s.isEnd[s.lines - 1] { s.lines -= 1 }
         if s.lines < all, s.lines > 0 { s.lines -= 1 }       // the tone began somewhere in this one
         s.rows.removeLast(s.rows.count - s.lines * s.width)
         // Pulses that were drawn because some before them got lost.
@@ -376,8 +385,6 @@ enum WeatherMaps {
     static func title(_ date: Date) -> String? { isDemo ? DemoMap.title : all(date).first { $0.begins.addingTimeInterval(-60) <= date && date < $0.ends.addingTimeInterval(-60) }?.title }
     /// The map of the weather as it is, sent soon or already on its way with enough of it left.
     static func due(_ date: Date) -> Slot? { all(date).first { $0.title.hasPrefix("Weather at") && $0.begins.timeIntervalSince(date) < 75 && $0.ends.timeIntervalSince(date) > 480 } }
-    /// When the next of them begins. Repeats are for those who missed the first.
-    static func next(after date: Date) -> Date? { (mainTimes + mainTimes.map { $0.addingTimeInterval(86_400) }).first { $0 > date } }
     /// When the app receives a map, for people who want to know why nothing else comes in. Repeats are left out.
     static var mainTimes: [Date] {
         var seen = Set<String>()

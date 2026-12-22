@@ -480,8 +480,6 @@ final class TeletypeReader: Decoder {
     var text: String? { lock.withLock { shown.isEmpty ? nil : shown } }
     /// How many seconds have gone by since something could be read. Nil if nothing ever could.
     var quiet: Double? { lock.withLock { read } }
-    /// How many seconds it has listened.
-    private(set) var listened = 0.0
 
     func process(_ d: Demodulator, at time: Date) { hear(d.plain, at: time) }
     /// As many values at once as can be divided by 40, or 11 for amateurs.
@@ -551,7 +549,7 @@ final class TeletypeReader: Decoder {
         codes.removeAll { $0.time < cut }
         let whole = history + readable { $0 >= cut }
         if let i = good.lastIndex(of: true) { latest = letters[i].time }
-        lock.withLock { shown = String(whole.suffix(6_000)); read = latest.map { end - $0 }; listened = end }
+        lock.withLock { shown = String(whole.suffix(6_000)); read = latest.map { end - $0 } }
     }
     private var latest: Double?
     private var history = ""        // from before the letters that are still kept

@@ -60,7 +60,9 @@ final class LRPTReceiver {
     private var turn = 0.0                          // phase of the oscillator that takes the offset away
     private var chunks: [(re: [Float], im: [Float], up: (Double, Double), down: (Double, Double))] = []
     private var history = IQ()                      // samples still needed for interpolation
-    private var upPhase = 0.0, downPhase = 0.0, drift = 0.0, started = false
+    private var upPhase = 0.0, downPhase = 0.0, started = false
+    /// How much the lines turn against each other in each chunk, because no two clocks run alike. Tests set it.
+    var drift = 0.0
     private var next = 0.0                          // where the next symbol is, in samples from the start of the current chunk
     private var loudness: Float = 0
     /// How clean the symbols are: their distance from the ideal, in dB. Below about 2 nothing can be read.
@@ -137,12 +139,12 @@ final class LRPTReceiver {
             if f.strength > Self.present { quiet = 0 }
             if offset == nil {
                 // Chance can do it once, but hardly twice in a row at the same spot.
-                if f.strength > Self.present, let hint, abs(hint - f.offset) < 150 { offset = f.offset; started = false; chunks = [] }
+                if f.strength > Self.present, let hint, abs(hint - f.offset) < 150 { offset = f.offset; started = false; chunks = []; drift = 0 }
                 hint = f.strength > Self.present ? f.offset : nil
                 untilSearch = 38_400
             } else {
                 // The phases follow small changes by themselves. This is only for a signal that went and came back.
-                if f.strength > 12, abs(f.offset - offset!) > 40 { offset = f.offset; started = false; chunks = [] }
+                if f.strength > 12, abs(f.offset - offset!) > 40 { offset = f.offset; started = false; chunks = []; drift = 0 }
                 untilSearch = 96_000
             }
         }
@@ -157,7 +159,7 @@ final class LRPTReceiver {
         return out
     }
 
-    func reset() { offset = nil; hint = nil; started = false; chunks = []; quality = 0; untilSearch = 0 }
+    func reset() { offset = nil; hint = nil; started = false; chunks = []; drift = 0; quality = 0; untilSearch = 0 }
 
     /// Takes the offset away and measures both lines.
     private func take(_ x: IQ) {
@@ -206,7 +208,9 @@ final class LRPTReceiver {
         if started {
             let eu = upPhase + slope - drift, ed = downPhase + slope + drift
             u = near(u, eu); d = near(d, ed)
-            drift += 0.02 * ((d - ed) - (u - eu)) / 2
+            // 1 is a clock 0.02 % off, more than any is. Noise would carry it further: to half a turn, which looks the same as
+            // none but spoils every symbol, and at last to samples that aren't there.
+            drift = max(-1, min(1, drift + 0.02 * ((d - ed) - (u - eu)) / 2))
         }
         upPhase = u; downPhase = d
         let n = Self.chunk, pad = Self.pad, perSymbol = LRPT.rate / LRPT.symbols
@@ -253,11 +257,9 @@ final class LRPTReceiver {
 
 /// Finds the frames in the bits, repairs them and takes the packets out.
 final class LRPTFrames {
-    struct Packet: Equatable { var channel: Int, count: Int, day: Int, milliseconds: Int, data: [UInt8] }
+    struct Packet: Equatable { var channel: Int, count: Int, data: [UInt8] }
 
     private(set) var good = 0, bad = 0
-    /// Bytes repaired in the last good frame.
-    private(set) var repaired = 0
     private let emit: (Packet) -> Void
     private var bits: [Float] = []                  // as received
     private var plain: [Float] = []                 // each bit compared with the one before on the same rail
@@ -337,8 +339,8 @@ final class LRPTFrames {
         }
         var bytes = Self.viterbi(soft, compared: l.compared)
         for i in bytes.indices { bytes[i] ^= LRPT.scramble[i % 255] }
-        if let fixed = ReedSolomon.repair(&bytes) {
-            good += 1; repaired = fixed; l.misses = 0
+        if ReedSolomon.repair(&bytes) != nil {
+            good += 1; l.misses = 0
             open(Array(bytes[..<892]))
         } else {
             bad += 1; l.misses += 1; pending = []; counter = -1
@@ -412,8 +414,8 @@ final class LRPTFrames {
             guard pending.count >= size else { return }
             let p = pending
             if size > 14 {
-                emit(Packet(channel: Int(p[0] & 7) << 8 | Int(p[1]), count: Int(p[2] & 0x3F) << 8 | Int(p[3]), day: Int(p[6]) << 8 | Int(p[7]),
-                            milliseconds: p[8..<12].reduce(0) { $0 << 8 | Int($1) }, data: Array(p[14..<size])))
+                // Bytes 6 to 13 say when it was made, by the satellite's clock.
+                emit(Packet(channel: Int(p[0] & 7) << 8 | Int(p[1]), count: Int(p[2] & 0x3F) << 8 | Int(p[3]), data: Array(p[14..<size])))
             }
             pending.removeFirst(size)
         }
@@ -517,7 +519,9 @@ final class WeatherSatellite: Decoder {
     private let emit: (Decoded) -> Void
     private let receiver = LRPTReceiver()
     private var frames: LRPTFrames!
-    private var picture = WeatherPicture(), shown = 0, blocks = 0, begin: Date?, id = UUID()
+    /// Tests fill it.
+    var picture = WeatherPicture()
+    private var shown = 0, blocks = 0, begin: Date?, id = UUID()
     private let drawing = DispatchQueue(label: "weather", qos: .utility), lock = NSLock()
     private var isDrawing = false
 
@@ -529,8 +533,6 @@ final class WeatherSatellite: Decoder {
     /// Seconds since the satellite was last there.
     var quiet: Double { receiver.quiet }
     var lines: Int { picture.lines }
-    /// Frames read, and lost.
-    var count: (good: Int, bad: Int) { (frames.good, frames.bad) }
 
     func process(_ d: Demodulator, at time: Date) { feed(d.baseband, at: time) }
 
@@ -550,8 +552,9 @@ final class WeatherSatellite: Decoder {
                 lock.withLock { isDrawing = false }
             }
         }
-        // Between two passes, or when somebody keeps listening here: the picture is complete.
-        if receiver.quiet > 60, picture.packets > 0 { finish() }
+        // Between two passes, or when somebody keeps listening here: the picture is complete. No pass fills it up, but a
+        // transmitter that never stops would fill the memory.
+        if receiver.quiet > 60 || picture.lines >= 8 * WeatherPicture.most, picture.packets > 0 { finish() }
     }
 
     func finish() {
@@ -581,7 +584,6 @@ final class LRPTSender {
     private var strip = 0, count = 0, frames = 0, register = 0, rails = (false, false)
     private var zone: [UInt8] = [], starts: [Int] = []          // packets waiting to be sent, and where in them each begins
     private var symbols: [(Float, Float)] = []
-    private var at = 0
 
     init(channels: [Int] = [64, 65, 68], quality: Int = 70, scene: @escaping (Int, Int, Int) -> UInt8) { self.channels = channels; self.quality = quality; self.scene = scene }
 

@@ -96,6 +96,12 @@ final class HellTests: TypingCase {
         // Two readers listen to the same place.
         XCTAssertEqual(pictures(silence(1) + s + silence(20), above: 14_062_000).pictures.count { $0.progress == 1 }, 0); XCTAssertEqual(pictures(silence(1) + s + silence(20), above: 14_061_000).pictures.count { $0.progress == 1 }, 1)
     }
+    func testItsTuneIsNotCalledUnreadable() {
+        var seen: [String] = [], got: [Picture] = []; let lock = NSLock(), s = Hell.sound(Self.ink("CQ DE Q1DEM PSE K K"), hz: 1_500, rate: rate), x = silence(1) + RSID.sound(104, hz: 1_500, rate: rate) + s
+        let r = TypingReader(dial: 14_063_000) { d in if case .picture(let p) = d { lock.withLock { got.append(p) } } }
+        for i in stride(from: 0, to: x.count, by: 13_200) { let end = min(x.count, i + 13_200); r.hear(Array(x[i..<end]), at: start.addingTimeInterval(Double(end) / rate)); r.wait(); if let t = r.text { seen.append(t) } }
+        r.finish(); XCTAssertEqual(RSID.names[104], "Feld Hell"); XCTAssertFalse(got.isEmpty); XCTAssertFalse(seen.contains { $0.contains("can’t read") }, seen.first ?? "")
+    }
     func testLinesBreakBetweenWords() {
         let ink = Self.ink(text), s = Hell.sound(ink, hz: 1_500, rate: rate); guard let g = stations(silence(1) + s + silence(20)).first else { return XCTFail("not found") }
         let p = Hell.picture(g, isOver: true, note: ""), each = 2 * Hell.rows + 8, lines = (p.height - 8) / each

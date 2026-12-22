@@ -168,7 +168,7 @@ enum FSQ {
             for t in places[i].path.found {
                 guard let l = places[i].speller.take(t) else { continue }
                 places[i].text.append(l); if places[i].text.count > 40 { places[i].text.removeFirst() }
-                if let from = Self.header(places[i].text.map(\.character)) { begin(places[i].text[from].frame, t, places[i].path) }
+                if let from = Self.header(places[i].text.map(\.character)) { begin(places[i].text[from].frame, places[i].path) }
             }
             places[i].path.found = []
         }
@@ -180,7 +180,7 @@ enum FSQ {
             return line
         }
         /// Reads it once more from its beginning, at all places where its tones can be.
-        private func begin(_ frame: Int, _ now: (bin: Int, first: Int, last: Int), _ p: Path) {
+        private func begin(_ frame: Int, _ p: Path) {
             let time = Spectrum.time(frame), middle = Spectrum.bin * Double(spectrum.low + p.from + p.count / 2)
             guard !stations.contains(where: { abs($0.start - time) < 1.5 && abs($0.hz - middle) < 300 }) else { return }
             let path = Path(max(0, p.from - 24)..<min(spectrum.wide, p.from + p.count + 24), at: max(spectrum.first, frame - 30)); path.take(spectrum)

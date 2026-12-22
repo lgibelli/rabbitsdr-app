@@ -89,6 +89,55 @@ final class WeatherTests: XCTestCase {
         XCTAssertEqual(found.offset, -3_000, accuracy: 30)
     }
 
+    /// Without a satellite, noise carried the clock's drift away, after some hours so far that the app ended.
+    func testHoursOfNoiseDoNoHarm() {
+        let receiver = LRPTReceiver()
+        pass(1.5, clean: 15, shift: 0) { _ = receiver.process($0.baseband) }
+        XCTAssertNotNil(receiver.offset)
+        for far in [60.0, -60] {
+            receiver.drift = far
+            for _ in 0..<30 { _ = receiver.process(IQ(re: (0..<1_920).map { _ in gauss() }, im: (0..<1_920).map { _ in gauss() })) }
+            XCTAssertLessThanOrEqual(abs(receiver.drift), 1)
+        }
+    }
+
+    /// Some minutes of noise were enough to carry it half a turn away, and the next satellite gave no picture.
+    func testASatelliteIsReceivedAfterNoise() {
+        let receiver = LRPTReceiver(), frames = LRPTFrames { _ in }
+        pass(1.5, clean: 15, shift: 0) { _ = receiver.process($0.baseband) }
+        receiver.drift = 3
+        pass(2.5, clean: 15, shift: 0) { frames.feed(receiver.process($0.baseband)) }
+        XCTAssertGreaterThan(frames.good, 3)           // some 8 without any noise before
+    }
+
+    /// What the clock did before says nothing about the next signal.
+    func testEverySignalBeginsWithAnEvenClock() {
+        let receiver = LRPTReceiver()
+        for shift in [0.0, 800] {           // the first one, and one that comes in its place
+            var found = false
+            pass(1, clean: 15, shift: shift) {
+                if found { return }
+                receiver.drift = 1; _ = receiver.process($0.baseband)
+                if let o = receiver.offset, abs(o - shift) < 200 { found = true; XCTAssertEqual(receiver.drift, 0) }
+            }
+            XCTAssertTrue(found)
+        }
+        receiver.drift = 1; receiver.reset(); XCTAssertEqual(receiver.drift, 0)
+    }
+
+    /// Only a pass that is over ended a picture, so a transmitter that never stops would have filled the memory.
+    func testATransmitterThatNeverStopsBeginsANewPicture() {
+        let satellite = WeatherSatellite { _ in }, data = [0, 0, 0, 0xFF, 0xF0, 70] + PictureCode.pack([UInt8](repeating: 128, count: 8 * 112), quality: 70)
+        func strip(_ k: Int) { satellite.picture.add(.init(channel: 66, count: k * 43 % 16_384, data: data)) }
+        let quiet = IQ(re: [Float](repeating: 0, count: 1_920), im: [Float](repeating: 0, count: 1_920))
+        for k in 0..<WeatherPicture.most - 1 { strip(k) }
+        satellite.feed(quiet, at: Date())
+        XCTAssertEqual(satellite.lines, 8 * (WeatherPicture.most - 1))
+        strip(WeatherPicture.most - 1); satellite.feed(quiet, at: Date())
+        XCTAssertEqual(satellite.lines, 0)
+        strip(WeatherPicture.most); XCTAssertEqual(satellite.lines, 8)
+    }
+
     func testDirectionFollowsTheTimeOfDay() {
         var utc = Calendar(identifier: .gregorian); utc.timeZone = .gmt
         func at(_ hour: Int) -> Date { utc.date(from: DateComponents(year: 2026, month: 12, day: 13, hour: hour))! }

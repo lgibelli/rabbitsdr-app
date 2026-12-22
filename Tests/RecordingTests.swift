@@ -256,6 +256,12 @@ final class TranscriptTests: XCTestCase {
         XCTAssertFalse(Transcriber.accepts("okay", confidence: 0.9, in: "en_US", jargon: true))
         XCTAssertTrue(Transcriber.accepts("Speedbird 62 alpha flight level 100", confidence: 0.5, in: "en_US", jargon: true))
     }
+    /// The Mac writes Cantonese down but has no name for it when it judges a language. All of it was turned down.
+    func testCantoneseCountsAsChinese() {
+        let text = "我哋 今晚 去 邊度 食飯 呀 你 鍾意 食 乜嘢"
+        XCTAssertTrue(Transcriber.accepts(text, confidence: 0.9, in: "yue_CN", jargon: false)); XCTAssertFalse(Transcriber.accepts("good evening everybody, the weather is very nice", confidence: 0.9, in: "yue_CN", jargon: false))
+        XCTAssertFalse(Transcriber.accepts(text, confidence: 0.9, in: "en_US", jargon: false))
+    }
     /// Dictation gives no confidence. What it wrote, below, came from the Mac's voices sent through a noisy FM channel:
     /// Polish speech written down in Polish, and Italian and English speech that Polish dictation was asked to write.
     func testDictationCountsOnlyWhenNothingSurerWasHeard() {

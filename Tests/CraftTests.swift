@@ -107,6 +107,46 @@ final class CraftTests: XCTestCase {
         XCTAssertEqual(planes.all[1]!.latitude!, 54, accuracy: 0.001)
     }
 
+    /// Near a wrong place every other message seems right, because the zones of the two grids differ by only some 11 km.
+    /// So a plane whose first message was garbled stayed hundreds of kilometres off for minutes.
+    func testAPlaneInTheWrongZoneLeavesIt() throws {
+        var planes = Planes()
+        let start = Date()
+        func hear(_ odd: Bool, _ t: Double, garbled: Int = 0) {
+            guard case .place(_, let y, let x, let h, _, _, _) = ModeS.news(ModeS.position(1, 45 + t * 0.002, 9, feet: 30_000, isOdd: odd)) else { return XCTFail() }
+            planes.add(.init(id: 1, news: .place(isOdd: odd, (y + garbled) & 0x1FFFF, x, height: h, isOnGround: false, speed: nil, course: nil), snr: 20, time: start.addingTimeInterval(t)))
+        }
+        hear(false, 0, garbled: 2_300); hear(true, 0.5)
+        XCTAssertGreaterThan(try XCTUnwrap(planes.all[1]?.latitude), 50)
+        for k in 2..<20 { hear(k % 2 == 1, Double(k) / 2) }
+        XCTAssertEqual(try XCTUnwrap(planes.all[1]?.latitude), 45.019, accuracy: 0.001)
+        // One garbled message among good ones changes nothing.
+        hear(false, 10, garbled: 2_300)
+        XCTAssertEqual(try XCTUnwrap(planes.all[1]?.latitude), 45.019, accuracy: 0.001)
+    }
+
+    /// On the ground the zones are a quarter as wide, so something nearby has to tell which quarter. Where no other plane
+    /// has a place yet, that is the receiver.
+    func testAPlaneOnTheGroundIsPlacedNearHome() throws {
+        defer { Planes.home = nil }
+        func grid(_ v: Double, _ zone: Double) -> Int { let z = v / zone; return Int(((z - z.rounded(.down)) * 131_072).rounded()) & 0x1FFFF }
+        func placed(_ y: Double, _ x: Double) -> Craft? {
+            var planes = Planes()
+            for odd in [false, true] {
+                let news = ModeS.News.place(isOdd: odd, grid(y, 90 / (odd ? 59 : 60)), grid(x, 90 / Double(max(1, ModeS.zones(y) - (odd ? 1 : 0)))), height: nil, isOnGround: true, speed: 20, course: nil)
+                planes.add(.init(id: 7, news: news, snr: 20, time: Date(timeIntervalSince1970: odd ? 1_800_000_001 : 1_800_000_000)))
+            }
+            return planes.all[7]
+        }
+        for (y, x) in [(52.36, 13.51), (-33.95, 151.18), (40.64, -73.78)] {
+            Planes.home = (y + 0.2, x - 0.3)
+            let c = try XCTUnwrap(placed(y, x))
+            XCTAssertEqual(try XCTUnwrap(c.latitude), y, accuracy: 0.001); XCTAssertEqual(try XCTUnwrap(c.longitude), x, accuracy: 0.001)
+        }
+        Planes.home = nil
+        XCTAssertNil(placed(52.36, 13.51)?.latitude)
+    }
+
     /// A made-up plane flying south at 781 km/h, heard so weakly that its two messages come 28 seconds apart. Read as they are,
     /// they give a place in the wrong zone; moved on by the plane's speed, the right one.
     func testAWeakPlaneIsPlacedFromMessagesFarApart() throws {
@@ -231,6 +271,21 @@ final class CraftTests: XCTestCase {
         XCTAssertEqual(ships.all[200_000_001]!.latitude!, 54, accuracy: 0.001)
         hear(56, 10); hear(56, 15)
         XCTAssertEqual(ships.all[200_000_001]!.latitude!, 56, accuracy: 0.001)
+    }
+    /// A ship that is asked for the time answers with a message built like that of a station on land. It made a buoy of the ship.
+    func testAShipThatTellsTheTimeStaysAShip() {
+        func time(_ type: Int, _ id: Int) -> [UInt8] {
+            ModeS.packed([(type, 6), (0, 2), (id, 30), (2_026, 14), (12, 4), (22, 5), (10, 5), (0, 6), (0, 6), (1, 1), (12 * 600_000, 28), (Int(54.001 * 600_000), 27), (1, 4), (0, 30)])
+        }
+        var ships = Ships()
+        let start = Date()
+        func hear(_ b: [UInt8], _ t: Double) { let m = AIS.news(b)!; ships.add(.init(id: m.id, news: m.news, snr: 20, time: start.addingTimeInterval(t))) }
+        hear(AIS.position(200_000_001, 54, 12, knots: 10, course: 90), 0); hear(time(11, 200_000_001), 10)
+        let ship = ships.all[200_000_001]!
+        XCTAssertEqual(ship.kind, .ship); XCTAssertEqual(ship.latitude!, 54.001, accuracy: 1e-5)
+        XCTAssertEqual(ship.speed, 18.52); XCTAssertEqual(ship.course, 90)          // it says nothing about these
+        hear(time(4, 2_000_001), 20)
+        XCTAssertEqual(ships.all[2_000_001]!.kind, .mark); XCTAssertEqual(ships.all[2_000_001]!.latitude!, 54.001, accuracy: 1e-5)
     }
     /// The same noise each time, because once in a while the checksum fits by accident.
     private struct Dice: RandomNumberGenerator {

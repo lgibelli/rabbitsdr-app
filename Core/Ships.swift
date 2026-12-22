@@ -9,6 +9,8 @@ enum AIS {
     enum News: Equatable {
         case place(latitude: Double?, longitude: Double?, speed: Double?, course: Double?, doing: String?, height: Double?)
         case details(name: String?, call: String?, type: String?, destination: String?, draught: Double?)
+        /// A ship's answer to a question for the time. Where it is, and nothing about how it moves.
+        case answer(latitude: Double?, longitude: Double?)
         /// A buoy, a lighthouse or a station on land.
         case mark(name: String?, latitude: Double?, longitude: Double?)
     }
@@ -40,7 +42,7 @@ enum AIS {
         case 4, 11:
             guard bits >= 168 else { return nil }
             let (y, x) = place(79)
-            return (id, [.mark(name: nil, latitude: y, longitude: x)])
+            return (id, [n(0, 6) == 4 ? .mark(name: nil, latitude: y, longitude: x) : .answer(latitude: y, longitude: x)])
         case 5:
             guard bits >= 420 else { return nil }
             let d = n(294, 8)
@@ -238,6 +240,7 @@ struct Ships {
                 c.speed = speed; c.course = course; c.height = height; c.doing = doing ?? c.doing
             case .details(let name, let call, let type, let destination, _):
                 c.name = name ?? c.name; c.call = call ?? c.call; c.type = type ?? c.type; c.destination = destination ?? c.destination
+            case .answer(let y, let x): move(y, x)
             case .mark(let name, let y, let x):
                 c.kind = .mark; c.name = name ?? c.name
                 move(y, x)

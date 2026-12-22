@@ -353,7 +353,7 @@ struct Planes {
             if let l = last, l.2 < 180 { place = ModeS.place((y, x), isOdd: isOdd, near: (l.0, l.1), isOnGround: isOnGround) }
             else if let e = g.even, let o = g.odd, abs(e.2.timeIntervalSince(o.2)) < (isOnGround ? 25 : 10) {
                 // Whatever is heard here isn't a quarter of the world apart.
-                let near = last.map { ($0.0, $0.1) } ?? all.values.first { $0.placed != nil }.map { ($0.latitude!, $0.longitude!) }
+                let near = last.map { ($0.0, $0.1) } ?? all.values.first { $0.placed != nil }.map { ($0.latitude!, $0.longitude!) } ?? Self.home
                 place = ModeS.place(even: (e.0, e.1), odd: (o.0, o.1), latestIsOdd: isOdd, near: near, isOnGround: isOnGround)
             } else if !isOnGround, let e = g.even, let o = g.odd, let home = Self.home, let (v, course) = flight(h.id, c, from: min(e.2, o.2), to: h.time) {
                 // A weak plane may not get two through within ten seconds. Then the older one is moved on by how fast and which way
@@ -370,13 +370,14 @@ struct Planes {
                 if let p = place, Craft.distance(home, p) > Self.reach { place = nil }
             }
             guard let place else { c.unread += 1; return }
-            // Faster than any aircraft means that one of the messages was wrong. Three in a row mean that it was the first.
+            // Faster than any aircraft means that one of the messages was wrong. Three in a row mean that it was the first. So
+            // do three or four among others that fit: near a place in the wrong zone, those of one of the two grids always do.
             if let l = last, l.2 < 180, Craft.distance((l.0, l.1), place) > 3 + 0.6 * max(0, l.2) {
-                g.misses += 1
-                if g.misses > 2 { c.latitude = nil; c.longitude = nil; c.placed = nil; c.track = []; g = (nil, nil, isOnGround, 0) }
+                g.misses += 2
+                if g.misses > 4 { c.latitude = nil; c.longitude = nil; c.placed = nil; c.track = []; g = (nil, nil, isOnGround, 0) }
                 return
             }
-            g.misses = 0
+            g.misses = max(0, g.misses - 1)
             c.move(to: place.0, place.1, at: h.time)
         }
     }

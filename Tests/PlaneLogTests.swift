@@ -63,6 +63,20 @@ final class PlaneLogTests: XCTestCase {
         XCTAssertEqual(PlaneLog.sky(at: noon.addingTimeInterval(100), from: far, here: nil)[0].longitude!, 13, accuracy: 1e-6)
     }
 
+    /// Halfway between 179.9° east and west is the date line, not Greenwich.
+    func testAPlaneFliesOverTheDateLine() {
+        for (from, to) in [(179.9, -179.9), (-179.9, 179.9)] {
+            let fixes = [fix(0, 52, from), fix(30, 52, to)]
+            for (t, x) in [(10.0, from + (from > 0 ? 1 : -1) / 15), (15, 180), (20, to + (to > 0 ? 1 : -1) / 15)] {
+                let c = PlaneLog.sky(at: noon.addingTimeInterval(t), from: fixes, here: nil)[0]
+                XCTAssertEqual(remainder(c.longitude! - x, 360), 0, accuracy: 1e-6); XCTAssertLessThanOrEqual(abs(c.longitude!), 180)
+            }
+            // Its trail runs on beyond the edge of the map, which is where the map draws the rest on the other side.
+            let track = [from, to, to].map { Craft.Spot(latitude: 52, longitude: $0, time: noon) }
+            for (line, x) in zip(PlaneLog.unbroken(track), [from, from > 0 ? 180.1 : -180.1, from > 0 ? 180.1 : -180.1]) { XCTAssertEqual(line.0, 52); XCTAssertEqual(line.1, x, accuracy: 1e-9) }
+        }
+    }
+
     func testMinutesCountPlanes() {
         var bars = [UInt8](repeating: 0, count: 3)
         PlaneLog.count([fix(0), fix(10), fix(20, id: 2), fix(130), fix(500)], from: noon, into: &bars)

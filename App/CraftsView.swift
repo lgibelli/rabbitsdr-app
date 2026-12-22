@@ -66,7 +66,7 @@ struct CraftsView: View {
                             return .init(id: c.id, latitude: c.latitude!, longitude: c.longitude!, filled: c.kind != .mark && isFresh(c), rank: quiet ? -1 : c.height ?? c.speed ?? 0,
                                          label: quiet && c.id != chosen ? "" : c.title, heading: c.kind == .mark ? nil : c.course, color: quiet ? .systemGray : .controlAccentColor)
                         },
-                        lines: [], trails: (chosen.flatMap { id in placed.filter { $0.id == id } } ?? around).map { $0.track.map { ($0.latitude, $0.longitude) } },
+                        lines: [], trails: (chosen.flatMap { id in placed.filter { $0.id == id } } ?? around).map { PlaneLog.unbroken($0.track) },
                         chosen: $chosen, remote: remote, closest: 110,
                         // A replay keeps everywhere planes flew in sight; live, it follows those still around.
                         area: replay.map { $0.area } ?? (around.isEmpty ? nil : around.map { ($0.latitude!, $0.longitude!) }))

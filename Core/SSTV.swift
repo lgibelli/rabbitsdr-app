@@ -140,7 +140,8 @@ final class SSTV: Decoder {
             return (at(b) - at(a)) / (b - a)
         }
         let period = f.period * rate, lead = f.lead * rate, width = f.sync * rate
-        let there = min(f.count, Int((Double(tone.count) - lead) / period))
+        // Two colours of a Scottie line come before its pulse, so the last one is complete that much earlier than the next pulse would be.
+        let there = min(f.count, Int((Double(tone.count) - min(lead, 9e-3 * rate)) / period))
         guard there > 0 else { return [UInt8](repeating: 0, count: f.width * f.height * 3) }
 
         // Find the sync pulses, and keep one straight line through them: it corrects start and speed together.

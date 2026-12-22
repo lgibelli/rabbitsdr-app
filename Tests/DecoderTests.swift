@@ -31,6 +31,32 @@ final class DecoderTests: XCTestCase {
             for h in heard { XCTAssertEqual(h.hz, sent[h.text] ?? 0, accuracy: four ? 11 : 4); XCTAssertEqual(h.snr, snr, accuracy: 4) }
         }
     }
+    /// Clocks are off, and the receiver itself takes a moment. FT4 was read only up to 0.4 s late.
+    func testFT4IsReadWithAClockThatIsOff() {
+        for off in [-0.9, -0.3, 0.3, 0.6, 1.2, 1.7] {
+            var x = (0..<Int(FT8.rate * 7.5)).map { _ in 0.5 * gauss() }
+            for (i, v) in FT8.sound("CQ Q1ABC JJ00", hz: 1_200, four: true).enumerated() where x.indices.contains(i + Int((0.5 + off) * FT8.rate)) { x[i + Int((0.5 + off) * FT8.rate)] += v }
+            let heard = FT8.decode(x, four: true); XCTAssertEqual(heard.map(\.text), ["CQ Q1ABC JJ00"], "\(off) s"); XCTAssertEqual(heard.first?.hz ?? 0, 1_200, accuracy: 11, "\(off) s")
+        }
+    }
+    private static var hashes: [String: UInt32] = [:]
+    /// A long call leaves room for only 12 bits that stand for the other one, and among some hundred calls two have the same. It's the one heard last.
+    func testAShortHashStandsForTheCallHeardLast() {
+        var spy = ftx_callsign_hash_interface_t(lookup_hash: { _, _, _ in false }, save_hash: { name, hash in DecoderTests.hashes[String(cString: name!)] = hash }), same: [UInt32: [String]] = [:]
+        for n in 0..<10 { for a in "ABCDEFGH" { for b in "ABCDEFGHIJKLM" {
+            let call = "Q\(n)\(a)\(b)"; var m = ftx_message_t(); XCTAssertEqual(ftx_message_encode(&m, &spy, "CQ \(call) JJ00"), FTX_MESSAGE_RC_OK); same[Self.hashes[call]! >> 10, default: []].append(call)
+        } } }
+        let pairs = same.values.filter { $0.count > 1 }.map { $0.sorted() }.sorted { $0[0] < $1[0] }.prefix(10); XCTAssertEqual(pairs.count, 10)
+        var x = [Float](repeating: 0, count: Int(FT8.rate * 15)), wanted: Set<String> = []
+        for (k, pair) in pairs.enumerated() {
+            for call in pair { _ = FT8.sound("CQ \(call) JJ00", hz: 1_000) }         // this is how the app gets to know them
+            var m = ftx_message_t(), tones = [UInt8](repeating: 0, count: Int(FT8_NN)), phase = 0.0; XCTAssertEqual(ftx_message_encode_nonstd(&m, &spy, pair.last!, "Q9/Q\(k)TEST", "RR73"), FTX_MESSAGE_RC_OK)
+            withUnsafeBytes(of: m.payload) { ft8_encode($0.bindMemory(to: UInt8.self).baseAddress, &tones) }
+            for i in 0..<(tones.count * 1_280) { phase += 2 * .pi * (400 + 220 * Double(k) + 6.25 * Double(tones[i / 1_280])) / FT8.rate; x[4_000 + i] += Float(sin(phase)) }
+            wanted.insert("<\(pair.last!)> Q9/Q\(k)TEST RR73")
+        }
+        XCTAssertEqual(Set(FT8.decode(x.map { $0 + 0.1 * gauss() }).map(\.text)), wanted)
+    }
     func testFT8FindsNothingInNoise() { XCTAssertTrue(FT8.decode((0..<120_000).map { _ in gauss() }).isEmpty) }
 
     // MARK: Packet radio and aircraft messages
@@ -142,9 +168,12 @@ final class DecoderTests: XCTestCase {
             guard let p = got else { XCTFail("\(name): nothing"); continue }
             XCTAssertEqual(p.mode, name)
             XCTAssertEqual(p.progress, 1)
-            var error = 0.0
-            for y in 0..<p.height { for x in 0..<p.width { let w = pixel(x, y), i = (y * p.width + x) * 3; error += abs(Double(p.rgb[i]) - w.0) + abs(Double(p.rgb[i + 1]) - w.1) + abs(Double(p.rgb[i + 2]) - w.2) } }
-            XCTAssertLessThan(error / Double(p.width * p.height * 3), 16, name)
+            func error(_ rows: Range<Int>) -> Double {
+                var sum = 0.0
+                for y in rows { for x in 0..<p.width { let w = pixel(x, y), i = (y * p.width + x) * 3; sum += abs(Double(p.rgb[i]) - w.0) + abs(Double(p.rgb[i + 1]) - w.1) + abs(Double(p.rgb[i + 2]) - w.2) } }
+                return sum / Double(p.width * rows.count * 3)
+            }
+            XCTAssertLessThan(error(0..<p.height), 16, name); XCTAssertLessThan(error((p.height - 1)..<p.height), 30, "\(name): the last line")
         }
     }
 
@@ -184,12 +213,12 @@ final class DecoderTests: XCTestCase {
     }
 
     /// Sends `minutes` of DCF77 the way it arrives: `snr` is the carrier's strength over the noise in one hertz, dB.
-    private func clock(_ c: TimeSignal, from start: Double, minutes: Double, snr: Float, off hz: Double = 0.07, clicks: Bool = false) {
+    private func clock(_ c: TimeSignal, from start: Double, minutes: Double, snr: Float, off hz: Double = 0.07, clicks: Bool = false, drops: Bool = true) {
         // One sample is the mean of 10 ms, so its noise covers 100 Hz.
         let sigma = (100 / pow(10, snr / 10) / 2).squareRoot()
         for i in 0..<Int(minutes * 6_000) {
             let utc = start + Double(i) / 100 + 0.001, second = Int(utc) % 60, part = utc - utc.rounded(.down)
-            let low = second < 59 && part < (TimeSignal.bits(for: Int(utc / 60) + 1)[second] == 1 ? 0.2 : 0.1)
+            let low = drops && second < 59 && part < (TimeSignal.bits(for: Int(utc / 60) + 1)[second] == 1 ? 0.2 : 0.1)
             let angle = 2 * .pi * hz * Double(i) / 100 + 1, size: Float = low ? 0.15 : 1
             if clicks, Int.random(in: 0..<50, using: &dice) == 0 { c.feed(.random(in: -60...60, using: &dice), .random(in: -60...60, using: &dice)); continue }
             c.feed(size * Float(cos(angle)) + sigma * gauss(), size * Float(sin(angle)) + sigma * gauss())
@@ -311,6 +340,23 @@ final class DecoderTests: XCTestCase {
         clock(c, from: start + 5.5, minutes: 5, snr: 35, clicks: true)
         XCTAssertEqual(got.last.map { $0.timeIntervalSince1970 }, ((start + 5.5 + 300) / 60).rounded(.down) * 60)
     }
+    /// Once the time was read, the app went on saying every minute that it had been sent, also when nothing was sent any more.
+    func testALostClockFallsSilent() {
+        var got: [Date] = [], state = TimeSignal.State()
+        let c = TimeSignal { if case .clock(let t) = $0 { got.append(t) }; if case .ticking(let s) = $0 { state = s } }
+        c.patience = 10
+        clock(c, from: 1_800_000_000 + 5, minutes: 2, snr: 45)
+        XCTAssertNotNil(state.time); XCTAssertNotNil(state.minute)
+        // The carrier stays, but nothing drops. Then it goes too.
+        clock(c, from: 1_800_000_000 + 125, minutes: 0.8, snr: 45, drops: false)
+        XCTAssertNil(state.time); XCTAssertNil(state.minute?.announces)
+        got = []
+        for _ in 0..<1_200 { c.feed(0.05 * gauss(), 0.05 * gauss()) }
+        XCTAssertEqual(got, [])
+        // Back again, it needn't be read anew, which takes ten minutes after noise.
+        clock(c, from: 1_800_000_000 + 185, minutes: 0.95, snr: 45)
+        XCTAssertEqual(got, [Date(timeIntervalSince1970: 1_800_000_240)]); XCTAssertEqual(state.time, got.last)
+    }
     func testNothingIsReadFromNoise() {
         for coded in [true, false] {
             var times = 0, most: Float = 0
@@ -368,6 +414,9 @@ final class DecoderTests: XCTestCase {
         XCTAssertEqual(say("Q1ABC Q2XYZ JJ11"), "Q2XYZ answers Q1ABC, from locator JJ11")
         XCTAssertEqual(say("Q1ABC Q2XYZ R-09"), "Q2XYZ confirms; hears Q1ABC at -09 dB")
         XCTAssertEqual(say("Q1ABC Q2XYZ RR73"), "Q2XYZ confirms and says goodbye to Q1ABC")
+        // Words where the calls would be don't make a contact.
+        for free in ["TNX BOB 73 GL", "HELLO WORLD", "NICE SIG 73", "CQ", "73"] { XCTAssertEqual(say(free), "Free text", free) }
+        XCTAssertEqual(say("Q1ABC <...> RR73"), "<...> confirms and says goodbye to Q1ABC"); XCTAssertEqual(say("CQ 3DA0TEST KG53"), "3DA0TEST calls anyone, from locator KG53 in Eswatini"); XCTAssertEqual(say("Q1ABC Q2XYZ R JJ11"), "")
         // Long calls leave no room for a locator, so the country of the call is all there is.
         XCTAssertEqual(say("CQ EM99TEST"), "EM99TEST calls anyone, from Ukraine")
         XCTAssertEqual(say("CQ DL1ABC JO62"), "DL1ABC calls anyone, from locator JO62 in Germany")

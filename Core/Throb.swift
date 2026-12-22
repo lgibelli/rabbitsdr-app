@@ -111,7 +111,6 @@ enum Throb {
         private var often: [Character: Int] = [:]
         /// In every language half of all letters are among the same dozen, and there are more letters than digits. The tones of other modes don't care.
         private var hasWords: Bool { let all = often.values.reduce(0, +); return often.count >= 5 && all * 5 >= solid * 3 && often.reduce(0) { $0 + ("ETAOINSRHLDCU".contains($1.key) ? $1.value : 0) } * 20 >= all * 9 }
-        var facts: (share: Float, height: Float) { (sum.share, sum.height) }
         fileprivate init(_ f: Format, _ s: Spectrum, place: Int, next: Int) { format = f; spectrum = s; self.place = place; self.next = next; start = s.time(next); heard = start }
 
         fileprivate func advance() {

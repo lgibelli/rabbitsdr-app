@@ -80,6 +80,14 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(low.map(\.hz).max() ?? 0, 14_069_300, accuracy: 2, "in lower sideband a higher tone is a lower frequency")
     }
 
+    /// Two minutes from a sender whose clock is 1 % fast. The time of what is read has to stay that of the sound. It ran ahead, so the first letters
+    /// of an answer were lost, and after some minutes the answer was looked for after the end of the sound, which crashed the app.
+    func testAFastClockDoesNotRunAhead() {
+        let f = PSK31.usual[2], long = String(repeating: "the weather is fine here and the cat helps ", count: 60), x = PSK31.sound(long, hz: 1_000, .init(kind: f.kind, baud: f.baud * 1.01), rate: rate), c = PSK31.Channel(f, hz: 1_000, rate: rate)
+        for at in stride(from: 0, to: x.count, by: 13_200) { c.process(Array(x[at..<min(x.count, at + 13_200)])) }
+        XCTAssertGreaterThan(x.count, Int(110 * rate)); XCTAssertEqual(c.time, Double(x.count) / rate, accuracy: 0.1); XCTAssertGreaterThan(c.letters.count, 2_500, "it is read all the while")
+    }
+
     // MARK: PSK63 and PSK125
 
     func testConversationsInTheFasterKinds() {

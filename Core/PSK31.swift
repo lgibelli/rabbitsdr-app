@@ -97,9 +97,8 @@ enum PSK31 {
             let off = remainder(Double(atan2(s, c)) / (2 * .pi) * Double(each) - Double((next + shift) % each), Double(each))
             let now = vDSP.dot(z.re[(next - each)..<(next + each)], Self.shape), over = vDSP.dot(z.im[(next - each)..<(next + each)], Self.shape)
             let r = now * last.0 + over * last.1, i = over * last.0 - now * last.1
-            last = (now, over)
-            next += each + (off > 0.75 ? 1 : off < -0.75 ? -1 : 0)
-            time += Double(each) / slow
+            // The time counts how far it really went, or it would run away from the sound with a sender whose clock is fast or slow.
+            last = (now, over); let far = each + (off > 0.75 ? 1 : off < -0.75 ? -1 : 0); next += far; time += Double(far) / slow
 
             // Turned or not looks the same after squaring. What is left then is the error of the frequency.
             let m = max(hypot(r, i), 1e-20), keep: Float = 0.97, new = 1 - keep

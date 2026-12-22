@@ -118,6 +118,17 @@ enum PlaneLog {
         return min(d, 360 - d)
     }
 
+    /// A track as pairs of latitude and longitude, for the map. Over the date line the longitude runs on beyond 180°, or the
+    /// line would go back across the whole world. Ships cross it too.
+    static func unbroken(_ track: [Craft.Spot]) -> [(Double, Double)] {
+        var last: Double?
+        return track.map { s in
+            let x = last.map { $0 + remainder(s.longitude - $0, 360) } ?? s.longitude
+            last = x
+            return (s.latitude, x)
+        }
+    }
+
     // MARK: The sky at a moment
 
     /// The planes as they were at a moment: each one heard in the hour before, where it was then, or on the straight line
@@ -158,7 +169,8 @@ enum PlaneLog {
                 guard let q else { return p }
                 return p + (q - p) * k
             }
-            if a.latitude != nil, let y = mix(b.latitude, a.latitude), let x = mix(b.longitude, a.longitude) { c.latitude = y; c.longitude = x; c.placed = t }
+            // The short way round, or halfway over the date line would be Greenwich.
+            if let y = mix(b.latitude, a.latitude), let p = b.longitude, let q = a.longitude { c.latitude = y; c.longitude = remainder(p + remainder(q - p, 360) * k, 360); c.placed = t }
             c.height = mix(b.height, a.height); c.speed = mix(b.speed, a.speed)
             if let p = b.course, let q = a.course {
                 let d: Double = (q - p + 540).truncatingRemainder(dividingBy: 360) - 180

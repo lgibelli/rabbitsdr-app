@@ -24,6 +24,13 @@ final class BeaconTests: XCTestCase {
         XCTAssertGreaterThan(AircraftBeacons.shared.count, 10_000)
     }
 
+    /// The list may be a downloaded one. A place that isn't a number ended the app when the way to it was written out.
+    func testBeaconsInImpossiblePlacesAreLeftOut() {
+        let bad = ["nan\t45\t12", "inf\t45\t12", "-5\t45\t12", "113000\tnan\t12", "113000\t45\tnan", "113000\t45\t-inf", "113000\t91\t12", "113000\t45\t-181"]
+        let list = AircraftBeacons((bad + ["113000\t-90\t180"]).map { "XYZ\tVOR\t\($0)\tIT\tSomewhere" }.joined(separator: "\n"))
+        XCTAssertEqual(list.count, 1); XCTAssertEqual(list.find("XYZ", hz: 113e6).map(\.latitude), [-90])
+    }
+
     func testOldAndNewReceptionsDiffer() {
         let now = Date()
         let b = Beacons.places([signal(10.14e6, .cw, nil, .ham, text: "VVV DE I1XYZ/B JN45FK 5W")], project: ["OH2B": .init(at: now.addingTimeInterval(-600), hz: 14.1e6, snr: 12), "CS3B": .init(at: now.addingTimeInterval(-9_000), hz: 14.1e6, snr: 12), "W6WX": .init(at: now.addingTimeInterval(-90_000), hz: 14.1e6, snr: 12)], list: list)

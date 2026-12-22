@@ -115,6 +115,21 @@ final class DABTests: XCTestCase {
         XCTAssertEqual(playing["Radio Uno"], .some(nil))             // not decoded
     }
 
+    /// Before a block changes its stations around, it says for some seconds how it will be, next to how it is. Taken for one
+    /// and the same, that moved the station to and fro, and nothing was heard of it.
+    func testAnAnnouncedChangeIsNotTakenForNow() {
+        let air = Transmitter(seed: 6, next: [.init(id: 0x5001, name: "", subchannel: 1, start: 400, kbps: 64, plus: true), .init(id: 0x5002, name: "", subchannel: 2, start: 500, kbps: 48, plus: true)])
+        var signal = IQ()
+        for _ in 0..<14 { let f = air.frame(); signal.re += f.re; signal.im += f.im }
+        let heard = Self.channel(signal, offset: 700, snr: 15, seed: 7), demodulator = DABDemodulator(rate: DAB.rate), decoder = EnsembleDecoder(playing: 0x5002)
+        for start in stride(from: 0, to: heard.count, by: 7_680) {
+            let end = min(start + 7_680, heard.count)
+            for f in demodulator.feed(IQ(re: Array(heard.re[start..<end]), im: Array(heard.im[start..<end]))) { decoder.take(f) }
+        }
+        XCTAssertGreaterThanOrEqual(decoder.units().count, 12)
+        XCTAssertEqual(decoder.ensemble.stations.map(\.kbps), [128, 64, 48])
+    }
+
     /// The RTL-SDR delivers 2.304 million samples a second, which have to become 2.048.
     func testReadsTheNamesAtTheRateOfTheRTLSDR() {
         let air = Transmitter(seed: 4)
@@ -229,7 +244,7 @@ final class DABTests: XCTestCase {
 /// Makes DAB frames the way a transmitter does, for an ensemble of three stations: two DAB+ ones that say what is
 /// playing, and an old DAB one.
 private final class Transmitter {
-    struct Service { var id: UInt16, name: String, subchannel: Int, start: Int, kbps: Int, plus: Bool, text: String? }
+    struct Service { var id: UInt16, name: String, subchannel: Int, start: Int, kbps: Int, plus: Bool, text: String? = nil }
     static let three = [
         Service(id: 0x5001, name: "Radio Uno", subchannel: 1, start: 0, kbps: 48, plus: true, text: "Now: Test Song - The Testers"),
         Service(id: 0x5002, name: "Radio Due", subchannel: 2, start: 36, kbps: 64, plus: true, text: "Hello from Radio Due"),
@@ -249,11 +264,12 @@ private final class Transmitter {
     private var padQueue: [Int: [(starts: Bool, bytes: [UInt8])]] = [:]
     private var reference: [(Float, Float)] = []
 
-    init(seed: UInt64, services: [Service] = three) {
+    /// `next` is how the block says it will be soon.
+    init(seed: UInt64, services: [Service] = three, next: [Service] = []) {
         state = seed; self.services = services
         // A FIG fits in an information block of 30 bytes, so the lists go out a few services at a time.
         let groups = stride(from: 0, to: services.count, by: 5).map { Array(services[$0..<min($0 + 5, services.count)]) }
-        figs = groups.map(fig01) + groups.map(fig02) + [fig1(0, id: 0x6001, "Demo Ensemble")] + services.map { fig1(1, id: $0.id, $0.name) }
+        figs = groups.map { fig01($0) } + groups.map { fig02($0) } + (next.isEmpty ? [] : [fig01(next, soon: 0x80), fig02(next, soon: 0x80)]) + [fig1(0, id: 0x6001, "Demo Ensemble")] + services.map { fig1(1, id: $0.id, $0.name) }
         // The reference symbol of the standard, which the receiver checks itself by.
         reference = (0..<DAB.useful).map { b in
             let k = b <= DAB.useful / 2 ? b : b - DAB.useful
@@ -275,14 +291,14 @@ private final class Transmitter {
     // MARK: The fast information channel
 
     private func fig(_ type: UInt8, _ d: [UInt8]) -> [UInt8] { [type << 5 | UInt8(d.count)] + d }
-    private func fig01(_ services: [Service]) -> [UInt8] {
-        fig(0, [0x01] + services.flatMap { s -> [UInt8] in
+    private func fig01(_ services: [Service], soon: UInt8 = 0) -> [UInt8] {
+        fig(0, [soon | 0x01] + services.flatMap { s -> [UInt8] in
             let size = s.kbps / 8 * 6       // 3-A
             return [UInt8(s.subchannel << 2 | s.start >> 8), UInt8(s.start & 0xFF), 0x80 | 0 << 4 | 2 << 2 | UInt8(size >> 8), UInt8(size & 0xFF)]
         })
     }
-    private func fig02(_ services: [Service]) -> [UInt8] {
-        fig(0, [0x02] + services.flatMap { s -> [UInt8] in
+    private func fig02(_ services: [Service], soon: UInt8 = 0) -> [UInt8] {
+        fig(0, [soon | 0x02] + services.flatMap { s -> [UInt8] in
             [UInt8(s.id >> 8), UInt8(s.id & 0xFF), 0x01, (s.plus ? 63 : 0), UInt8(s.subchannel << 2) | 0x02]
         })
     }

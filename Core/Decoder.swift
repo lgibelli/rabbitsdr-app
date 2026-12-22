@@ -13,6 +13,8 @@ struct Message: Identifiable, Codable, Equatable {
     /// As WSJT-X reports it for FT8, FT4 and WSPR: compared with all the noise in 2,500 Hz.
     var snr: Float?
     var latitude: Double?, longitude: Double?
+    /// What is at that place, if it isn't the sender: something the sender announces, such as a repeater or a meeting.
+    var thing: String?
 }
 
 extension Message.Kind {
@@ -26,7 +28,7 @@ extension Message {
     var meaning: String {
         switch kind {
         case .ft8, .ft4:
-            guard let (from, says, square) = spoken else { return text.split(separator: " ").count { !Locator.isSquare(String($0)) } < 2 ? "Free text" : "" }
+            guard let (from, says, square) = spoken else { return isFree ? "Free text" : "" }
             return "\(from) \(says)" + Self.whence(from, square)
         case .wspr: return spoken.map { "\($0.from) \($0.says)" + Self.whence($0.from, $0.square) } ?? ""
         case .js8: return spoken.map { "\($0.from) \($0.says)" + Self.whence($0.from, $0.square) } ?? "Text whose sender wasn’t heard"
@@ -62,12 +64,20 @@ extension Message {
         }
     }
 
+    /// In FT8 and FT4, free text such as TNX BOB 73 has words where a contact has calls. A call that wasn't sent in full is a <...>.
+    private var isFree: Bool {
+        guard exchange == nil else { return false }
+        let w = text.split(separator: " ").map(String.init).filter { !Locator.isSquare($0) }, from = w.first == "CQ" ? w.last! : w.count > 1 ? w[1] : ""
+        return from != "<...>" && CallSign.base(from) == nil
+    }
+
     /// Who sends a message in FT8, FT4, WSPR or a mode for typing, and what: the rest of a sentence that begins with the call sign.
     var spoken: (from: String, says: String, square: String?)? {
         if kind == .js8 { return JS8Messages.spoken(self) }
         var w = text.split(separator: " ").map(String.init)
         if kind == .wspr { return w.last.flatMap(Int.init).map { (w[0], "sends with " + WSPR.power($0), w.count > 2 ? w[1] : nil) } }
         if kind.isTyped { return from.map { f in (f, to.map { "writes to " + $0 } ?? (kind == .fsq && text.hasSuffix(":") ? "says it’s there" : text.contains(":cqcqcq") || w.contains { $0.uppercased() == "CQ" } ? "calls anyone" : "writes"), Typing.square(text)) } }
+        if isFree { return nil }
         let square = w.last.flatMap { Locator.isSquare($0) ? $0 : nil }
         if square != nil { w.removeLast() }
         if w.first == "CQ" {
@@ -105,12 +115,18 @@ extension Message {
     /// Puts new messages in front of those already there, both newest first. Of a repeated one the better copy stays.
     static func adding(_ new: [Message], to list: [Message]) -> (list: [Message], added: [Message]) {
         guard new.contains(where: \.isBulletin) else { return (new + list, new) }
-        var list = list, added: [Message] = []
+        // Turned round while it works, because putting something in front of thousands of messages moves them all. And only a bulletin with
+        // the same heading can be the same one, so it remembers where those are.
+        var all: [Message?] = list.reversed(), added: [Message] = [], places: [String: [Int]] = [:]
+        for (i, m) in all.enumerated() { if let m, m.isBulletin, let from = m.from { places[from, default: []].append(i) } }
         for m in new.reversed() {
-            if let i = list.firstIndex(where: m.repeats) { if list[i].gaps <= m.gaps { continue }; list.remove(at: i) }
-            list.insert(m, at: 0); added.insert(m, at: 0)
+            if m.isBulletin, let from = m.from {
+                if let k = places[from]?.lastIndex(where: { m.repeats(all[$0]!) }), let i = places[from]?[k] { if all[i]!.gaps <= m.gaps { continue }; all[i] = nil; places[from]!.remove(at: k) }
+                places[from, default: []].append(all.count)
+            }
+            all.append(m); added.append(m)
         }
-        return (list, added)
+        return (all.reversed().compactMap { $0 }, added.reversed())
     }
 }
 

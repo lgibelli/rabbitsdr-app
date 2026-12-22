@@ -69,7 +69,7 @@ final class DABSound {
     }
 
     /// A decoder for this coding, or nil if the Mac refuses it.
-    static func converter(for c: Coding, trick: Bool = true) -> AudioConverterRef? {
+    static func converter(for c: Coding) -> AudioConverterRef? {
         var input = AudioStreamBasicDescription(mSampleRate: c.rate, mFormatID: c.sbr ? (c.ps ? kAudioFormatMPEG4AAC_HE_V2 : kAudioFormatMPEG4AAC_HE) : kAudioFormatMPEG4AAC,
                                                 mFormatFlags: 0, mBytesPerPacket: 0, mFramesPerPacket: c.sbr ? 2_048 : 1_024, mBytesPerFrame: 0,
                                                 mChannelsPerFrame: c.channelsOut, mBitsPerChannel: 0, mReserved: 0)
@@ -78,7 +78,7 @@ final class DABSound {
                                                  mChannelsPerFrame: c.channelsOut, mBitsPerChannel: 32, mReserved: 0)
         var made: AudioConverterRef?
         guard AudioConverterNew(&input, &output, &made) == noErr, let made else { return nil }
-        var cookie = descriptor(config(c, trick: trick))
+        var cookie = descriptor(config(c))
         guard AudioConverterSetProperty(made, kAudioConverterDecompressionMagicCookie, UInt32(cookie.count), &cookie) == noErr else {
             AudioConverterDispose(made); return nil
         }

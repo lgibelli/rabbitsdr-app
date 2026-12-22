@@ -76,10 +76,17 @@ final class FT8: Decoder {
             }
             var wf = ftx_waterfall_t(max_blocks: Int32(blocks), num_blocks: Int32(blocks), num_bins: Int32(bins), time_osr: Int32(fine), freq_osr: Int32(fine),
                                      mag: m.baseAddress, block_stride: Int32(fine * fine * bins), protocol: four ? FTX_PROTOCOL_FT4 : FTX_PROTOCOL_FT8)
-            var candidates = [ftx_candidate_t](repeating: .init(), count: 200)
-            let n = Int(ftx_find_candidates(&wf, Int32(candidates.count), &candidates, 10))
+            // ft8_lib looks for messages that begin up to 20 symbols into the slot. That's three seconds in FT8, but in FT4 less than one, of
+            // which half is over before anybody sends. So there it looks once more, 30 symbols later, for those whose clock is behind.
+            var candidates: [ftx_candidate_t] = []
+            for later in four ? [0, 30] : [0] {
+                var part = wf, found = [ftx_candidate_t](repeating: .init(), count: 200)
+                part.mag = m.baseAddress! + later * fine * fine * bins; part.num_blocks -= Int32(min(later, blocks))
+                let n = Int(ftx_find_candidates(&part, 200, &found, 10))
+                candidates += found.prefix(n).map { var c = $0; c.time_offset += Int16(later); return c }
+            }
             var seen = Set<Data>(), out: [Heard] = []
-            for c in candidates.prefix(n).sorted(by: { $0.score > $1.score }) {
+            for c in candidates.sorted(by: { $0.score > $1.score }) {
                 var c = c, message = ftx_message_t(), status = ftx_decode_status_t()
                 guard ftx_decode_candidate(&wf, &c, 25, &message, &status) else { continue }
                 let payload = withUnsafeBytes(of: message.payload) { Data($0) }
@@ -129,12 +136,13 @@ final class FT8: Decoder {
 /// Long callsigns are sent in full once and as a short hash afterwards; this remembers which is which.
 private enum CallNames {
     private static let lock = NSLock()
-    private static var names: [UInt32: String] = [:]
+    /// For each length of the hash its own, because many calls share a short one. Then it stands for the one heard last.
+    private static var names: [UInt32: [UInt32: String]] = [:]
 
     static let interface = ftx_callsign_hash_interface_t(
         lookup_hash: { type, hash, out in
             let shift: UInt32 = type == FTX_CALLSIGN_HASH_10_BITS ? 12 : type == FTX_CALLSIGN_HASH_12_BITS ? 10 : 0
-            let name = CallNames.lock.withLock { CallNames.names.first { $0.key >> shift == hash }?.value }
+            let name = CallNames.lock.withLock { CallNames.names[shift]?[hash] }
             guard let name, let out else { return false }
             strlcpy(out, name, 12)
             return true
@@ -142,8 +150,8 @@ private enum CallNames {
         save_hash: { name, hash in
             guard let name else { return }
             CallNames.lock.withLock {
-                if CallNames.names.count > 4_000 { CallNames.names.removeAll() }
-                CallNames.names[hash & 0x3FFFFF] = String(cString: name)
+                if CallNames.names[0]?.count ?? 0 > 4_000 { CallNames.names.removeAll() }
+                for shift: UInt32 in [0, 10, 12] { CallNames.names[shift, default: [:]][(hash & 0x3FFFFF) >> shift] = String(cString: name) }
             }
         })
 }
