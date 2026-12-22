@@ -1,0 +1,20 @@
+# Starts RabbitSDR with the computer, for the person who switches it on:
+#   systemctl --user enable --now rabbitsdr
+# Without somebody signed in, for example on a Raspberry Pi: sudo loginctl enable-linger $USER
+[Unit]
+Description=RabbitSDR, an automatic radio scanner
+Documentation=https://rabbitsdr.com
+
+[Service]
+ExecStart=/usr/bin/rabbitsdr --no-browser
+Restart=on-failure
+RestartSec=10
+# What is being recorded is finished first.
+TimeoutStopSec=20
+# More than this, such as ProtectSystem, a service of a user can't have everywhere: Ubuntu 24.04 would refuse to start it.
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+
+[Install]
+WantedBy=default.target

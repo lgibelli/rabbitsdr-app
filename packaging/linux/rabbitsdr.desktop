@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=RabbitSDR
+GenericName=Radio scanner
+Comment=Finds what is on the air, with an Airspy HF+ or an RTL-SDR
+Exec=rabbitsdr
+Icon=rabbitsdr
+Terminal=false
+Categories=HamRadio;AudioVideo;Network;
+Keywords=radio;scanner;SDR;Airspy;RTL-SDR;ADS-B;FT8;
