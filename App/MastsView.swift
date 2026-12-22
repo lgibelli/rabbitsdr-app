@@ -33,7 +33,7 @@ struct MastsPage: View {
     private var note: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Which network or which mast a carrier belongs to isn’t read: the ways to read it are patented until the end of 2028, and the app leaves out what is patented.")
-            Link("How LTE says who it is, and how to read it with another program", destination: URL(string: "https://sdrspy.com/lte/")!)
+            Link("How LTE says who it is, and how to read it with another program", destination: URL(string: "https://rabbitsdr.com/lte/")!)
         }
         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }

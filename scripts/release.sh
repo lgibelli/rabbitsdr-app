@@ -1,7 +1,7 @@
 #!/bin/bash
 # The download: the app, signed with a Developer ID, notarized and stapled, in a disk image.
 #
-#   scripts/release.sh            into build/release/: SDRSpy-<version>.dmg, SDRSpy.dmg (the same, a name that
+#   scripts/release.sh            into build/release/: RabbitSDR-<version>.dmg, RabbitSDR.dmg (the same, a name that
 #                                 stays), notes.md (this version's part of the changelog), the debug symbols
 #   scripts/release.sh --upload   puts those on a *draft* GitHub release for a person to read and publish
 #
@@ -13,25 +13,25 @@ say() { printf '\n==> %s\n' "$*"; }
 die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
 [ -f release.env ] && source release.env
 
-REPO=lgibelli/sdrspy-app
+REPO=lgibelli/rabbitsdr-app
 OUT=build/release
 version=$(sed -n 's/^ *MARKETING_VERSION: "\([0-9.]*\)".*/\1/p' project.yml)
 tag="v$version"
-dmg="$OUT/SDRSpy-$version.dmg"
+dmg="$OUT/RabbitSDR-$version.dmg"
 head=$(git rev-parse HEAD)
 
 upload() {
-  for f in "$dmg" "$OUT/SDRSpy.dmg" "$OUT/notes.md" "$OUT/commit"; do [ -f "$f" ] || die "$f is missing: run scripts/release.sh first"; done
+  for f in "$dmg" "$OUT/RabbitSDR.dmg" "$OUT/notes.md" "$OUT/commit"; do [ -f "$f" ] || die "$f is missing: run scripts/release.sh first"; done
   [ "$(cat "$OUT/commit")" = "$head" ] || die "$OUT was made from another commit than HEAD"
   git fetch -q origin main
   git merge-base --is-ancestor "$head" origin/main || die "$head isn't on main, and the release's tag will point at it"
   if gh release view "$tag" --repo "$REPO" >/dev/null 2>&1; then
     # People may have downloaded a published one, so a new build needs a new version.
     [ "$(gh release view "$tag" --repo "$REPO" --json isDraft --jq .isDraft)" = true ] || die "$tag is published: raise the version"
-    gh release upload "$tag" --repo "$REPO" --clobber "$dmg" "$OUT/SDRSpy.dmg"
+    gh release upload "$tag" --repo "$REPO" --clobber "$dmg" "$OUT/RabbitSDR.dmg"
     gh release edit "$tag" --repo "$REPO" --target "$head" --notes-file "$OUT/notes.md" >/dev/null
   else
-    gh release create "$tag" --repo "$REPO" --draft --target "$head" --title "SDRSpy $version" --notes-file "$OUT/notes.md" "$dmg" "$OUT/SDRSpy.dmg"
+    gh release create "$tag" --repo "$REPO" --draft --target "$head" --title "RabbitSDR $version" --notes-file "$OUT/notes.md" "$dmg" "$OUT/RabbitSDR.dmg"
   fi
   gh release view "$tag" --repo "$REPO" --json url,isDraft,assets --jq '"\(.url) (draft: \(.isDraft)): \([.assets[].name] | join(", "))"'
 }
@@ -64,7 +64,7 @@ app=$(scripts/build.sh)
 rm -rf "$OUT" && mkdir -p "$OUT/image"
 
 say "Sign as $identity"
-codesign --force --timestamp --options runtime --sign "$identity" --entitlements App/SDRSpy.entitlements "$app"
+codesign --force --timestamp --options runtime --sign "$identity" --entitlements App/RabbitSDR.entitlements "$app"
 scripts/check-release.sh "$app"
 
 say "Notarize the app"
@@ -74,9 +74,9 @@ rm "$OUT/app.zip"
 staple "$app"
 
 say "Disk image"
-ditto "$app" "$OUT/image/SDRSpy.app"
+ditto "$app" "$OUT/image/RabbitSDR.app"
 ln -s /Applications "$OUT/image/Applications"
-for _ in 1 2 3; do hdiutil create -quiet -volname SDRSpy -srcfolder "$OUT/image" -ov -format UDZO "$dmg" && break; sleep 5; done
+for _ in 1 2 3; do hdiutil create -quiet -volname RabbitSDR -srcfolder "$OUT/image" -ov -format UDZO "$dmg" && break; sleep 5; done
 rm -rf "$OUT/image"
 codesign --force --timestamp --sign "$identity" "$dmg"
 notarize "$dmg"
@@ -86,15 +86,15 @@ say "Check it the way a download is checked"
 at=$(mktemp -d)
 trap 'hdiutil detach "$at" -quiet 2>/dev/null; rmdir "$at" 2>/dev/null' EXIT
 hdiutil attach "$dmg" -nobrowse -readonly -quiet -mountpoint "$at"
-verdict=$(spctl -a -vv -t execute "$at/SDRSpy.app" 2>&1 || true)
-stapled=yes; xcrun stapler validate "$at/SDRSpy.app" >/dev/null 2>&1 || stapled=no
+verdict=$(spctl -a -vv -t execute "$at/RabbitSDR.app" 2>&1 || true)
+stapled=yes; xcrun stapler validate "$at/RabbitSDR.app" >/dev/null 2>&1 || stapled=no
 hdiutil detach "$at" -quiet; rmdir "$at"; trap - EXIT
 echo "$verdict"
 [[ "$verdict" == *accepted*"Notarized Developer ID"* ]] || die "Gatekeeper doesn't accept the app in the image"
 [ "$stapled" = yes ] || die "the app in the image has no ticket"
 
-cp "$dmg" "$OUT/SDRSpy.dmg"
-ditto -c -k --keepParent build/Build/Products/Release/SDRSpy.app.dSYM "$OUT/SDRSpy-$version-symbols.zip"
+cp "$dmg" "$OUT/RabbitSDR.dmg"
+ditto -c -k --keepParent build/Build/Products/Release/RabbitSDR.app.dSYM "$OUT/RabbitSDR-$version-symbols.zip"
 printf '%s\n' "$notes" > "$OUT/notes.md"
 echo "$head" > "$OUT/commit"
 say "Done: $dmg. Next: scripts/release.sh --upload, which makes a draft release"

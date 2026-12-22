@@ -1,4 +1,4 @@
-SDRSpy
-Copyright 2026 The SDRSpy authors
+RabbitSDR
+Copyright 2026 The RabbitSDR authors
 
 This product includes a translation of the RTL-SDR driver of webrtlsdr and Radio Receiver, copyright 2013 Google Inc. and 2024 Jacobo Tarrio Barreiro, under the Apache License 2.0, libairspyhf, under the BSD 3-Clause License, ft8_lib and the tables of JS8Core, under the MIT License, and the neural network DPDFNet by Ceva, under the Apache License 2.0. See THIRD-PARTY.txt. The places of aircraft beacons come from OurAirports (ourairports.com), and the middles of the countries from Natural Earth (naturalearthdata.com), both in the public domain.

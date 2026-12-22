@@ -114,7 +114,7 @@ struct SpeechModelOffer: View {
         if s.works, s.isAvailable, !s.isDeclined, let l = s.missing.first(where: Transcriber.isEnglish) ?? s.missing.first {
             HStack {
                 Image(systemName: "text.bubble")
-                Text("SDRSpy can write down what people say. For that, macOS needs Apple’s speech model for \(Scribe.name(l)).").fixedSize(horizontal: false, vertical: true)
+                Text("RabbitSDR can write down what people say. For that, macOS needs Apple’s speech model for \(Scribe.name(l)).").fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 SpeechModelButton(language: l)
                 Button("Not Now") { s.isDeclined = true }
@@ -162,7 +162,7 @@ struct SpeechSettings: View {
             }
             Text("This happens on your Mac, with the speech recogniser of macOS. For languages it doesn’t know, such as Polish, Dutch or Swedish, macOS’s dictation writes instead: it leaves out words it isn’t sure of, so expect fewer of them. Radio is hard to understand, so expect mistakes. Aircraft are always read as English. The models come from Apple and are shared with other apps.").font(.callout).foregroundStyle(.secondary)
         } else {
-            Text("This Mac has no speech recogniser that SDRSpy could use to write down what people say. Everything else works.").font(.callout).foregroundStyle(.secondary)
+            Text("This Mac has no speech recogniser that RabbitSDR could use to write down what people say. Everything else works.").font(.callout).foregroundStyle(.secondary)
         }
     }
 }

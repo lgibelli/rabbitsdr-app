@@ -2,7 +2,7 @@ import Foundation
 
 /// How to set up the telescopic antenna of the RTL-SDR's kit for what one wants to hear: which way to turn it and how far to
 /// pull out each arm. Each arm a little shorter than a quarter of the wavelength, about 7,100 / MHz centimetres, as the
-/// table on sdrspy.com/antenna gives it. It's advice, not a measurement.
+/// table on rabbitsdr.com/antenna gives it. It's advice, not a measurement.
 struct AntennaAdvice: Equatable {
     enum Stance: Equatable { case upright, flat, wire }
     var stance: Stance

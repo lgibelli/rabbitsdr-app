@@ -24,7 +24,7 @@ struct AntennaBox: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(a.title).font(.callout.weight(.semibold))
                             Text(a.why).font(.caption).foregroundStyle(.secondary)
-                            Link("More about antennas", destination: URL(string: "https://sdrspy.com/antenna/")!).font(.caption)
+                            Link("More about antennas", destination: URL(string: "https://rabbitsdr.com/antenna/")!).font(.caption)
                         }
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)

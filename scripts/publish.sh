@@ -30,7 +30,7 @@ $here || [ -n "$(gh secret list --env release)" ] || die "GitHub has no release 
 say "Version $old → $new"
 sed -i '' "s/MARKETING_VERSION: \"$old\"/MARKETING_VERSION: \"$new\"/" project.yml
 perl -0pi -e "s/^## Unreleased\n/## Unreleased\n\n## [$new] - $(date +%F)\n/m" CHANGELOG.md
-perl -0pi -e "s|^(\[[0-9]+\.[0-9]+\.[0-9]+\]: )|[$new]: https://github.com/lgibelli/sdrspy-app/releases/tag/v$new\n\$1|m" CHANGELOG.md
+perl -0pi -e "s|^(\[[0-9]+\.[0-9]+\.[0-9]+\]: )|[$new]: https://github.com/lgibelli/rabbitsdr-app/releases/tag/v$new\n\$1|m" CHANGELOG.md
 grep -q "MARKETING_VERSION: \"$new\"" project.yml && grep -q "^## \[$new\]" CHANGELOG.md || die "could not raise the version"
 git commit -q -am "Version $new"
 git push -q origin main
@@ -55,7 +55,8 @@ fi
 cat <<EOF
 
 Still to do:
-  1. Read the draft release on GitHub and publish it. sdrspy.com's download button then gives $new.
-  2. In ~/devel/sdrspy-web, set version to '$new' in src/data/site.ts and run npm run deploy.
+  1. Read the draft release on GitHub and publish it. rabbitsdr.com's download button then gives $new.
+  2. In the website's project, set version to '$new' in src/data/site.ts and run npm run deploy.
+     With the first release called RabbitSDR, also change SDRSpy.dmg to RabbitSDR.dmg there and in README.md.
   3. In App Store Connect, give the version the number $new, pick the build there, and submit it for review.
 EOF

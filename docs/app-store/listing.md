@@ -1,4 +1,4 @@
-# SDRSpy in the Mac App Store
+# RabbitSDR in the Mac App Store
 
 What to type into App Store Connect, field by field. The limits are Apple's; the numbers in brackets are the length of the text below.
 
@@ -6,31 +6,31 @@ What to type into App Store Connect, field by field. The limits are Apple's; the
 
 | Field | Value |
 | --- | --- |
-| Name (30) | SDRSpy: SDR Radio Scanner (25) |
+| Name (30) | RabbitSDR: SDR Radio Scanner (25) |
 | Subtitle (30) | Planes, ships, satellites, ham (30) |
 | Primary category | Utilities |
 | Secondary category | Education |
 | Price | Free |
-| Copyright | 2026 The SDRSpy authors |
-| Marketing URL | https://sdrspy.com |
-| Support URL | https://sdrspy.com/support |
-| Privacy policy URL | https://sdrspy.com/privacy (text: [privacy.md](privacy.md)) |
+| Copyright | 2026 The RabbitSDR authors |
+| Marketing URL | https://rabbitsdr.com |
+| Support URL | https://rabbitsdr.com/support |
+| Privacy policy URL | https://rabbitsdr.com/privacy (text: [privacy.md](privacy.md)) |
 
-The name carries "SDR Radio Scanner" because people search for those words; the app itself stays SDRSpy. The subtitle names what people look for rather than the tagline, which goes on the screenshots and the site instead.
+The name carries "SDR Radio Scanner" because people search for those words; the app itself stays RabbitSDR. The subtitle names what people look for rather than the tagline, which goes on the screenshots and the site instead.
 
 ## Promotional text (170)
 
 Can be changed at any time without a new version.
 
-> The radio that tunes itself. Plug in a receiver, and SDRSpy finds what’s on the air around you: thermometers, planes, ships, satellites, radio amateurs, weather maps. (166)
+> The radio that tunes itself. Plug in a receiver, and RabbitSDR finds what’s on the air around you: thermometers, planes, ships, satellites, radio amateurs, weather maps. (166)
 
 ## Description (4000)
 
 Apple's search doesn't read it, but Google does, and people decide by it. So it names what they search for, in sentences.
 
-> SDRSpy is a software-defined radio (SDR) app for Mac that finds everything on the air around you by itself, and tells you in plain words what it is.
+> RabbitSDR is a software-defined radio (SDR) app for Mac that finds everything on the air around you by itself, and tells you in plain words what it is.
 >
-> Plug in an RTL-SDR or an Airspy HF+ and SDRSpy starts on its own. No rtl_tcp server, no Terminal, no tuning: it scans what the receiver can hear, finds the signals, sorts them by how far they come, and records what people say. Click a signal to listen.
+> Plug in an RTL-SDR or an Airspy HF+ and RabbitSDR starts on its own. No rtl_tcp server, no Terminal, no tuning: it scans what the receiver can hear, finds the signals, sorts them by how far they come, and records what people say. Click a signal to listen.
 >
 > What you can find, depending on your receiver and antenna:
 > • Planes around you on a map, from their ADS-B signals, received by your own antenna. A flight tracker that needs no internet.
@@ -46,10 +46,10 @@ Apple's search doesn't read it, but Google does, and people decide by it. So it 
 > • CB radio and marine VHF
 >
 > In plain words
-> For each kind of signal, SDRSpy explains what travels through the air, why it is done that way, and how the app decodes it. The diary tells what happens as it happens: a thermometer that got warmer, a plane and how far away it is, a station on the other side of the world.
+> For each kind of signal, RabbitSDR explains what travels through the air, why it is done that way, and how the app decodes it. The diary tells what happens as it happens: a thermometer that got warmer, a plane and how far away it is, a station on the other side of the world.
 >
 > It stays on your Mac
-> What you receive stays on your Mac. SDRSpy has no account and collects no data. It goes online for map pictures and, once a day, for lists that change, like the orbits of satellites. If you ask, it also looks up the planes you open, and finds the town you type. The lists and the planes have a switch in Settings, and map pictures are loaded only while a map is open.
+> What you receive stays on your Mac. RabbitSDR has no account and collects no data. It goes online for map pictures and, once a day, for lists that change, like the orbits of satellites. If you ask, it also looks up the planes you open, and finds the town you type. The lists and the planes have a switch in Settings, and map pictures are loaded only while a map is open.
 >
 > What you need
 > • An RTL-SDR with an R820T or R820T2 tuner, such as the RTL-SDR Blog V3, or an Airspy HF+. The RTL-SDR Blog V4 doesn't work yet.
@@ -57,7 +57,7 @@ Apple's search doesn't read it, but Google does, and people decide by it. So it 
 > • A Mac with Apple silicon.
 > No receiver yet? Choose Receiver, Open Demo, to try every page with made-up stations.
 >
-> SDRSpy is free and open source, under the Apache License 2.0. It is an independent project, not made or endorsed by Airspy or the makers of RTL-SDR receivers. Made by Luca Gibelli, IU1AMD.
+> RabbitSDR is free and open source, under the Apache License 2.0. It is an independent project, not made or endorsed by Airspy or the makers of RTL-SDR receivers. Made by Luca Gibelli, IU1AMD.
 >
 > The law about listening differs from country to country. In many places anyone may listen to broadcasts, radio amateurs and weather services, but not to every conversation, and some countries forbid recording or passing on what wasn’t meant for the public. Please check what applies where you are.
 
@@ -69,7 +69,7 @@ Apple's search doesn't read it, but Google does, and people decide by it. So it 
 
 Apple's search reads only the name, the subtitle and the keyword field, and it combines words from all three: "ham" in the subtitle and "radio" in the name answer a search for "ham radio". So no word appears twice, the keyword field has no spaces, and words are singular. The description, the promotional text and the reviews aren't searched.
 
-What people look for, and where SDRSpy now shows up:
+What people look for, and where RabbitSDR now shows up:
 
 | Search | Matched by |
 | --- | --- |
@@ -83,11 +83,11 @@ What people look for, and where SDRSpy now shows up:
 | morse code decoder, ft8 decoder | keywords |
 
 Left out on purpose:
-- **Police scanner**, by far the most searched radio word. SDRSpy can't receive the police (in Europe they use encrypted TETRA), and Apple removes apps whose keywords promise what they don't do. People who came for it would leave one star.
+- **Police scanner**, by far the most searched radio word. RabbitSDR can't receive the police (in Europe they use encrypted TETRA), and Apple removes apps whose keywords promise what they don't do. People who came for it would leave one star.
 - **Other companies' names** (Airspy, Flightradar24, MarineTraffic, SDR#): Apple refuses trademarks in the keyword field.
 - **Words Apple adds by itself**: "app", "free", "Mac" and the category "utilities".
 
-The competition on the Mac App Store: two SDR apps, both paid, and both need a separate rtl_tcp server running before they work. SDRSpy works when you plug in the receiver, which the description says.
+The competition on the Mac App Store: two SDR apps, both paid, and both need a separate rtl_tcp server running before they work. RabbitSDR works when you plug in the receiver, which the description says.
 
 Each language in App Store Connect has its own name, subtitle and keyword field. An Italian page (radioamatore, ricevitore, aerei, navi, onde corte) would bring in searches in Italy; the app can stay in English.
 
@@ -110,13 +110,13 @@ App Store Connect works out the age from these answers.
 
 ## App privacy ("nutrition label")
 
-Data not collected. OpenStreetMap, which serves the map pictures, sees the Mac's internet address like any website would; that is not collection by the app. Looking up planes, which is off until the user turns it on, sends only an aircraft's number and call sign to adsbdb.com, adsb.lol and Planespotters.net, to show their answer at once: nothing about the user, and nothing that SDRSpy's developer receives. A town typed in Settings goes to Apple's maps through MapKit, Apple's own framework, to find where it is; the developer receives nothing.
+Data not collected. OpenStreetMap, which serves the map pictures, sees the Mac's internet address like any website would; that is not collection by the app. Looking up planes, which is off until the user turns it on, sends only an aircraft's number and call sign to adsbdb.com, adsb.lol and Planespotters.net, to show their answer at once: nothing about the user, and nothing that RabbitSDR's developer receives. A town typed in Settings goes to Apple's maps through MapKit, Apple's own framework, to find where it is; the developer receives nothing.
 
 ## Notes for App Review
 
 > The app needs an Airspy HF+ or RTL-SDR radio receiver connected by USB. Without one, choose Receiver, Open Demo, to see every function with made-up stations. The demo needs no network and no account. At the first start, a note says that the law about listening differs from country to country and asks whether to record conversations. Listen Without Recording is the default; then no sound of a conversation is kept and nothing is transcribed. Recording can be switched on later in Settings.
 >
-> The USB entitlement is for the receiver. The serial entitlement is for a MeshCore radio, which some people connect by USB beside it. The app opens no serial port until the user chooses one. The network entitlement is for map pictures from OpenStreetMap, for lists of satellite orbits and beacons from sdrspy.com, or, when that doesn't answer, orbits from celestrak.org, and, when the user turns it on, for the type, route and photo of a plane from adsbdb.com, adsb.lol and Planespotters.net. A town typed in Settings is found with MapKit.
+> The USB entitlement is for the receiver. The serial entitlement is for a MeshCore radio, which some people connect by USB beside it. The app opens no serial port until the user chooses one. The network entitlement is for map pictures from OpenStreetMap, for lists of satellite orbits and beacons from rabbitsdr.com, or, when that doesn't answer, orbits from celestrak.org, and, when the user turns it on, for the type, route and photo of a plane from adsbdb.com, adsb.lol and Planespotters.net. A town typed in Settings is found with MapKit.
 
 ## Screenshots
 

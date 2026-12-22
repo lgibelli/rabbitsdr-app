@@ -65,7 +65,7 @@ enum RadioError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .notFound: "No receiver found. Plug in an Airspy HF+ or an RTL-SDR, or try the demo."
-        case .busy: "Another program is using the receiver. Quit it, and SDRSpy starts by itself."
+        case .busy: "Another program is using the receiver. Quit it, and RabbitSDR starts by itself."
         }
     }
 }

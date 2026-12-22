@@ -3,7 +3,7 @@
 Finds the 433/868 MHz temperature sensors around you with a USB SDR, shows which ones match
 your clock, and helps you walk towards one of them. Everything runs on this Mac.
 
-This tool came first: the project began with it, before SDRSpy could read these sensors itself. It is
+This tool came first: the project began with it, before RabbitSDR could read these sensors itself. It is
 kept here as a separate tool and is not part of the app.
 
     ./run.sh                          # live if a usable receiver is connected, else simulation

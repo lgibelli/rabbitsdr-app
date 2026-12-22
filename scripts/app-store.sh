@@ -1,7 +1,7 @@
 #!/bin/bash
 # The Mac App Store build: the same app, signed for the store and packed as an installer package.
 #
-#   scripts/app-store.sh            makes build/app-store/SDRSpy-<version>-<build>.pkg and has Apple validate it
+#   scripts/app-store.sh            makes build/app-store/RabbitSDR-<version>-<build>.pkg and has Apple validate it
 #   scripts/app-store.sh --upload   and uploads it. After processing it is in TestFlight.
 #
 # App Store Connect takes each build number once. BUILD_RUN is put after it: BUILD_RUN=2 makes 0.1.2 build 102.2.
@@ -44,7 +44,7 @@ app=$(BUILD_NUMBER=$number scripts/build.sh)
 say "Sign as $sign_app"
 # Once installed everything belongs to root, so everybody has to be able to read it.
 install -m 644 "$APP_STORE_PROFILE" "$app/Contents/embedded.provisionprofile"
-cp App/SDRSpy.entitlements "$work/store.entitlements"
+cp App/RabbitSDR.entitlements "$work/store.entitlements"
 plutil -insert 'com\.apple\.application-identifier' -string "$TEAM_ID.$APP_STORE_BUNDLE_ID" "$work/store.entitlements"
 plutil -insert 'com\.apple\.developer\.team-identifier' -string "$TEAM_ID" "$work/store.entitlements"
 xattr -cr "$app"
@@ -55,7 +55,7 @@ hidden=$(find "$app" \( -type d ! -perm -o+rx \) -o \( ! -type d ! -perm -o+r \)
 
 say "Pack, signed as $sign_pkg"
 mkdir -p build/app-store
-pkg="build/app-store/SDRSpy-$version-$number.pkg"
+pkg="build/app-store/RabbitSDR-$version-$number.pkg"
 rm -f "$pkg"
 productbuild --component "$app" /Applications --sign "$sign_pkg" "$pkg"
 pkgutil --check-signature "$pkg" | sed -n 2p

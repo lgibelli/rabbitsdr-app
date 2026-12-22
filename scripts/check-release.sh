@@ -11,7 +11,7 @@ for key in com.apple.security.app-sandbox com.apple.security.device.usb com.appl
 done
 [ "$(grep -o 'com\.apple\.security\.[a-z.-]*' <<<"$entitlements" | sort -u | wc -l | tr -d ' ')" = 4 ] || fail "unexpected entitlements: $entitlements"
 
-outside=$(otool -L "$app/Contents/MacOS/SDRSpy" | tail -n +2 | awk '{print $1}' | grep -vE '^(/System/Library|/usr/lib)/' || true)
+outside=$(otool -L "$app/Contents/MacOS/RabbitSDR" | tail -n +2 | awk '{print $1}' | grep -vE '^(/System/Library|/usr/lib)/' || true)
 [ -z "$outside" ] || fail "depends on libraries that are not part of macOS: $outside"
 
 for file in LICENSE THIRD-PARTY.txt dpdfnet8_8khz.onnx navaids.tsv satellites.json famous.json; do [ -s "$app/Contents/Resources/$file" ] || fail "missing $file"; done

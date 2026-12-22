@@ -1,4 +1,4 @@
-SDRSpy includes libraries, a neural network and data made by others:
+RabbitSDR includes libraries, a neural network and data made by others:
 
   1. libairspyhf 1.6.8, https://github.com/airspy/airspyhf
   2. ft8_lib (its decoder, without the Fourier transform), https://github.com/kgoba/ft8_lib
@@ -12,7 +12,7 @@ SDRSpy includes libraries, a neural network and data made by others:
   8. The World Magnetic Model 2025 of NOAA and the British Geological Survey,
      https://www.ncei.noaa.gov/products/world-magnetic-model
 
-They are covered by the notices below, not by the licence of SDRSpy.
+They are covered by the notices below, not by the licence of RabbitSDR.
 
 ========================================================================
 1. libairspyhf
@@ -350,7 +350,7 @@ Swift: the checks of its error correction, the pattern of its tones, its
 alphabets, the short codes of its letters, its commands and groups. The
 dictionary of words, Vendor/js8core/jsc-words.lzma, was made from JS8Core's
 jsc_list.cpp and jsc_map.cpp by scripts/js8-words.py. The decoder and the
-rest of SDRSpy's JS8 are its own.
+rest of RabbitSDR's JS8 are its own.
 
 MIT License
 
