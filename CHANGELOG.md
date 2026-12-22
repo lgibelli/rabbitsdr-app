@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.2.0] - 2026-12-22
+
 SDRSpy is now called RabbitSDR, and it has learnt a lot since 0.1.0. What matters most:
 
 - **A diary in plain words.** Now tells what happens on the air as it happens: a plane and how far away it is, a thermometer that got warmer, a station on the other side of the world.
@@ -217,4 +219,5 @@ The first version to download. It works with the Airspy HF+ and the RTL-SDR Blog
 
 - What it hears stays on the Mac. It goes online for map tiles from OpenStreetMap while a map is open, and once a day for the satellites' orbits from CelesTrak.
 
+[0.2.0]: https://github.com/lgibelli/rabbitsdr-app/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lgibelli/rabbitsdr-app/releases/tag/v0.1.0
