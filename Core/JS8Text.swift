@@ -199,7 +199,7 @@ final class JS8Words {
     private let lengths: [UInt8], text: [UInt8], starts: [Int]
 
     private init?() {
-        guard let url = Bundle(for: JS8Words.self).url(forResource: "jsc-words", withExtension: "lzma") ?? Bundle.main.url(forResource: "jsc-words", withExtension: "lzma"),
+        guard let url = BuiltIn.url("jsc-words", "lzma"),
               let packed = try? Data(contentsOf: url), let data = try? (packed as NSData).decompressed(using: .lzma) as Data, data.count > 262_144 else { return nil }
         lengths = Array(data.prefix(262_144))
         text = Array(data.dropFirst(262_144))

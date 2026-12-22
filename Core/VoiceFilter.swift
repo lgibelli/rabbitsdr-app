@@ -13,7 +13,7 @@ final class VoiceFilter {
     }
     var strength = Strength.most
 
-    private static let file: Data? = Bundle(for: VoiceFilter.self).url(forResource: "dpdfnet8_8khz", withExtension: "onnx").flatMap { try? Data(contentsOf: $0, options: .alwaysMapped) }
+    private static let file: Data? = BuiltIn.url("dpdfnet8_8khz", "onnx").flatMap { try? Data(contentsOf: $0, options: .alwaysMapped) }
     private static let size = 160, hop = 80, bins = 81, factor = 6
     /// The network answers four steps of 10 ms late.
     private static let late = 4

@@ -1,0 +1,4 @@
+module CReceivers {
+    header "CReceivers.h"
+    export *
+}
