@@ -134,14 +134,3 @@ struct MeshPage: View {
 }
 
 private extension String { var onlyFirst: String { prefix(1).uppercased() + dropFirst() } }
-
-extension MeshCore.Station {
-    var title: String { name.isEmpty ? String(id.prefix(12)) : name }
-    var sortHeard: Date { heard ?? .distantPast }
-    var sortHops: Int { hops ?? .max }
-    var sortStrength: Float { snr ?? -.infinity }
-    var way: String? { hops.map { $0 == 0 ? "directly" : "through \($0) \($0 == 1 ? "repeater" : "repeaters")" } }
-}
-extension MeshCore.Station.Kind {
-    var title: String { switch self { case .person: "Somebody’s radio"; case .repeater: "Repeater"; case .room: "Room for messages"; case .sensor: "Sensor"; case .unknown: "Station" } }
-}
