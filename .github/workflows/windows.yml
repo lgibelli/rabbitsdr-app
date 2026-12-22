@@ -48,13 +48,23 @@ jobs:
           Get-ChildItem -Recurse "$env:RUNNER_TEMP\libusb" -Include libusb.h, libusb-1.0.lib, libusb-1.0.dll | ForEach-Object FullName
       - name: What is there
         run: swift --version; "$env:SDKROOT"; "$env:LIBUSB_DIR"
-      - name: Trial
+      - name: The icon beside the clock
         run: |
-          $dll = Get-ChildItem -Recurse $env:LIBUSB_DIR -Filter libusb-1.0.dll | Where-Object FullName -match 'VS2022\\MS64' | Select-Object -First 1
-          Set-Location packaging/trial
-          swift build -c release
+          clang -Wall -Wextra -Werror -IPortable/CTray/include packaging/trial/tray.c Portable/CTray/tray.c -o tray.exe -luser32 -lshell32 -ladvapi32
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $bin = swift build -c release --show-bin-path
-          Copy-Item $dll.FullName $bin
-          & "$bin\trial.exe"
+          & ./tray.exe
           exit $LASTEXITCODE
+      - name: The installer's script
+        run: |
+          $rc = (Get-Content packaging/windows/rabbitsdr.rc -Raw).Replace('RABBIT_COMMAS', '0,2,0,0').Replace('RABBIT_TEXT', '"0.2.0"')
+          Set-Content packaging/windows/t.rc $rc -Encoding ascii
+          $rcexe = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin/*/x64/rc.exe" | Sort-Object FullName | Select-Object -Last 1
+          & $rcexe.FullName /nologo /fo t.res packaging/windows/t.rc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory app | Out-Null; Copy-Item LICENSE app/LICENSE.txt; Copy-Item tray.exe app/rabbitsdr.exe
+          & "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe" /Q /DVersion=0.2.0 "/DApp=$PWD/app" "/O$PWD" packaging/windows/rabbitsdr.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Start-Process -Wait ./RabbitSDR-0.2.0-setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES'
+          Get-ChildItem "$env:LOCALAPPDATA/Programs/RabbitSDR" | Format-Table Name, Length
+          $null = [System.Management.Automation.Language.Parser]::ParseFile("$PWD/packaging/windows/package.ps1", [ref]$null, [ref]$errors); $errors
+          if ($errors) { exit 1 }
