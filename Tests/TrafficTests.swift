@@ -78,6 +78,34 @@ final class TrafficTests: XCTestCase {
         let covered = w.tiles.reduce(0.0) { $0 + Double($1.place.intersection(CGRect(origin: .zero, size: w.size)).width * $1.place.intersection(CGRect(origin: .zero, size: w.size)).height) }
         XCTAssertEqual(covered, 500_000, accuracy: 1)
     }
+    /// Planes near Fiji, some east and some west of the date line, are neighbours and not at the two ends of the world.
+    func testTheMapGoesOnAcrossTheDateLine() {
+        func at(_ p: (Double, Double)) -> CGPoint { MapWindow.project(p.0, p.1) }
+        let fiji = [(-17.0, 178.0), (-18.5, -179.0), (-16.0, -177.5)].map(at)
+        var w = MapWindow(); w.size = .init(width: 900, height: 420); w.fit(fiji)
+        XCTAssertTrue(w.goesRound); XCTAssertGreaterThan(w.scale, 20_000, "not the whole world")
+        XCTAssertTrue(fiji.allSatisfy(w.shows)); XCTAssertLessThan(w.near(fiji[0]).x, w.near(fiji[1]).x); XCTAssertLessThan(w.near(fiji[1]).x, w.near(fiji[2]).x)
+        // The pictures cover the window from edge to edge, and all of them exist.
+        let tiles = w.tiles, n = 1 << tiles[0].tile.z
+        XCTAssertTrue(tiles.allSatisfy { (0..<n).contains($0.tile.x) && (0..<n).contains($0.tile.y) })
+        XCTAssertTrue(tiles.contains { $0.tile.x == 0 }); XCTAssertTrue(tiles.contains { $0.tile.x == n - 1 })
+        XCTAssertLessThanOrEqual(tiles.map(\.place.minX).min()!, 0); XCTAssertGreaterThanOrEqual(tiles.map(\.place.maxX).max()!, 900)
+        XCTAssertEqual(tiles.reduce(0) { $0 + $1.place.intersection(CGRect(x: 0, y: 0, width: 900, height: 420)).width * $1.place.intersection(CGRect(x: 0, y: 0, width: 900, height: 420)).height }, 900 * 420, accuracy: 5, "each spot once")
+        // A trail across it is drawn once, in one piece.
+        let trail = MapWindow.unbroken([fiji[0], fiji[1], fiji[2]])
+        XCTAssertTrue(zip(trail, trail.dropFirst()).allSatisfy { abs($0.x - $1.x) < 0.1 }); XCTAssertEqual(w.shifts(of: trail).count, 1)
+        for (p, q) in zip(trail, fiji) { XCTAssertEqual(w.at(.init(x: p.x + w.shifts(of: trail)[0], y: p.y)).x, w.near(q).x, accuracy: 0.01) }
+        // Moving on eastward goes round the world and comes back.
+        let start = w.x; w.move(-w.scale, 0); XCTAssertEqual(w.x, start, accuracy: 1e-9); XCTAssertTrue((0..<1).contains(w.x))
+    }
+    /// Stations everywhere stay on the usual map, with the date line at its edges.
+    func testTheWholeWorldStaysAsItIs() {
+        let cities = [(52.5, 13.4), (40.7, -74.0), (-33.9, 18.4), (35.7, 139.7), (-41.3, 174.8), (37.8, -122.4)].map { MapWindow.project($0.0, $0.1) }
+        var w = MapWindow(); w.size = .init(width: 900, height: 420); w.fit(cities)
+        XCTAssertTrue(cities.allSatisfy(w.shows)); XCTAssertEqual(cities.map { w.near($0).x }, cities.map { w.at($0).x }, "New York is left of Berlin, and Tokyo right of it")
+        var europe = MapWindow(); europe.size = w.size; europe.fit(Array(cities[0...0]) + [MapWindow.project(48, 2)])
+        XCTAssertEqual(europe.shifts(of: [cities[0], cities[2]]), [0]); XCTAssertEqual(europe.shifts(of: [cities[1], cities[1]]), [], "New York isn't in sight")
+    }
     func testWaysCrossTheDateLine() {
         let way = MapWindow.way((35.7, 139.7), (37.8, -122.4))          // Tokyo to San Francisco
         XCTAssertGreaterThan(way.last!.x, 1)
