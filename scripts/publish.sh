@@ -45,7 +45,7 @@ done
 gh run watch "$run" --exit-status > /dev/null || die "CI failed: gh run view $run --log-failed. Nothing was released; fix it and run scripts/release.sh and scripts/app-store.sh by hand, or start the workflow"
 
 if $here; then
-  say "The download"; scripts/release.sh --upload
+  say "The download"; scripts/release.sh; scripts/release.sh --upload
   say "The App Store build"; scripts/app-store.sh --upload
 else
   gh workflow run release.yml --ref main
@@ -57,6 +57,6 @@ cat <<EOF
 Still to do:
   1. Read the draft release on GitHub and publish it. rabbitsdr.com's download button then gives $new.
   2. In the website's project, set version to '$new' in src/data/site.ts and run npm run deploy.
-     With the first release called RabbitSDR, also change SDRSpy.dmg to RabbitSDR.dmg there and in README.md.
+     Its README says what else describes the version, under "Keeping it in step with the app".
   3. In App Store Connect, give the version the number $new, pick the build there, and submit it for review.
 EOF
