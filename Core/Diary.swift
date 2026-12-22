@@ -229,7 +229,7 @@ struct Diary {
             case .aprs, .packet:
                 let from = m.from ?? "a station"
                 guard isNews(.message, from, after: 6 * 3_600, at: now) else { continue }
-                let says = m.latitude != nil ? "says where it is" : m.to.map { "sends a message to \($0)" } ?? "sends a message"
+                let says = m.latitude != nil ? "says where \(m.thing ?? "it") is" : m.to.map { "sends a message to \($0)" } ?? "sends a message"
                 add(Entry(time: m.time, kind: .message, text: "On packet radio, \(Self.whose(from)) \(says)", details: Self.listed([Self.away(m.latitude, m.longitude), Self.short(m.text.onOneLine)]), hz: m.hz, snr: m.snr, about: from, spot: Spot(m.latitude, m.longitude)))
             case .acars:
                 let from = m.from ?? ""

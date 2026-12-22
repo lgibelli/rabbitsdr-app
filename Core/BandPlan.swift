@@ -221,6 +221,7 @@ enum BandPlan {
             .init(hz: 131_825_000, name: "Aircraft text messages (ACARS)", category: .aircraft, mode: .am, width: 3_000),
             .init(hz: 131_725_000, name: "Aircraft text messages (ACARS)", category: .aircraft, mode: .am, width: 3_000),
             .init(hz: 136_975_000, name: "Aircraft data link (VDL2)", category: .aircraft, mode: .am, width: 6_000),
+            .init(hz: 144_390_000, name: "APRS position reports in North America", category: .digital, mode: .nfm, width: 3_000),
             .init(hz: 144_800_000, name: "APRS position reports", category: .digital, mode: .nfm, width: 3_000),
             .init(hz: 145_500_000, name: "2 m FM calling", category: .ham, mode: .nfm, width: 3_000),
             .init(hz: 137_100_000, name: "Meteor weather satellite", category: .satellite, mode: .lrpt, width: 65_000),
