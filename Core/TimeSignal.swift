@@ -76,6 +76,9 @@ final class TimeSignal: Decoder {
     private(set) var state = State()
     /// The sample at which a minute begins, and which one. Counted from the first sample ever.
     private var minute: (at: Int, time: Date)?
+    /// Up to which sample the station was heard, and for how many seconds more the time is told. Tests shorten that.
+    private var sure = 0
+    var patience = 120
     private var check = ClockCheck()
 
     init(_ station: Station = .dcf77, emit: @escaping (Decoded) -> Void) { self.station = station; self.emit = emit }
@@ -113,11 +116,12 @@ final class TimeSignal: Decoder {
             usual += 0.02 * (strength * size - usual)
         }
         re.append(x * size); im.append(y * size)
-        let now = dropped + re.count
+        let now = dropped + re.count, isHeard = now - sure <= patience * Self.rate
+        // The samples go on counting the minutes, but without the station nobody sends them any more.
+        if !isHeard, state.time != nil { state.time = nil; state.minute = nil }
         if let m = minute, now >= m.at {
             let late = (now - m.at) / (60 * Self.rate)
-            state.time = m.time.addingTimeInterval(Double(late) * 60)
-            emit(.clock(state.time!))
+            if isHeard { state.time = m.time.addingTimeInterval(Double(late) * 60); emit(.clock(state.time!)) }
             minute = (m.at + (late + 1) * 60 * Self.rate, m.time.addingTimeInterval(Double(late + 1) * 60))
         }
         guard now % Self.rate == 0, re.count >= 5 * Self.rate else { return }
@@ -133,6 +137,8 @@ final class TimeSignal: Decoder {
         let rate = Self.rate
         var (level, noise) = coded ? steady() : strength()
         state.heard = (dropped + re.count) / rate
+        // Once the time is known, so is where each second drops. In the last minute all but one should; in noise half of them seem to.
+        if let m = minute, stride(from: m.at - dropped - rate, through: 0, by: -rate).lazy.filter({ $0 + 10 <= level.count }).prefix(60).filter({ vDSP.mean(level[$0..<$0 + 10]) < 0.64 }).count > 45 { sure = dropped + re.count }
 
         // Lay all seconds on top of each other. Whatever comes once a second adds up, and noise doesn't.
         let seconds = level.count / rate
@@ -283,9 +289,12 @@ final class TimeSignal: Decoder {
             if f > first { (day, first, second) = (d, f, first) } else if f > second { second = f }
         }
         guard first - second > 9, abs(zone) > 9 else { return }
+        // The minutes before would do for this also when nothing drops any more.
+        guard any.suffix(60).reduce(0, +) > 0 else { return }
 
         // Minute k of those heard ends at this sample, and the time it announced begins there.
         let begins = Self.century + Double(day) * 86_400 + Double(t) * 60 - (zone > 0 ? 7_200 : 3_600), now = dropped + re.count
+        sure = now
         state.minute!.announces = Date(timeIntervalSince1970: begins + Double(whole) * 60); state.minute!.isSummer = zone > 0
         for k in 0... {
             let at = start + ((k + 1) * 60 - o) * Self.rate

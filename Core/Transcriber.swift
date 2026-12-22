@@ -86,7 +86,8 @@ enum Transcriber {
         if jargon { return true }          // "Speedbird six two alpha, flight level one hundred" isn't much of a language
         let judge = NLLanguageRecognizer()
         judge.processString(text)
-        let code = Locale(identifier: language).language.languageCode?.identifier ?? language
+        // The judge calls Cantonese Chinese.
+        let own = Locale(identifier: language).language.languageCode?.identifier ?? language, code = own == "yue" ? "zh" : own
         return judge.languageHypotheses(withMaximum: 5).contains { $0.key.rawValue.hasPrefix(code) && $0.value > 0.3 }
     }
 

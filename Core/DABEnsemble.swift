@@ -101,7 +101,7 @@ final class EnsembleDecoder {
     }
 
     private func fig0(_ d: [UInt8]) {
-        guard d.count > 1, d[0] & 0x40 == 0 else { return }       // about another ensemble
+        guard d.count > 1, d[0] & 0xC0 == 0 else { return }       // about how it will be after the next change, or another ensemble
         let data = d[0] & 0x20 != 0
         switch d[0] & 0x1F {
         case 1:     // where each subchannel is, and how it is protected
@@ -194,8 +194,6 @@ final class PlusStream {
     private var ring: [[Float]] = []
     private var frames: [[UInt8]] = []
     private let pad = PAD()
-    /// Frames of 24 ms a superframe ends up with, after Reed-Solomon. Counted for the tests.
-    private(set) var superframes = 0, units = 0
     /// Each audio unit that arrives whole, with the header byte of its superframe.
     var onUnit: ((ArraySlice<UInt8>, UInt8) -> Void)?
 
@@ -236,7 +234,6 @@ final class PlusStream {
             if DAB.RS.repair(&c) != nil { for k in 0..<120 { all[j + s * k] = c[k] } }
         }
         guard looksRight || fired(all) else { return false }
-        superframes += 1
         let rate48 = all[2] & 0x40 != 0, sbr = all[2] & 0x20 != 0
         let count = rate48 ? (sbr ? 3 : 6) : (sbr ? 2 : 4)
         var starts = [[5, 6, 8, 11][[2, 3, 4, 6].firstIndex(of: count)!]]
@@ -251,7 +248,6 @@ final class PlusStream {
             guard a + 3 <= b, b <= 110 * s else { continue }
             let au = all[a..<b]
             guard DAB.checks(au) else { continue }
-            units += 1
             onUnit?(au.dropLast(2), all[2])
             pad.audioUnit(au.dropLast(2))
         }

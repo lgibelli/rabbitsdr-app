@@ -40,7 +40,7 @@ struct MorseReader {
     /// `audio` at 24 kHz. `tones` is where the tone can be; the one nearest to `wanted` is preferred.
     static func read(_ x: [Float], tones: ClosedRange<Double>, wanted: Double = 700) -> Morse.Reading? {
         guard let (tone, first) = words(x, tones, wanted, least: 5) else { return nil }
-        var all = first.words
+        var all = first
         // Two who talk to each other rarely send at the same speed, or on exactly the same frequency. So what is left
         // is read again by itself, close to the first one's tone: other stations further away don't belong here.
         let near = max(tones.lowerBound, tone - 80)...min(tones.upperBound, tone + 80)
@@ -48,30 +48,30 @@ struct MorseReader {
             guard depth < 4, to - from >= 4 else { return }
             let a = Int(from * rate), piece = Array(x[a..<min(x.count, Int(to * rate))])
             guard let (_, more) = words(piece, near, tone, least: 3) else { return }
-            let found = more.words.map { $0.moved(by: Double(a) / rate) }
+            let found = more.map { $0.moved(by: Double(a) / rate) }
             all += found
             fill(from, found.first!.from, depth + 1); fill(found.last!.to, to, depth + 1)
         }
         var at = 0.0
-        for w in first.words { fill(at, w.from, 1); at = w.to }
+        for w in first { fill(at, w.from, 1); at = w.to }
         fill(at, Double(x.count) / rate, 1)
         all.sort { $0.from < $1.from }
-        return Morse.Reading(speed: first.speed, words: all, length: Double(x.count) / rate)
+        return Morse.Reading(words: all)
     }
 
     /// The words in a short stretch with one clear tone, such as the call sign of a repeater. A zero alone is five dashes,
     /// so there may be more of them than in a longer text.
     static func once(_ x: [Float], tone: Double) -> [String] {
         let still = [Float](repeating: 0, count: Int(rate)), y = still + x + still
-        return read(cut(Array(y[..<(y.count / 2_400 * 2_400)]), tone), least: 4, dashes: 0.05...0.93)?.words.map(\.text) ?? []
+        return read(cut(Array(y[..<(y.count / 2_400 * 2_400)]), tone), least: 4, dashes: 0.05...0.93)?.map(\.text) ?? []
     }
 
     /// Reads the first tone in which there is Morse code, at least so many letters of it.
-    private static func words(_ audio: [Float], _ tones: ClosedRange<Double>, _ wanted: Double, least: Int) -> (Double, (speed: Int, words: [Morse.Word]))? {
+    private static func words(_ audio: [Float], _ tones: ClosedRange<Double>, _ wanted: Double, least: Int) -> (Double, [Morse.Word])? {
         guard audio.count >= Int(rate * 3) else { return nil }
         let x = Array(audio[..<(audio.count / 2_400 * 2_400)])      // the filters want whole steps
         // The filters are late by 12.5 ms.
-        for tone in candidates(x, tones, wanted) { if let r = read(cut(x, tone), least: least) { return (tone, (r.speed, r.words.map { $0.moved(by: -0.0125) })) } }
+        for tone in candidates(x, tones, wanted) { if let r = read(cut(x, tone), least: least) { return (tone, r.map { $0.moved(by: -0.0125) }) } }
         return nil
     }
 
@@ -111,13 +111,13 @@ struct MorseReader {
         var evidence: [Float] = []
     }
 
-    private static func read(_ z: IQ, least: Int, dashes: ClosedRange<Double> = 0.08...0.77) -> (speed: Int, words: [Morse.Word])? {
+    private static func read(_ z: IQ, least: Int, dashes: ClosedRange<Double> = 0.08...0.77) -> [Morse.Word]? {
         // Every speed from 8 to 45 words a minute is tried on the same sound.
         let units = (0..<14).map { 0.150 * pow(0.871, Double($0)) }
         var results = [(Float, Double, Path?)](repeating: (0, 0, nil), count: units.count)
         let lock = NSLock()
         DispatchQueue.concurrentPerform(iterations: units.count) { i in
-            let p = search(chances(z, units[i], smooth: 0.028), units[i])
+            let p = search(chances(z, units[i], smooth: 0.028))
             lock.withLock { results[i] = (p?.score ?? 0, units[i], p) }
         }
         guard let best = results.max(by: { $0.0 < $1.0 }) else { return nil }
@@ -141,7 +141,7 @@ struct MorseReader {
             if round > 0 { tone = steadied(tone, path, unit) }
             // Fading can turn the phase faster than it can be followed. Then it's better not to look at it.
             let before = stretched(path, unit / longer)
-            let both = [true, false].compactMap { search(chances(tone, longer, smooth: longer * 0.8, known: before, phase: $0), longer) }
+            let both = [true, false].compactMap { search(chances(tone, longer, smooth: longer * 0.8, known: before, phase: $0)) }
             guard let p = both.max(by: { $0.score < $1.score }) else { return nil }
             path = p; unit = longer
         }
@@ -287,7 +287,7 @@ struct MorseReader {
     private static let between = lengths(3.1, 0.3, 1.7...6), apart = lengths(7.5, 0.35, 4.5...16)
 
     /// The most likely sequence of letters, by looking at every way to fill the time with marks and pauses.
-    private static func search(_ on: [Float], _ unit: Double) -> Path? {
+    private static func search(_ on: [Float]) -> Path? {
         let n = on.count, m = nodes.count
         guard n > parts * 20 else { return nil }
         var sums = [Float](repeating: 0, count: n + 1)
@@ -387,7 +387,7 @@ struct MorseReader {
         return (spread(off(marks.filter { !$0.1 }.map(\.0)) + off(marks.filter(\.1).map(\.0))), spread(off(inner)))
     }
 
-    private static func words(_ p: Path, _ unit: Double, least: Int, _ usualDashes: ClosedRange<Double>) -> (speed: Int, words: [Morse.Word])? {
+    private static func words(_ p: Path, _ unit: Double, least: Int, _ usualDashes: ClosedRange<Double>) -> [Morse.Word]? {
         let uneven = unevenness(p), marks = p.marks.count, dashes = Double(p.marks.filter { nodes[$0.node].dash }.count) / Double(max(1, marks))
         // Other things that come and go fit Morse code here and there. Real Morse fits all the time, and even sloppy
         // hands keep their dots and dashes apart.
@@ -427,7 +427,7 @@ struct MorseReader {
         // Other sounds also make more figures than anybody sends. A long and clear text may be anything.
         guard !few && sure > 12 || simple * 2 <= known.count && known.filter(\.isLetter).count * 2 >= known.count else { return nil }
         guard letters.count < 8 || doubled * 3 <= letters.count, letters.count < 15 * out.count else { return nil }
-        return (Int((1.2 / unit).rounded()), out)
+        return out
     }
 }
 

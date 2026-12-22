@@ -84,6 +84,37 @@ final class FaxTests: XCTestCase {
         silent(noisy((0..<n).map { i in phase += 2 * .pi * (1_900 + (text[i / 480 % text.count] ? 225 : -225)) / 48_000; return Float(sin(phase)) }, 0.1), "teletype")
     }
 
+    /// Noise as it comes through a channel for voices, as strong as a tone of the strength 1.
+    private func voiceNoise(_ seconds: Double) -> [Float] {
+        let n = Int(seconds * 48_000), taps = lowpass(cutoff: 1_300, rate: 48_000, taps: 257), still = [Float](repeating: 0, count: n), re = FIR(taps)(noisy(still, 1)), im = FIR(taps)(noisy(still, 1))
+        let x = (0..<n).map { i -> Float in let a = 2 * .pi * (1_500 * Double(i) / 48_000).truncatingRemainder(dividingBy: 1); return re[i] * Float(cos(a)) - im[i] * Float(sin(a)) }
+        let level = (0.5 * Float(n) / x.reduce(0) { $0 + $1 * $1 }).squareRoot()
+        return x.map { $0 * level }
+    }
+    /// The waves or the sender have gone: after half a minute of nothing but noise the map is over, and that noise isn't part of it. The
+    /// German maps swing by 425 Hz to each side. A weak map goes on.
+    func testAMapEndsWhereOnlyNoiseFollows() throws {
+        let noise = voiceNoise(103)
+        for swing in [425.0, 400] {
+            let sound = Array(Fax.sound(lines: 160, swing: swing, pixel: map).prefix(48_000 * 103))        // 140 lines
+            var maps: [Picture] = []; let lock = NSLock(), fax = Fax(joins: false) { d in if case .picture(let p) = d, p.progress == 1 { lock.withLock { maps.append(p) } } }
+            let x = sound + noise.prefix(45 * 48_000)
+            for i in stride(from: 0, to: x.count - 479, by: 480) { fax.feed(Array(x[i..<(i + 480)]), at: Date()) }
+            XCTAssertEqual(fax.state.step, .waiting, "\(swing) Hz"); let p = try XCTUnwrap(lock.withLock { maps.first }, "\(swing) Hz")
+            XCTAssertEqual(p.height, 140, accuracy: 3, "\(swing) Hz"); XCTAssertGreaterThan(right(p), 0.96, "\(swing) Hz")
+            let weak = Fax(joins: false) { _ in }
+            for i in stride(from: 0, to: sound.count - 479, by: 480) { weak.feed((i..<(i + 480)).map { sound[$0] + ($0 < 48_000 * 34 ? 0 : 1.4 * noise[$0]) }, at: Date()) }       // 3 dB more noise than map
+            XCTAssertEqual(weak.state.step, .drawing, "\(swing) Hz, weak")
+        }
+    }
+    /// Seven pulses, one a second, without the tone that begins a map: whoever waits for the map must not wait for ever.
+    func testAFewPulsesAreNoBeginning() {
+        var phase = 0.0; let pulses = (0..<Int(7.2 * 48_000)).map { i -> Float in phase += 2 * .pi * ((Double(i) / 48_000 + 0.3).truncatingRemainder(dividingBy: 1) < 0.05 ? 2_300 : 1_500) / 48_000; return Float(sin(phase)) }
+        var steps: [Fax.State.Step] = []; let x = pulses + voiceNoise(20), fax = Fax(joins: false) { _ in }
+        for i in stride(from: 0, to: x.count - 479, by: 480) { fax.feed(Array(x[i..<(i + 480)]), at: Date()); if fax.state.step != steps.last { steps.append(fax.state.step) } }
+        XCTAssertEqual(steps, [.waiting, .beginning, .waiting])
+    }
+
     // MARK: Timetable
 
     private func utc(_ hour: Int, _ minute: Int, _ second: Int = 0) -> Date { DateComponents(calendar: .init(identifier: .gregorian), timeZone: .gmt, year: 2026, month: 12, day: 14, hour: hour, minute: minute, second: second).date! }

@@ -171,6 +171,33 @@ final class TeletypeTests: XCTestCase {
         let a = message("SD00", "MAN OVERBOARD IN POSITION 00-00N", hours: 0), b = message("SD00", "SHIP ON FIRE, CREW IN LIFEBOATS", hours: 1), again = message("SD00", "MAN OVERB_ARD IN POSITION 00-00N", hours: 2)
         XCTAssertEqual(Message.adding([again, b, a], to: []).list, [b, a])
     }
+    /// The way it was before, message by message through the whole list. It took seconds for 20,000 messages, but what it gives is right.
+    private func slowly(_ new: [Message], to old: [Message]) -> (list: [Message], added: [Message]) {
+        guard new.contains(where: \.isBulletin) else { return (new + old, new) }
+        func gaps(_ m: Message) -> Int { m.text.count { $0 == "_" } + (m.text.hasSuffix(" …") ? 10_000 : 0) }
+        var list = old, added: [Message] = []
+        for m in new.reversed() {
+            if let i = list.firstIndex(where: m.repeats) { if gaps(list[i]) <= gaps(m) { continue }; list.remove(at: i) }
+            list.insert(m, at: 0); added.insert(m, at: 0)
+        }
+        return (list, added)
+    }
+    func testRepeatedMessagesAreFoundTheSameAsBefore() {
+        var dice = Dice(seed: 1); let kinds: [Message.Kind] = [.navtex, .navtex, .teletype, .ft8], from = ["SA12", "SB12", "SD00", "SD00", "S_12", "FQEN70 EDZW 130800", nil], texts = ["BUOY ADRIFT", "BUOY ADR_FT", "BU__ ADRIFT", "BUOY ADR …", "MAN OVERBOARD IN POSITION 00-00N", "MAN OVERB_ARD IN POSITION 00-00N", ""]
+        func some(_ most: Int) -> [Message] { (0..<Int.random(in: 0...most, using: &dice)).map { _ in Message(time: Date(timeIntervalSince1970: .random(in: 0...200_000, using: &dice)), hz: 518_000, kind: kinds.randomElement(using: &dice)!, from: from.randomElement(using: &dice)!, text: texts.randomElement(using: &dice)!) } }
+        var repeated = 0, better = 0
+        for round in 0..<6_000 {
+            let old = some(30), new = some(round % 3 == 0 ? 1 : 12), a = Message.adding(new, to: old), b = slowly(new, to: old)
+            XCTAssertEqual(a.list, b.list, "round \(round)"); XCTAssertEqual(a.added, b.added, "round \(round)")
+            repeated += new.count - b.added.count; better += old.count + b.added.count - b.list.count
+        }
+        XCTAssertGreaterThan(repeated, 500, "copies left out"); XCTAssertGreaterThan(better, 500, "copies that took the place of a worse one")
+    }
+    /// All that is kept comes from the disk at once when the app opens. One bulletin among 20,000 messages took it more than six seconds.
+    func testManyMessagesAreListedAtOnce() {
+        let all = (0..<20_000).map { message("Q1ABC", "CQ Q1ABC JJ00", hours: 300 - Double($0) / 100, $0 == 9_000 ? .navtex : .ft8) }, began = Date()
+        XCTAssertEqual(Message.adding(all, to: []).list.count, 20_000); XCTAssertLessThan(Date().timeIntervalSince(began), 1.5)
+    }
     func testOtherMessagesMayRepeat() {
         let a = message("Q1ABC", "CQ Q1ABC JJ00", hours: 0, .ft8), b = message("Q1ABC", "CQ Q1ABC JJ00", hours: 0.01, .ft8)
         XCTAssertEqual(Message.adding([b], to: [a]).list, [b, a])

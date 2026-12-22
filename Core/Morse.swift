@@ -16,10 +16,7 @@ enum Morse {
     struct Letter: Equatable { var sign: Character, marks: [Mark] }
     struct Mark: Equatable { var from: Double, to: Double, isDash: Bool }
     struct Reading: Equatable {
-        var speed: Int            // words a minute
         var words: [Word]
-        /// How many seconds were read.
-        var length: Double
         var text: String { words.map(\.text).joined(separator: " ") }
     }
 

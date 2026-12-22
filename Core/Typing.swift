@@ -286,7 +286,7 @@ final class TypingReader: Decoder {
         let known = Set(bands.flatMap(\.everybody).map { ObjectIdentifier($0) }); said = said.filter { known.contains($0.key) }
     }
     /// Modes whose tune needs no explanation, because what follows gets read anyway.
-    private static let readable = Set(["BPSK31", "BPSK63", "BPSK125", "QPSK31", "QPSK63", "QPSK125", "RTTY 45", "Morse code", "SSTV"]).union(Tones.usual.joined().map(\.name)).union(Throb.formats.map(\.name)).union(MT63.widths.flatMap { w in ["S", "L"].map { "MT63-\(Int(w))\($0)" } })
+    private static let readable = Set(["BPSK31", "BPSK63", "BPSK125", "QPSK31", "QPSK63", "QPSK125", "RTTY 45", "Feld Hell", "Morse code", "SSTV"]).union(Tones.usual.joined().map(\.name)).union(Throb.formats.map(\.name)).union(MT63.widths.flatMap { w in ["S", "L"].map { "MT63-\(Int(w))\($0)" } })
 
     /// Everybody's strip of paper is kept once they stop. Until then the longest is shown as it grows.
     private func draw(_ new: [Float], isOver: Bool) {
@@ -313,7 +313,7 @@ final class TypingReader: Decoder {
     }
 
     /// What was received from a moment on, beginning with a whole piece.
-    private func since(_ start: Double) -> [Float] { sound.suffix(Int(((end - start) * Self.rate / 1_320).rounded()) * 1_320) }
+    private func since(_ start: Double) -> [Float] { sound.suffix(max(0, Int(((end - start) * Self.rate / 1_320).rounded())) * 1_320) }
 
     private func search(_ now: Date) {
         let recent = Array(sound.suffix(Int(8.8 * Self.rate))), from = end - Double(sound.count) / Self.rate

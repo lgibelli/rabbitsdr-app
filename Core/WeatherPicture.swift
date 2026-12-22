@@ -116,6 +116,8 @@ enum PictureCode {
 /// Puts the strips of one pass together.
 struct WeatherPicture {
     static let width = 1_568
+    /// Strips in one picture. The longest pass brings some 800.
+    static let most = 1_000
     /// Strips of eight lines by channel (64 and 65 visible light, 66 near infrared, 67 to 69 heat) and by the number their first packet would have.
     private var strips: [Int: [Int: [UInt8]]] = [:]
     private var last: Int?
@@ -148,7 +150,7 @@ struct WeatherPicture {
             let phases = Dictionary(grouping: s.keys) { (($0 - first) % step + step) % step }, usual = phases.max { $0.value.count < $1.value.count }!
             for k in usual.value { numbered[c, default: [:]][Int((Double(k - first - usual.key) / Double(step)).rounded())] = s[k] }
         }
-        let all = numbered.values.flatMap(\.keys), from = all.min()!, rows = min(all.max()! - from + 1, 1_000)
+        let all = numbered.values.flatMap(\.keys), from = all.min()!, rows = min(all.max()! - from + 1, Self.most)
         return (rows * 8, numbered.mapValues { s in
             var out = [UInt8](repeating: 0, count: rows * 8 * Self.width)
             for (k, v) in s where k - from < rows { out.replaceSubrange((k - from) * 8 * Self.width..<(k - from + 1) * 8 * Self.width, with: v) }
