@@ -11,7 +11,7 @@ struct SDRSpyApp: App {
     @State private var model = AppModel()
     var body: some Scene {
         Window("SDRSpy", id: "main") {
-            ContentView().environment(model).frame(minWidth: 1_060, minHeight: 700)
+            ContentView().environment(model)
                 .alert("Storage error", isPresented: Binding(get: { model.storageError != nil }, set: { if !$0 { model.storageError = nil } })) {
                     Button("OK") { model.storageError = nil }
                 } message: { Text(model.storageError ?? "") }

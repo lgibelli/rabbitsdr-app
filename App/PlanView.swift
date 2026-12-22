@@ -21,7 +21,7 @@ struct TurnBar: View {
                     }
                 }
                 .frame(height: 8).clipShape(.capsule)
-                HStack { Text(whole > 570 ? "ten minutes ago" : "\(length(whole)) ago"); Spacer(); Text("now") }.font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 0) { Text(whole > 570 ? "ten minutes ago" : "\(length(whole)) ago"); Spacer(minLength: 4); Text("now") }.lineLimit(1).font(.caption).foregroundStyle(.secondary)
             }
         }
         .accessibilityElement().accessibilityLabel("How the last minutes were shared").accessibilityValue(shares)

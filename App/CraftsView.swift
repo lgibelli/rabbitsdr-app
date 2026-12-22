@@ -3,6 +3,7 @@ import SwiftUI
 /// Planes or ships around here, on a map and as a list. Planes can also be replayed as they flew.
 struct CraftsView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.isTight) private var isTight
     let kind: Craft.Traffic
     @State private var chosen: String?
     @State private var remote = WorldMap.Remote()
@@ -137,8 +138,10 @@ struct CraftsView: View {
                     if isQuiet(c) { Text("Last seen \(ago(c.lastSeen, at: now))") }
                 }
                 .foregroundStyle(ink(c))
+            }.width(min: 90)
+            if !isTight {
+                TableColumn("Kind", value: \.sortType) { c in Text(c.type ?? (c.kind == .mark ? "Buoy or station on land" : "")).foregroundStyle(.secondary) }.width(min: 80, ideal: 130)
             }
-            TableColumn("Kind", value: \.sortType) { c in Text(c.type ?? (c.kind == .mark ? "Buoy or station on land" : "")).foregroundStyle(.secondary) }.width(min: 80, ideal: 130)
             if kind == .planes {
                 TableColumn("Height", value: \.sortHeight) { c in Text(c.isOnGround ? "On the ground" : c.height.map { "\(Int($0).formatted()) m" } ?? "").monospacedDigit().help(c.height.map { "\(Int(($0 / 0.3048 / 25).rounded()) * 25) feet" } ?? "").foregroundStyle(ink(c)) }.width(min: 70, ideal: 90)
             } else {
@@ -146,9 +149,12 @@ struct CraftsView: View {
             }
             TableColumn("Distance", value: \.sortDistance) { c in Text(c.away.map { kilometres($0.distance) } ?? "").monospacedDigit().help(c.away.map { "To the \(Compass.name($0.direction)) of \(model.harbour?.name ?? "you")" } ?? (c.isLost ? "It says it doesn’t know where it is." : "It hasn’t said where it is.")).foregroundStyle(ink(c)) }.width(min: 65, ideal: 80)
             TableColumn("Speed", value: \.sortSpeed) { c in Text(c.speed.map { kind == .planes ? "\(Int($0)) km/h" : String(format: "%.1f knots", $0 / 1.852) } ?? "").monospacedDigit().foregroundStyle(ink(c)) }.width(min: 70, ideal: 90)
-            TableColumn("Direction") { c in Text(c.course.map(Compass.name) ?? "").foregroundStyle(ink(c)) }.width(min: 70, ideal: 90)
-            TableColumn("Strength", value: \.snr) { c in Text("\(Int(c.snr)) dB").monospacedDigit().foregroundStyle(ink(c)) }.width(min: 60, ideal: 70)
+            if !isTight {
+                TableColumn("Direction") { c in Text(c.course.map(Compass.name) ?? "").foregroundStyle(ink(c)) }.width(min: 70, ideal: 90)
+                TableColumn("Strength", value: \.snr) { c in Text("\(Int(c.snr)) dB").monospacedDigit().foregroundStyle(ink(c)) }.width(min: 60, ideal: 70)
+            }
         }
+        .id(isTight)
     }
 }
 

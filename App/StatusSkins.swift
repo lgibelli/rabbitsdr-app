@@ -11,6 +11,8 @@ enum StatusSkin: String, CaseIterable, Identifiable {
 /// The plain one: what the receiver does, with the frequency in segments and a signal meter beside it.
 struct PlainStatus: View {
     @Environment(AppModel.self) private var model
+    /// Fewer words, where the toolbar has no room for more.
+    var isShort = false
     var body: some View {
         HStack(spacing: 8) {
             ReceiverModeBadge(mode: model.mode, showsTuned: false)
@@ -20,7 +22,7 @@ struct PlainStatus: View {
                     .font(.caption).foregroundStyle(.secondary).fixedSize()
             }
             SignalBars(snr: model.meter, width: 3, height: 12)
-            Text(model.modeDetail).lineLimit(1).monospacedDigit().frame(width: 290, alignment: .leading)
+            Text(model.modeDetail).lineLimit(1).monospacedDigit().frame(width: isShort ? 220 : 290, alignment: .leading)
         }
         .padding(.horizontal, 6)
     }
@@ -31,6 +33,7 @@ struct PlainStatus: View {
 struct RadioDisplay: View {
     enum Look { case amber, glow }
     let look: Look
+    var isShort = false
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -58,7 +61,7 @@ struct RadioDisplay: View {
                 SignalBars(snr: model.meter, width: 4, height: 8, rising: false, ink: ink, hot: amber ? ink : Color(red: 1, green: 0.69, blue: 0.36))
             }
             Rectangle().fill(ink.opacity(0.15)).frame(width: 1).padding(.vertical, 5)
-            DotMatrixText(text: model.displayText, columns: 18, ink: ink)
+            DotMatrixText(text: model.displayText, columns: isShort ? 15 : 18, ink: ink)
         }
         .shadow(color: amber ? .clear : ink.opacity(0.6), radius: amber ? 0 : 2.5)
         .padding(.horizontal, 10)

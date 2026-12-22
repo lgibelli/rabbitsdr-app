@@ -10,6 +10,8 @@ struct SatellitePage: View {
     @AppStorage("satellitesPart") private var part = Part.sky
     @State private var chosen: Int?
     @State private var show: GlobeView.Show?
+    /// No room for the list beside the globe: it goes below.
+    @State private var stacks = false
 
     private var words: (String, HowItWorks) {
         switch part {
@@ -26,14 +28,15 @@ struct SatellitePage: View {
             Divider()
             switch part {
             case .sky:
-                HStack(spacing: 0) {
+                (stacks ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))) {
                     GlobeView(sky: model.sky, place: model.place, onlyUp: onlyUp, chosen: $chosen, show: $show)
                         .overlay(alignment: .bottomLeading) { credit }
-                        .frame(minWidth: 260, maxWidth: .infinity)
+                        .frame(minWidth: 260, maxWidth: .infinity, minHeight: 120, maxHeight: .infinity)
                     Divider()
-                    SkyList(onlyUp: $onlyUp, chosen: $chosen, show: $show).frame(minWidth: 280, idealWidth: 400, maxWidth: 400)
+                    SkyList(onlyUp: $onlyUp, chosen: $chosen, show: $show).frame(minWidth: 280, idealWidth: 400, maxWidth: stacks ? .infinity : 400, minHeight: 120)
                 }
-                .frame(minHeight: 250, maxHeight: .infinity)
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 250, maxHeight: .infinity)
+                .onGeometryChange(for: Bool.self) { $0.size.width < 560 } action: { stacks = $0 }
                 Divider()
                 PassesView { p in
                     guard let f = model.sky.first(where: { $0.satellite.name == p.satellite }) else { return }

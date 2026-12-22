@@ -5,6 +5,7 @@ import SwiftUI
 struct ControlStrip: View {
     @Environment(AppModel.self) private var model
     @State private var asksToRecord = false
+    @State private var width: CGFloat = 1_000
 
     enum Way: String, CaseIterable, Identifiable {
         case scan = "Scan", bookmarks = "Bookmarks", live = "Live"
@@ -17,13 +18,13 @@ struct ControlStrip: View {
 
     var body: some View {
         if model.running {
-            let way = way
+            let way = way, below = goesBelow(way)
             VStack(spacing: 0) {
-                HStack(alignment: way == .scan ? .center : .top, spacing: 16) {
+                (below ? AnyLayout(VStackLayout(alignment: .leading, spacing: 9)) : AnyLayout(HStackLayout(alignment: way == .scan ? .center : .top, spacing: 16))) {
                     switcher(way).frame(width: 228)
                     Group {
                         switch way {
-                        case .live: LiveTuner()
+                        case .live: LiveTuner(isNarrow: width < 640)
                         case .bookmarks: MarkChips()
                         case .scan: ScanLine()
                         }
@@ -31,6 +32,8 @@ struct ControlStrip: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.horizontal, 14).padding(.vertical, 9)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
                 .background { ZStack { Rectangle().fill(.background); if way == .live { Rectangle().fill(Color.red.opacity(0.08)) } } }
                 Divider()
             }
@@ -41,6 +44,15 @@ struct ControlStrip: View {
         }
     }
 
+    /// Where the page is narrow, what belongs to the key that is on goes below the keys. While it scans there is little to say,
+    /// unless it waits for something: then that, and the way out of it, need the room.
+    private func goesBelow(_ way: Way) -> Bool {
+        switch way {
+        case .live: width < 880
+        case .bookmarks: width < 620
+        case .scan: width < 620 && (model.paused || model.focus != nil)
+        }
+    }
     private var way: Way { model.playing == .live ? .live : model.scansMarks ? .bookmarks : .scan }
     private var talkMarks: Int { model.marks.count { model.receiver.covers($0) } }
 
@@ -100,22 +112,32 @@ struct ControlStrip: View {
 private struct ScanLine: View {
     @Environment(AppModel.self) private var model
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 12) {
             ReceiverMenu()
-            if !model.turns.isEmpty { TurnBar().frame(minWidth: 140, maxWidth: 300) }
-            Group {
-                if model.paused { Text("Paused. Resume lets the receiver go on from where it was.") }
-                else if let focus = model.focus {
-                    HStack(spacing: 10) {
-                        Text("It stays with \(focus.noun). The others wait.")
-                        Button("Take Turns") { model.takeTurns() }.controlSize(.small)
-                    }
-                } else { Text("It takes turns between what is lit in the sidebar.") }
+            // Where room is short, the bar gives way to what the receiver waits for, and otherwise the words to the bar.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 16) { if !model.turns.isEmpty { bar }; words.layoutPriority(waits ? 1 : 0) }
+                if waits { words } else if !model.turns.isEmpty { bar }
+                Color.clear.frame(height: 1)
             }
-            .font(.callout).foregroundStyle(.secondary).lineLimit(2)
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
             InfoButton(about: .plan)
         }
+    }
+    private var waits: Bool { model.paused || model.focus != nil }
+    private var bar: some View { TurnBar().frame(minWidth: 104, idealWidth: 104, maxWidth: 300) }
+    private var words: some View {
+        Group {
+            if model.paused { Text("Paused. Resume lets the receiver go on from where it was.") }
+            else if let focus = model.focus {
+                HStack(spacing: 10) {
+                    Text("It stays with \(focus.noun). The others wait.")
+                    Button("Take Turns") { model.takeTurns() }.controlSize(.small).fixedSize()
+                }
+            } else { Text("It takes turns between what is lit in the sidebar.") }
+        }
+        .font(.callout).foregroundStyle(.secondary).lineLimit(2)
+        .frame(minWidth: 0, idealWidth: waits ? 220 : 170, maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -177,44 +199,17 @@ private struct MarkChips: View {
 /// Where it's tuned while somebody listens live. The frequency can be typed over to go elsewhere.
 private struct LiveTuner: View {
     @Environment(AppModel.self) private var model
+    /// On two lines: where it's tuned, and below that what is heard there.
+    let isNarrow: Bool
     @State private var typed = ""
     @FocusState private var typing: Bool
 
     var body: some View {
         if let s = model.current {
             VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .center, spacing: 12) {
-                    HStack(spacing: 4) {
-                        TextField("MHz", text: $typed).font(.title2.weight(.semibold).monospacedDigit()).textFieldStyle(.plain).lineLimit(1).frame(width: 112)
-                            .focused($typing)
-                            .onSubmit { tune(s) }
-                            .help("Type a frequency in MHz and press Return. The \(model.receiver.rawValue) hears " + model.receiver.coverage.map { String(format: "%g to %g", $0.lowerBound / 1e6, $0.upperBound / 1e6) }.joined(separator: " and ") + " MHz.")
-                            .accessibilityLabel("Frequency in MHz")
-                        Text("MHz").foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .fixedSize()
-                    .background(.background, in: .rect(cornerRadius: 7))
-                    .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(typing ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.red.opacity(0.3))) }
-                    // A station of a DAB block is not tuned to: the whole block comes in, and the station is picked from it.
-                    if !s.isDABStation { tuning(s) }
-                    // Where room is short, the name gives way first. The meter and the way back keep their size.
-                    VStack(alignment: .leading, spacing: 1) {
-                        if s.isDABStation {
-                            Text(s.station ?? "A DAB station").fontWeight(.semibold).lineLimit(1)
-                            Text(s.text ?? [s.title, s.ensemble?.name].compactMap { $0 }.joined(separator: ", ")).font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                        } else {
-                            Text(s.isByHand || s.title.isEmpty ? "Tuned by hand" : s.title).fontWeight(.semibold).lineLimit(1)
-                            if !s.band.isEmpty { Text(s.band).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
-                        }
-                    }
-                    .frame(minWidth: 40, alignment: .leading).layoutPriority(-1)
-                    Meter(snr: model.level.snr, open: model.level.open).fixedSize()
-                    Spacer(minLength: 8)
-                    ViewThatFits(in: .horizontal) {
-                        back.labelStyle(.titleAndIcon)
-                        back.labelStyle(.iconOnly)
-                    }
+                (isNarrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .center, spacing: 12))) {
+                    HStack(alignment: .center, spacing: 12) { place(s) }
+                    HStack(alignment: .center, spacing: 12) { heard(s) }
                 }
                 Text("Nothing else is received while you listen: no planes, ships, voices, messages or sensors. It stays here until you go back to scanning" + (model.longLive == .stay || model.staysLiveToday ? "." : model.longLive == .goBack ? ", or for five minutes at most." : ", or asks after five minutes."))
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -225,6 +220,43 @@ private struct LiveTuner: View {
         }
     }
 
+    /// Where it's tuned, to be typed over, and how it's heard.
+    @ViewBuilder private func place(_ s: Signal) -> some View {
+        HStack(spacing: 4) {
+            TextField("MHz", text: $typed).font(.title2.weight(.semibold).monospacedDigit()).textFieldStyle(.plain).lineLimit(1).frame(width: 112)
+                .focused($typing)
+                .onSubmit { tune(s) }
+                .help("Type a frequency in MHz and press Return. The \(model.receiver.rawValue) hears " + model.receiver.coverage.map { String(format: "%g to %g", $0.lowerBound / 1e6, $0.upperBound / 1e6) }.joined(separator: " and ") + " MHz.")
+                .accessibilityLabel("Frequency in MHz")
+            Text("MHz").foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 8).padding(.vertical, 3)
+        .fixedSize()
+        .background(.background, in: .rect(cornerRadius: 7))
+        .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(typing ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.red.opacity(0.3))) }
+        // A station of a DAB block is not tuned to: the whole block comes in, and the station is picked from it.
+        if !s.isDABStation { tuning(s) }
+    }
+    /// What is there, how strong it is, and the way back.
+    @ViewBuilder private func heard(_ s: Signal) -> some View {
+        // Where room is short, the name gives way first. The meter and the way back keep their size.
+        VStack(alignment: .leading, spacing: 1) {
+            if s.isDABStation {
+                Text(s.station ?? "A DAB station").fontWeight(.semibold).lineLimit(1)
+                Text(s.text ?? [s.title, s.ensemble?.name].compactMap { $0 }.joined(separator: ", ")).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+            } else {
+                Text(s.isByHand || s.title.isEmpty ? "Tuned by hand" : s.title).fontWeight(.semibold).lineLimit(1)
+                if !s.band.isEmpty { Text(s.band).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
+            }
+        }
+        .frame(minWidth: 40, alignment: .leading).layoutPriority(-1)
+        Meter(snr: model.level.snr, open: model.level.open).fixedSize()
+        Spacer(minLength: 8)
+        ViewThatFits(in: .horizontal) {
+            back.labelStyle(.titleAndIcon)
+            back.labelStyle(.iconOnly)
+        }
+    }
     private var back: some View {
         Button("Back to Scanning", systemImage: "antenna.radiowaves.left.and.right") { model.stopPlaying() }
             .buttonStyle(.borderedProminent).fixedSize().help("Stop listening live. The receiver goes on scanning by itself.")

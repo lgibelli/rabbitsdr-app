@@ -4,32 +4,42 @@ struct ContentView: View {
     @Environment(AppModel.self) private var model
     @State private var livesWithoutWarning = false
     @AppStorage("statusSkin") private var skin = StatusSkin.plain
+    /// How wide the window is, and how much of it the sidebar takes.
+    @State private var width: CGFloat = 1_280
+    @State private var left: CGFloat = 262
+
+    /// The narrowest each column gets. Together they fit the narrowest window, or both sides of it would be cut off.
+    private enum Least { static let window: CGFloat = 1_060, sidebar: CGFloat = 250, page: CGFloat = 440, detail: CGFloat = 360 }
+    /// As the window gets narrower, first the columns beside the page give back what they have to spare, then the page gives way.
+    private var widestSidebar: CGFloat { min(max(width - Least.page - Least.detail, Least.sidebar), 400) }
+    private var widestDetail: CGFloat { min(max(width - left - 520, Least.detail), 720) }
 
     var body: some View {
         @Bindable var model = model
         NavigationSplitView {
-            Sidebar().navigationSplitViewColumnWidth(min: 250, ideal: 262)
+            Sidebar().navigationSplitViewColumnWidth(min: Least.sidebar, ideal: min(262, widestSidebar), max: widestSidebar)
         } detail: {
             VStack(spacing: 0) {
                 ControlStrip()
                 if model.isDemo { DemoBar() }
                 if !model.running, !model.signals.isEmpty { notice(offReason, "Start") { model.start() } }
-                VStack(spacing: 0) { page }.frame(maxWidth: .infinity).measuresWidth()
+                VStack(spacing: 0) { page }.frame(minWidth: 0, maxWidth: .infinity, alignment: .leading).measuresWidth()
             }
             // Should a page ever need more than there is, the rest of the window stays where it is.
-            .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+            .frame(minWidth: Least.page, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { left = $0 }
             .inspector(isPresented: Binding { model.picked != nil } set: { if !$0 { model.pick(nil) } }) {
                 Group { if let s = model.picked { DetailView(signal: s) } else { Color.clear } }
-                    .frame(minHeight: 0, maxHeight: .infinity, alignment: .top).inspectorColumnWidth(min: 360, ideal: 400, max: 720)
+                    .frame(minHeight: 0, maxHeight: .infinity, alignment: .top).inspectorColumnWidth(min: Least.detail, ideal: min(400, widestDetail), max: widestDetail)
             }
             .navigationTitle(model.isDemo ? "SDRSpy Demo" : "SDRSpy").toolbar(removing: .title)     // the room is for what the receiver does
             .toolbar {
                 // A radio has its display in the middle, in a frame of its own.
                 if skin == .plain {
-                    ToolbarItem(placement: .navigation) { StatusLine() }
+                    ToolbarItem(placement: .navigation) { StatusLine(isShort: width - left < 850) }
                 } else {
                     ToolbarSpacer(.flexible)
-                    ToolbarItem { StatusLine() }.sharedBackgroundVisibility(.hidden)
+                    ToolbarItem { StatusLine(isShort: width - left < 850) }.sharedBackgroundVisibility(.hidden)
                 }
                 ToolbarSpacer(.flexible)
                 ToolbarItem {
@@ -45,6 +55,8 @@ struct ContentView: View {
             }
             .searchable(text: $model.query, prompt: "Name, band or frequency")
         }
+        .frame(minWidth: Least.window, maxWidth: .infinity, minHeight: 700, maxHeight: .infinity, alignment: .topLeading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // Until a choice is made nothing is recorded, and the question comes back at the next start.
         .sheet(isPresented: Binding { !model.isDemo && model.recordingChoice == nil } set: { _ in }) { LawNotice { model.chooseRecording($0) } }
         // Listening live stops everything else, which isn't obvious the first time.
@@ -130,6 +142,7 @@ private struct LawNotice: View {
 /// It looks as chosen in Settings: plain, or like the display of a radio.
 private struct StatusLine: View {
     @Environment(AppModel.self) private var model
+    let isShort: Bool
     @AppStorage("statusSkin") private var skin = StatusSkin.plain
     @AppStorage("rabbit") private var showsRabbit = true
     var body: some View {
@@ -143,9 +156,9 @@ private struct StatusLine: View {
             }
             Group {
                 switch skin {
-                case .plain: PlainStatus()
-                case .amber: RadioDisplay(look: .amber)
-                case .glow: RadioDisplay(look: .glow)
+                case .plain: PlainStatus(isShort: isShort)
+                case .amber: RadioDisplay(look: .amber, isShort: isShort)
+                case .glow: RadioDisplay(look: .glow, isShort: isShort)
                 }
             }
             .help(model.modeDetail).accessibilityElement(children: .combine)
