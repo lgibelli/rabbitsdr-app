@@ -44,16 +44,16 @@ jobs:
           if [ "$PART" = rest ]; then flag=-skip-testing; classes="${parts[*]}"; else flag=-only-testing; classes="${parts[$((PART - 1))]}"; fi
           args=(); for c in $classes; do args+=("$flag:CoreTests/$c"); done
           echo "${args[*]}"
-          xcodebuild -project SDRSpy.xcodeproj -scheme SDRSpy -derivedDataPath build test "${args[@]}" | tee test.log | grep -E "error:|warning: unre|Test Case.*(passed|failed)|Executed|TEST"
+          xcodebuild -project RabbitSDR.xcodeproj -scheme RabbitSDR -derivedDataPath build test "${args[@]}" | tee test.log | grep -E "error:|warning: unre|Test Case.*(passed|failed)|Executed|TEST"
       - name: Build the release version
         if: matrix.part == 'rest'
         run: |
           scripts/build.sh
-          ditto -c -k --keepParent build/Build/Products/Release/SDRSpy.app SDRSpy.zip
+          ditto -c -k --keepParent build/Build/Products/Release/RabbitSDR.app RabbitSDR.zip
       - uses: actions/upload-artifact@v7
         if: matrix.part == 'rest'
         with:
-          name: SDRSpy
-          path: SDRSpy.zip
+          name: RabbitSDR
+          path: RabbitSDR.zip
           retention-days: 14
           if-no-files-found: error

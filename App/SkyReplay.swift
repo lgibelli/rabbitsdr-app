@@ -195,7 +195,7 @@ struct SkyReplayBar: View {
     private var explanation: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("How the replay works").font(.headline)
-            Text("While the receiver takes planes, SDRSpy writes down where each one is: every 30 seconds while it flies straight on, every 8 while it turns, climbs or descends. That is kept for a month, on this Mac only. A plane needs 36 bytes for each point, so even a busy month fits in some hundred megabytes.")
+            Text("While the receiver takes planes, RabbitSDR writes down where each one is: every 30 seconds while it flies straight on, every 8 while it turns, climbs or descends. That is kept for a month, on this Mac only. A plane needs 36 bytes for each point, so even a busy month fits in some hundred megabytes.")
             Text("The replay draws each plane on the straight line between two points, which is where it flew. At 10×, ten seconds of the past go by in a second.")
             Text("The bars show how many planes were heard in each minute. Where there are none, the receiver was doing something else or nobody flew within reach, and the replay jumps to the next plane.")
             Text("As in Live, a plane is grey once it hasn’t sent anything for five minutes. That is usually because it has gone below the horizon, as seen from your antenna.")

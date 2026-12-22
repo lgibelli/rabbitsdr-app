@@ -171,7 +171,7 @@ private struct OnlineSettings: View {
             Section {
                 Toggle("Get fresh lists once a day", isOn: $model.getsLists)
             } header: { Text("Satellites, beacons and famous signals") } footer: {
-                Text("The orbits of satellites change from day to day, and other lists now and then: which satellites work, where the beacons for aircraft are, and when famous stations are on the air. The app gets them from sdrspy.com, or the orbits from celestrak.org if that doesn’t answer. It sends nothing about you or what you receive. New beacons count from the next start on.")
+                Text("The orbits of satellites change from day to day, and other lists now and then: which satellites work, where the beacons for aircraft are, and when famous stations are on the air. The app gets them from rabbitsdr.com, or the orbits from celestrak.org if that doesn’t answer. It sends nothing about you or what you receive. New beacons count from the next start on.")
             }
         }
         .settingsPane(height: 470)

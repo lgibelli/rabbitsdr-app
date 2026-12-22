@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- What Apple asks every app to declare. SDRSpy collects nothing and tracks nobody; these are the system
+<!-- What Apple asks every app to declare. RabbitSDR collects nothing and tracks nobody; these are the system
      functions it uses that could otherwise be used to recognise a Mac, and why it uses them. -->
 <plist version="1.0">
 <dict>

@@ -7,7 +7,7 @@ final class DemoMesh: MeshWire {
     struct Node {
         let name: String, kind: MeshCore.Station.Kind, place: (Double, Double)?, hops: Int, snr: Float, rssi: Int
         /// Made from the name, so that it's the same at every start.
-        var key: Curve25519.Signing.PrivateKey { try! .init(rawRepresentation: Data(SHA256.hash(data: Data("SDRSpy demo \(name)".utf8)))) }
+        var key: Curve25519.Signing.PrivateKey { try! .init(rawRepresentation: Data(SHA256.hash(data: Data("RabbitSDR demo \(name)".utf8)))) }
         var number: [UInt8] { Array(key.publicKey.rawRepresentation) }
     }
     static let nodes: [Node] = [
@@ -29,7 +29,7 @@ final class DemoMesh: MeshWire {
     private static func time(_ d: Date) -> [UInt8] { four(UInt32(d.timeIntervalSince1970)) }
     private static func quarter(_ snr: Float) -> UInt8 { UInt8(bitPattern: Int8(snr * 4)) }
 
-    static let hello = join([5, 1, 14, 22], Node(name: "SDRSpy demo", kind: .person, place: nil, hops: 0, snr: 0, rssi: 0).number, place((25.05, -77.35)), [0, 0, 0, 0], four(869_618), four(62_500), [8, 8], Array("Beach Chair".utf8))
+    static let hello = join([5, 1, 14, 22], Node(name: "RabbitSDR demo", kind: .person, place: nil, hops: 0, snr: 0, rssi: 0).number, place((25.05, -77.35)), [0, 0, 0, 0], four(869_618), four(62_500), [8, 8], Array("Beach Chair".utf8))
     static let about = join([13, 10, 175, 8], four(0), text("1 Apr 2026", 12), text("Made-up radio", 40), text("v1.14.0", 20), [0, 0])
     static func channel(_ n: Int) -> [UInt8] { join([18, UInt8(n)], text(channels.indices.contains(n) ? channels[n] : "", 32), [UInt8](repeating: 7, count: 16)) }
     static func contact(_ n: Node, at t: Date, code: UInt8 = 3) -> [UInt8] {

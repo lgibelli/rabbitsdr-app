@@ -1,12 +1,12 @@
 import Foundation
 
-/// Lists that change between two versions of the app. sdrspy.com has the newest ones, and the app asks once a day.
+/// Lists that change between two versions of the app. rabbitsdr.com has the newest ones, and the app asks once a day.
 /// It comes with a copy of each, for a Mac that has never been online.
 enum FreshList: String, CaseIterable {
     case satellites = "satellites.json", orbits = "orbits.json", beacons = "navaids.tsv", famous = "famous.json"
 
     /// The number is the format. Lists that an older app couldn't read get a new one.
-    var address: URL { URL(string: "https://sdrspy.com/data/1/\(rawValue)")! }
+    var address: URL { URL(string: "https://rabbitsdr.com/data/1/\(rawValue)")! }
     /// Where the lists are kept that were loaded. Set once, before anything reads them.
     static var folder: URL?
     var saved: URL? { Self.folder?.appending(path: rawValue) }

@@ -49,7 +49,7 @@ def call(what, query=None, body=None):
 create = "--create" in sys.argv[1:]
 ids = [b for b in call("bundleIds", {"filter[identifier]": bundle}) if b["attributes"]["identifier"] == bundle]
 if not ids and create:
-    ids = [call("bundleIds", body={"data": {"type": "bundleIds", "attributes": {"identifier": bundle, "name": "SDRSpy", "platform": "MAC_OS"}}})]
+    ids = [call("bundleIds", body={"data": {"type": "bundleIds", "attributes": {"identifier": bundle, "name": "RabbitSDR", "platform": "MAC_OS"}}})]
 print("bundle id", bundle + ":", "registered" if ids else "not registered")
 
 # The certificates of this kind whose private key is in the keychain.
@@ -60,7 +60,7 @@ certs = [c for c in call("certificates", {"filter[certificateType]": "DISTRIBUTI
 print("Apple Distribution certificate in the keychain:", certs[0]["attributes"]["name"] if certs else "none")
 
 if ids and certs and create and not os.path.exists(profile):
-    made = call("profiles", body={"data": {"type": "profiles", "attributes": {"name": "SDRSpy Mac App Store", "profileType": "MAC_APP_STORE"},
+    made = call("profiles", body={"data": {"type": "profiles", "attributes": {"name": "RabbitSDR Mac App Store", "profileType": "MAC_APP_STORE"},
                                            "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": ids[0]["id"]}},
                                                              "certificates": {"data": [{"type": "certificates", "id": c["id"]} for c in certs]}}}})
     os.makedirs(os.path.dirname(profile), exist_ok=True)

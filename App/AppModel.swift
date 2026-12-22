@@ -252,7 +252,7 @@ final class AppModel {
     private var scanner: Scanner?
     private var session = 0
     private var lastSave = Date()
-    private let home = URL.applicationSupportDirectory.appending(path: "SDRSpy")
+    private let home = URL.applicationSupportDirectory.appending(path: "RabbitSDR")
     private var loops: LoopStore
     private var store: RecordingStore
     private var mail: MessageStore
@@ -1124,7 +1124,7 @@ final class AppModel {
     /// Those heard within the last minutes. The diary keeps a line for each, and the archive where planes were.
     private(set) var crafts: [Craft] = []
     /// Where planes were in the last month, for the replay. The demo's is in memory and makes up its past.
-    private(set) var planeArchive = PlaneArchive(folder: URL.applicationSupportDirectory.appending(path: "SDRSpy/Planes"))
+    private(set) var planeArchive = PlaneArchive(folder: URL.applicationSupportDirectory.appending(path: "RabbitSDR/Planes"))
     func crafts(_ t: Craft.Traffic) -> [Craft] { crafts.filter { ($0.kind == .plane) == (t == .planes) } }
     /// Planes stay in their list for an hour, greyed once nothing was heard of them for five minutes: they have flown on.
     static let planesKept = 3_600.0, planeQuiet = 300.0

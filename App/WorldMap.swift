@@ -308,7 +308,7 @@ struct WorldMap: NSViewRepresentable {
 }
 
 /// Says who asks, wherever the app goes online.
-let userAgent = "SDRSpy/\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0") (+https://sdrspy.com)"
+let userAgent = "RabbitSDR/\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0") (+https://rabbitsdr.com)"
 
 extension URLSessionConfiguration {
     /// Says which app asks and nothing more: not which languages this Mac speaks, and it takes no cookies.
@@ -326,7 +326,7 @@ final class Tiles {
         c.urlCache = URLCache(memoryCapacity: 32 << 20, diskCapacity: 300 << 20, directory: URL.cachesDirectory.appending(path: "Map"))
         return URLSession(configuration: c)
     }()
-    /// Can be changed without a new version: defaults write it.salamacchine.sdrspy tiles "https://…/{z}/{x}/{y}.png"
+    /// Can be changed without a new version: defaults write it.salamacchine.rabbitsdr tiles "https://…/{z}/{x}/{y}.png"
     private let address = UserDefaults.standard.string(forKey: "tiles") ?? "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
     private var images: [MapWindow.Tile: CGImage] = [:], loading: [MapWindow.Tile: URLSessionDataTask] = [:], failed: [MapWindow.Tile: Date] = [:]
     private var wanted: Set<MapWindow.Tile> = [], waiting = false

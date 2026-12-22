@@ -268,7 +268,7 @@ final class RecordingStore {
             i.identifier = id; i.value = text as NSString; i.extendedLanguageTag = "und"
             return i
         }
-        writer.metadata = [item(.iTunesMetadataSongName, title(r)), item(.iTunesMetadataArtist, r.title), item(.iTunesMetadataAlbum, "SDRSpy"),
+        writer.metadata = [item(.iTunesMetadataSongName, title(r)), item(.iTunesMetadataArtist, r.title), item(.iTunesMetadataAlbum, "RabbitSDR"),
                            item(.iTunesMetadataUserComment, [r.band, "\(Int(r.snr)) dB above the noise", r.text, r.note].compactMap { $0 }.joined(separator: ". "))]
         writer.add(input)
         guard writer.startWriting() else { throw writer.error ?? CocoaError(.fileWriteUnknown) }

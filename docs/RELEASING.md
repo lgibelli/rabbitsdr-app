@@ -14,13 +14,13 @@ Both run in the sandbox with permission for USB, serial ports and outgoing conne
 1. Raise `MARKETING_VERSION` in `project.yml`. The version is nowhere else, and the build number comes from it: 0.1.2 is build 102.
 2. In `CHANGELOG.md`, turn `## Unreleased` into `## [x.y.z] - YYYY-MM-DD`, put a new empty Unreleased above it and the link at the bottom. This part becomes the release notes.
 3. Commit, push, and wait for CI.
-4. `gh workflow run release.yml --repo lgibelli/sdrspy-app --ref main`, then approve the run on its page (Review deployments). Add `-f app_store=false` or `-f download=false` for only one of the two.
+4. `gh workflow run release.yml --repo lgibelli/rabbitsdr-app --ref main`, then approve the run on its page (Review deployments). Add `-f app_store=false` or `-f download=false` for only one of the two.
 5. Read the draft on GitHub and publish it. Publishing makes the tag.
 6. In App Store Connect, the build shows up under TestFlight within the hour.
 
 The app doesn't look for updates. TestFlight and the App Store update their own copies; whoever took the download has to come back for the next one.
 
-Check that a download was built here: `gh attestation verify SDRSpy.dmg --repo lgibelli/sdrspy-app`.
+Check that a download was built here: `gh attestation verify RabbitSDR.dmg --repo lgibelli/rabbitsdr-app`.
 
 ## The same on a Mac
 

@@ -1,4 +1,4 @@
-name: SDRSpy
+name: RabbitSDR
 options:
   deploymentTarget: { macOS: "27.0" }
   createIntermediateGroups: true
@@ -26,7 +26,7 @@ targetTemplates:
       - { path: Data/satellites.json, buildPhase: resources }
       - { path: Data/famous.json, buildPhase: resources }
 targets:
-  SDRSpy:
+  RabbitSDR:
     type: application
     templates: [Libraries]
     platform: macOS
@@ -37,13 +37,13 @@ targets:
       - { path: LICENSE, buildPhase: resources }
       - { path: THIRD-PARTY.txt, buildPhase: resources }
     settings:
-      PRODUCT_BUNDLE_IDENTIFIER: it.salamacchine.sdrspy   # never change it: the saved recordings belong to it
+      PRODUCT_BUNDLE_IDENTIFIER: it.salamacchine.rabbitsdr   # never change it: the saved recordings belong to it
       ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
       MARKETING_VERSION: "0.1.0"                          # the only place where the version is; docs/RELEASING.md
       CURRENT_PROJECT_VERSION: "1"                        # releases make theirs from the version
       ENABLE_HARDENED_RUNTIME: YES
     entitlements:
-      path: App/SDRSpy.entitlements
+      path: App/RabbitSDR.entitlements
       properties:
         com.apple.security.app-sandbox: true
         com.apple.security.device.usb: true
@@ -52,12 +52,12 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: SDRSpy
+        CFBundleDisplayName: RabbitSDR
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.utilities
         ITSAppUsesNonExemptEncryption: false      # it encrypts nothing, so App Store Connect needn't ask
-        NSHumanReadableCopyright: "Copyright 2026 The SDRSpy authors. Apache License 2.0."
+        NSHumanReadableCopyright: "Copyright 2026 The RabbitSDR authors. Apache License 2.0."
   CoreTests:
     type: bundle.unit-test
     templates: [Libraries]
@@ -65,8 +65,8 @@ targets:
     sources: [Tests, Core, USB]
     settings:
       GENERATE_INFOPLIST_FILE: YES
-      PRODUCT_BUNDLE_IDENTIFIER: it.salamacchine.sdrspy.tests
+      PRODUCT_BUNDLE_IDENTIFIER: it.salamacchine.rabbitsdr.tests
 schemes:
-  SDRSpy:
-    build: { targets: { SDRSpy: all, CoreTests: [test] } }
+  RabbitSDR:
+    build: { targets: { RabbitSDR: all, CoreTests: [test] } }
     test: { targets: [CoreTests] }

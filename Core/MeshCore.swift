@@ -128,7 +128,7 @@ enum MeshCore {
             case hello, query, channel(Int), stations, station(String), next
             var bytes: [UInt8] {
                 switch self {
-                case .hello: [1] + [UInt8](repeating: 0, count: 7) + Array("SDRSpy".utf8)
+                case .hello: [1] + [UInt8](repeating: 0, count: 7) + Array("RabbitSDR".utf8)
                 case .query: [22, 3]        // 3: the version of the protocol that tells how strong a message was
                 case .channel(let n): [31, UInt8(n)]
                 case .stations: [4]

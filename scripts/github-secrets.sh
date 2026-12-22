@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 die() { echo "ERROR: $*" >&2; exit 1; }
 source release.env
 : "${TEAM_ID:?set it in release.env}" "${SIGNING_KEYS:?set it in release.env}" "${ASC_KEY_JSON:?set it in release.env}" "${APP_STORE_PROFILE:?set it in release.env}"
-REPO=lgibelli/sdrspy-app
+REPO=lgibelli/rabbitsdr-app
 ssl=/usr/bin/openssl          # macOS can't import what newer versions write
 umask 077
 # security takes passwords only as arguments, which every program on this Mac can read in the list of processes. Given as a

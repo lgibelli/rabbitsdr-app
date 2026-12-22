@@ -2,7 +2,7 @@ name: Release
 
 # Started by hand on main, after the version was raised (docs/RELEASING.md):
 #
-#   gh workflow run release.yml --repo lgibelli/sdrspy-app --ref main
+#   gh workflow run release.yml --repo lgibelli/rabbitsdr-app --ref main
 #
 # download    the app, signed with a Developer ID and notarized, in a disk image on a *draft* release for a person
 #             to read and publish

@@ -32,7 +32,7 @@ struct ContentView: View {
                 Group { if let s = model.picked { DetailView(signal: s) } else { Color.clear } }
                     .frame(minHeight: 0, maxHeight: .infinity, alignment: .top).inspectorColumnWidth(min: Least.detail, ideal: min(400, widestDetail), max: widestDetail)
             }
-            .navigationTitle(model.isDemo ? "SDRSpy Demo" : "SDRSpy").toolbar(removing: .title)     // the room is for what the receiver does
+            .navigationTitle(model.isDemo ? "RabbitSDR Demo" : "RabbitSDR").toolbar(removing: .title)     // the room is for what the receiver does
             .toolbar {
                 // A radio has its display in the middle, in a frame of its own.
                 if skin == .plain {
@@ -123,7 +123,7 @@ private struct LawNotice: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Before you listen").font(.title2.weight(.semibold))
             Text("The law about listening differs from country to country. In many places anyone may listen to broadcasts, radio amateurs and weather services, but not to every conversation, and some countries forbid recording or passing on what wasn’t meant for the public.")
-            Text("SDRSpy can record the conversations it finds and write down what is said, all on this Mac. It does that only if you choose it. Without it, you can still tune in and listen live, and planes, ships, sensors, messages and pictures work as before. You can change this later in Settings or in the receiver’s plan.")
+            Text("RabbitSDR can record the conversations it finds and write down what is said, all on this Mac. It does that only if you choose it. Without it, you can still tune in and listen live, and planes, ships, sensors, messages and pictures work as before. You can change this later in Settings or in the receiver’s plan.")
             Text("Please check what applies where you are.")
             HStack {
                 Spacer()

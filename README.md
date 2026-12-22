@@ -1,8 +1,8 @@
-# SDRSpy: automatic Airspy HF+ and RTL-SDR scanner for Mac
+# RabbitSDR: automatic Airspy HF+ and RTL-SDR scanner for Mac
 
-SDRSpy is a free, open-source SDR (software-defined radio) app for macOS. Plug in an Airspy HF+ or an RTL-SDR and it scans what the receiver can hear by itself, from short wave to VHF and beyond. It finds the signals, sorts them, records them and puts them on a map. Click one to listen. It is made for short wave listeners, radio amateurs and anyone curious about what is on the air.
+RabbitSDR is a free, open-source SDR (software-defined radio) app for macOS. Plug in an Airspy HF+ or an RTL-SDR and it scans what the receiver can hear by itself, from short wave to VHF and beyond. It finds the signals, sorts them, records them and puts them on a map. Click one to listen. It is made for short wave listeners, radio amateurs and anyone curious about what is on the air.
 
-More at [sdrspy.com](https://sdrspy.com). SDRSpy is an independent project, not made or endorsed by Airspy or the makers of RTL-SDR receivers.
+More at [rabbitsdr.com](https://rabbitsdr.com). RabbitSDR is an independent project, not made or endorsed by Airspy or the makers of RTL-SDR receivers.
 
 ![The map of signals and the list below it, running the built-in demo](docs/screenshot.png)
 
@@ -10,7 +10,7 @@ More at [sdrspy.com](https://sdrspy.com). SDRSpy is an independent project, not 
 
 ## Download
 
-**[SDRSpy.dmg](https://github.com/lgibelli/sdrspy-app/releases/latest/download/SDRSpy.dmg)** is the latest release, signed and notarised by Apple. It needs a Mac with Apple silicon and macOS 27. What the [changelog](CHANGELOG.md) lists as unreleased isn’t in it yet.
+**[SDRSpy.dmg](https://github.com/lgibelli/rabbitsdr-app/releases/latest/download/SDRSpy.dmg)** is the latest release, signed and notarised by Apple. It needs a Mac with Apple silicon and macOS 27. What the [changelog](CHANGELOG.md) lists as unreleased isn’t in it yet, and that includes the name: until December 2026, RabbitSDR was called SDRSpy.
 
 ## What it does
 
@@ -35,7 +35,7 @@ More at [sdrspy.com](https://sdrspy.com). SDRSpy is an independent project, not 
 - **Shows planes and ships around you** on a map, with name, speed, direction, how far away they are and the way they came. While it listens to them it receives nothing else, unless you have both receivers. At other times it looks for them in turn, and the map keeps ships of the last ten minutes. Live shows the planes of the last hour: those not heard for five minutes turn grey, on the map and in the list, with when they were last seen. Replay shows the last hour, 24 hours, 7 days or month again, at 1, 2, 10 or 20 times the speed, with bars of how many planes were heard each minute, and jumps over the stretches in which none was. For that the app writes down where each plane is, every 30 seconds while it flies straight on and every 8 while it turns, climbs or descends, and keeps a month of it on your Mac. The diary also keeps a line for each. If you ask, the card of a plane also shows its type, registration, owner, route and a photo, from [adsbdb.com](https://www.adsbdb.com), [adsb.lol](https://adsb.lol) and [Planespotters.net](https://www.planespotters.net), each named beside what it said.
 - **Shows where phone masts send**, with an RTL-SDR. Once an hour, for about 40 seconds, it measures the bands at 700, 800, 900 and 1500 MHz and draws what arrives, with each carrier marked and named by its width: LTE or 5G with the width of its channel, 3G, or GSM. It doesn't read which network or which mast a carrier belongs to: the ways to read that are patented until the end of 2028. Above 1766 MHz the RTL-SDR hears nothing.
 - **Shows satellites around the Earth**, on a globe you can turn: the weather satellites, the space station, and the ham radio satellites that still work. For each one it says how high it stands above your horizon, in which direction, how far away it is, on which frequency to listen, and when it comes next. You can show only those above you now, or watch a pass in some seconds. It takes the city of your time zone, or your own place if you enter it in Settings: your town, a locator or latitude and longitude.
-- **Keeps what it hears on your Mac.** It goes online for two things, and two more if you ask. While a map is open, it loads map tiles from OpenStreetMap, whose servers then see your internet address and which part of the map you look at. And once a day it asks sdrspy.com for lists that change: the orbits of the satellites, which of them work, where the beacons for aircraft are, and when famous stations are on the air. If that doesn’t answer, it gets the orbits from their source, [CelesTrak](https://celestrak.org). You can switch this off in Settings. If you turn on Look Up Planes, opening a plane sends its number and call sign to adsbdb.com, adsb.lol and Planespotters.net; they see your internet address and which plane you opened, and so roughly where you are. Their answers are kept in memory for an hour. If you type a town in Settings, rather than a locator or latitude and longitude, macOS asks Apple's maps where it is: Apple gets the name you typed and your internet address ([Apple Maps & Privacy](https://www.apple.com/legal/privacy/data/en/apple-maps/)), and the place found stays on your Mac. Apart from that, where you are and what you receive is never sent. Links to other sites open in your browser, only when you click them. If you press Download for a speech model, macOS gets it from Apple. The sandbox lets it use USB, serial ports for a MeshCore radio, and open connections, nothing else.
+- **Keeps what it hears on your Mac.** It goes online for two things, and two more if you ask. While a map is open, it loads map tiles from OpenStreetMap, whose servers then see your internet address and which part of the map you look at. And once a day it asks rabbitsdr.com for lists that change: the orbits of the satellites, which of them work, where the beacons for aircraft are, and when famous stations are on the air. If that doesn’t answer, it gets the orbits from their source, [CelesTrak](https://celestrak.org). You can switch this off in Settings. If you turn on Look Up Planes, opening a plane sends its number and call sign to adsbdb.com, adsb.lol and Planespotters.net; they see your internet address and which plane you opened, and so roughly where you are. Their answers are kept in memory for an hour. If you type a town in Settings, rather than a locator or latitude and longitude, macOS asks Apple's maps where it is: Apple gets the name you typed and your internet address ([Apple Maps & Privacy](https://www.apple.com/legal/privacy/data/en/apple-maps/)), and the place found stays on your Mac. Apart from that, where you are and what you receive is never sent. Links to other sites open in your browser, only when you click them. If you press Download for a speech model, macOS gets it from Apple. The sandbox lets it use USB, serial ports for a MeshCore radio, and open connections, nothing else.
 
 Names come from the band plan for Europe (ITU Region 1), so they say what a frequency is normally used for. They don't prove who is transmitting.
 
@@ -106,7 +106,7 @@ Only one program can use the receiver at a time, so close other radio apps first
 | Receiver | Works? |
 | --- | --- |
 | Airspy HF+ | Yes. The app was made with one. |
-| Airspy HF+ Discovery | It should, because it uses the same driver library, but nobody has tried it. [Tell us](https://github.com/lgibelli/sdrspy-app/issues) if you do. |
+| Airspy HF+ Discovery | It should, because it uses the same driver library, but nobody has tried it. [Tell us](https://github.com/lgibelli/rabbitsdr-app/issues) if you do. |
 | Airspy R2, Airspy Mini | No |
 | RTL-SDR Blog V3 | Yes, since December 2026. It was tried with one. |
 | Other RTL-SDR dongles | Those with an R820T or R820T2 tuner should work. Other tuners, and the V4, don't. Short wave needs a dongle made for it, such as the V3. |
@@ -118,7 +118,7 @@ What an RTL-SDR changes:
 - It takes about three minutes for the first look at everything, and is less sensitive on short wave.
 - If both receivers are plugged in, the Airspy explores and the RTL-SDR listens for wireless thermometers and tyre sensors, and for planes in turn, and for ships when you open their page. You can choose another one in the Receiver menu. This has not been tried with both at once yet.
 
-For other receivers on a Mac there are [SDR++](https://github.com/AlexandreRouma/SDRPlusPlus), [Gqrx](https://github.com/gqrx-sdr/gqrx) and [SDRangel](https://github.com/f4exb/sdrangel). You tune them yourself. SDRSpy goes through the whole range on its own and lists what is on the air.
+For other receivers on a Mac there are [SDR++](https://github.com/AlexandreRouma/SDRPlusPlus), [Gqrx](https://github.com/gqrx-sdr/gqrx) and [SDRangel](https://github.com/f4exb/sdrangel). You tune them yourself. RabbitSDR goes through the whole range on its own and lists what is on the air.
 
 ## Ham radio bands
 
@@ -131,7 +131,7 @@ You need Xcode 27 and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 ```sh
 brew install xcodegen
 xcodegen generate
-open SDRSpy.xcodeproj
+open RabbitSDR.xcodeproj
 ```
 
 Every push is tested and built by GitHub Actions. The app it produces is not notarised, so macOS will warn before opening it. The [download](#download) is.
@@ -149,7 +149,7 @@ Sensors of the Nexus, Rubicson, Prologue, GT-WT-02, inFactory, LaCrosse TX141 (a
 | `App` | The SwiftUI interface and audio output |
 | `Core` | Sweeping, signal detection, demodulation, all decoders, chatter recording, the library, band plan |
 | `USB` | The USB functions libairspyhf needs, written on Apple's IOKit |
-| `Data` | Lists that can change without a new version. The app comes with a copy, sdrspy.com has the newest |
+| `Data` | Lists that can change without a new version. The app comes with a copy, rabbitsdr.com has the newest |
 | `Vendor/airspyhf` | libairspyhf 1.6.8, built for Apple silicon, with its header and licence |
 | `Vendor/ft8_lib` | The decoder of ft8_lib, for FT8 and FT4 |
 | `Vendor/js8core` | The dictionary of JS8, made from JS8Core's, with its licence |
@@ -158,10 +158,10 @@ Sensors of the Nexus, Rubicson, Prologue, GT-WT-02, inFactory, LaCrosse TX141 (a
 
 ## Licence
 
-SDRSpy is under the [Apache License 2.0](LICENSE). It includes [libairspyhf](https://github.com/airspy/airspyhf), under the BSD 3-Clause License, the decoder of [ft8_lib](https://github.com/kgoba/ft8_lib), under the MIT License, and the neural network [DPDFNet](https://github.com/ceva-ip/DPDFNet), under the Apache License 2.0; see [THIRD-PARTY.txt](THIRD-PARTY.txt).
+RabbitSDR is under the [Apache License 2.0](LICENSE). It includes [libairspyhf](https://github.com/airspy/airspyhf), under the BSD 3-Clause License, the decoder of [ft8_lib](https://github.com/kgoba/ft8_lib), under the MIT License, and the neural network [DPDFNet](https://github.com/ceva-ip/DPDFNet), under the Apache License 2.0; see [THIRD-PARTY.txt](THIRD-PARTY.txt).
 
-SDRSpy is made by Luca Gibelli, [IU1AMD](https://www.qrz.com/db/IU1AMD). 73!
+RabbitSDR is made by Luca Gibelli, [IU1AMD](https://www.qrz.com/db/IU1AMD). 73!
 
 ## The law
 
-The law about listening differs from country to country. In many places anyone may listen to broadcasts, radio amateurs and weather services, but not to every conversation, and some countries forbid recording or passing on what wasn’t meant for the public. SDRSpy records and writes down conversations only if you choose it, at the first start or later in Settings or the receiver’s plan. Until then the receiver itself keeps no sound of a signal where people may talk, whatever else asks it to: not from its patrol, not from its visits, not from what you listen to live. Please check what applies where you are. The app says so once, at the first start.
+The law about listening differs from country to country. In many places anyone may listen to broadcasts, radio amateurs and weather services, but not to every conversation, and some countries forbid recording or passing on what wasn’t meant for the public. RabbitSDR records and writes down conversations only if you choose it, at the first start or later in Settings or the receiver’s plan. Until then the receiver itself keeps no sound of a signal where people may talk, whatever else asks it to: not from its patrol, not from its visits, not from what you listen to live. Please check what applies where you are. The app says so once, at the first start.
