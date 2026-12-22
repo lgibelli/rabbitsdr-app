@@ -7,8 +7,8 @@ import FoundationNetworking
 #endif
 
 @MainActor @Observable final class Model { var hz = 0.0 { didSet { changes += 1 } }; @ObservationIgnored var changes = 0 }
-let model = Model(); model.hz = 14.074e6
-print("observed", model.changes)
+let model = MainActor.assumeIsolated { let m = Model(); m.hz = 14.074e6; return m }
+print("observed", MainActor.assumeIsolated { model.changes })
 print("regex", "METAR LIRF 230750Z 04005KT".firstMatch(of: /(?<day>\d{2})(?<time>\d{4})Z/)?.output.time ?? "none")
 print("number", 1234.5.formatted(.number.locale(Locale(identifier: "en_GB"))), "date", Date(timeIntervalSince1970: 0).formatted(.iso8601))
 print("json", String(decoding: try! JSONEncoder().encode(["a": [1.5, 2]]), as: UTF8.self))
