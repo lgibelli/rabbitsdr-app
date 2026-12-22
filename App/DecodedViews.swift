@@ -3,6 +3,7 @@ import SwiftUI
 /// Everything read from digital modes, newest first.
 struct MessagesView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.isTight) private var isTight
     var messages: [Message]
     var waiting = "Nothing read yet"
     var detail = "FT8 stations take turns of 15 seconds, WSPR stations of two minutes. What they send appears here once it is complete."
@@ -19,11 +20,12 @@ struct MessagesView: View {
                         Text(m.time, format: Calendar.current.isDateInToday(m.time) ? .dateTime.hour().minute().second() : .dateTime.day().month(.abbreviated).hour().minute()).monospacedDigit().lineLimit(1)
                     }.width(min: 66, ideal: 90, max: 120)
                     TableColumn("Mode") { Text($0.kind.rawValue) }.width(72)
-                    TableColumn("Frequency") { Text(String(format: "%.3f", $0.hz / 1e6)).monospacedDigit() }.width(66)
-                    TableColumn("Message") { m in Text(m.line).fontWeight(.medium).lineLimit(1).help(m.text).textSelection(.enabled) }
-                    TableColumn("What it means") { m in Text(m.meaning).foregroundStyle(.secondary).lineLimit(1).help(m.meaning) }
-                    TableColumn("Strength") { m in Text(m.snr.map { "\(Int($0)) dB" } ?? "").monospacedDigit() }.width(58)
+                    if !isTight { TableColumn("Frequency") { Text(String(format: "%.3f", $0.hz / 1e6)).monospacedDigit() }.width(66) }
+                    TableColumn("Message") { m in Text(m.line).fontWeight(.medium).lineLimit(1).help(m.text).textSelection(.enabled) }.width(min: 100)
+                    TableColumn("What it means") { m in Text(m.meaning).foregroundStyle(.secondary).lineLimit(1).help(m.meaning) }.width(min: 90)
+                    if !isTight { TableColumn("Strength") { m in Text(m.snr.map { "\(Int($0)) dB" } ?? "").monospacedDigit() }.width(58) }
                 }
+                .id(isTight)
                 .contextMenu(forSelectionType: UUID.self) { ids in
                     // Each radio amateur in the message: who holds the call, and where its signals are heard.
                     let calls = messages.filter { ids.contains($0.id) }.flatMap(\.calls).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }

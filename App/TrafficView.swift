@@ -31,14 +31,17 @@ struct MessagesPage: View {
         let traffic = Traffic(model.messages, since: start, where: wanted)
         let only = onlyChosen ? chosen : nil, list = recent.filter { m in wanted(m) && (only == nil || takesPart(only!, m)) }
         VStack(spacing: 0) {
-            HStack {
+            TwoLines {
                 Text(summary(traffic)).foregroundStyle(.secondary).lineLimit(1)
-                Spacer()
-                Picker("Band", selection: $band) { Text("All bands").tag(""); ForEach(bands, id: \.self) { Text($0).tag($0) } }.labelsHidden().fixedSize()
-                Picker("Time", selection: $span) { ForEach(Span.allCases) { Text($0.rawValue).tag($0) } }.labelsHidden().fixedSize()
-                Button("Replay", systemImage: "play") { remote.fly(traffic.flights(list.prefix(60))) }.disabled(!showsMap || traffic.stations.isEmpty)
-                    .help("Show the last messages once more, flying from station to station")
-                Toggle("Map", isOn: $showsMap).toggleStyle(.button)
+            } second: {
+                HStack {
+                    Picker("Band", selection: $band) { Text("All bands").tag(""); ForEach(bands, id: \.self) { Text($0).tag($0) } }.labelsHidden().frame(minWidth: 90)
+                    Picker("Time", selection: $span) { ForEach(Span.allCases) { Text($0.rawValue).tag($0) } }.labelsHidden().fixedSize()
+                    let replay = Button("Replay", systemImage: "play") { remote.fly(traffic.flights(list.prefix(60))) }.disabled(!showsMap || traffic.stations.isEmpty)
+                        .help("Show the last messages once more, flying from station to station")
+                    ViewThatFits(in: .horizontal) { replay.fixedSize(); replay.labelStyle(.iconOnly).fixedSize() }
+                    Toggle("Map", isOn: $showsMap).toggleStyle(.button).fixedSize()
+                }
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
             Divider()

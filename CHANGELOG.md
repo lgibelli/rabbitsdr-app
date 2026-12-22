@@ -134,6 +134,7 @@
 - Links from beacons, planes and ships to sites that know more about them.
 - The map of beacons shows by colour and time how long ago each one was received, and says what it sends.
 - Identifies repeaters by the call sign they send in Morse code and their low tone (CTCSS), and shows keys pressed on a radio (DTMF).
+- In a small window with the column on the right open, both sides of the window were cut off, because the page in the middle refused to get narrower. Now the columns beside it give way first and then the page: the strip at the top puts on two lines what doesn’t fit on one, the globe has its list below it, and tables leave out the columns that matter least.
 
 ## [0.1.0] - 2026-12-14
 

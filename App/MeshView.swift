@@ -4,6 +4,7 @@ import SwiftUI
 struct MeshPage: View {
     enum Part: String, CaseIterable { case messages = "Messages", stations = "Stations" }
     @Environment(AppModel.self) private var model
+    @Environment(\.isTight) private var isTight
     @AppStorage("meshPart") private var part = Part.messages
     @State private var chosen: String?
     @State private var remote = WorldMap.Remote()
@@ -121,13 +122,14 @@ struct MeshPage: View {
 
     private var table: some View {
         Table(stations.sorted(using: order), selection: $chosen, sortOrder: $order) {
-            TableColumn("Name", value: \.title) { Text($0.title).fontWeight(.semibold) }
-            TableColumn("Kind", value: \.kind.title) { Text($0.kind.title).foregroundStyle(.secondary) }.width(min: 80, ideal: 120)
+            TableColumn("Name", value: \.title) { Text($0.title).fontWeight(.semibold) }.width(min: 90)
+            if !isTight { TableColumn("Kind", value: \.kind.title) { Text($0.kind.title).foregroundStyle(.secondary) }.width(min: 80, ideal: 120) }
             TableColumn("Distance") { s in Text(model.harbour.flatMap { here in s.latitude.map { kilometres(here.away($0, s.longitude!).distance) } } ?? "").monospacedDigit() }.width(min: 60, ideal: 80)
             TableColumn("Way", value: \.sortHops) { Text($0.way?.onlyFirst ?? "") }.width(min: 80, ideal: 130)
-            TableColumn("Strength", value: \.sortStrength) { s in Text(s.snr.map { "\(Int($0)) dB" } ?? "").monospacedDigit() }.width(min: 60, ideal: 70)
+            if !isTight { TableColumn("Strength", value: \.sortStrength) { s in Text(s.snr.map { "\(Int($0)) dB" } ?? "").monospacedDigit() }.width(min: 60, ideal: 70) }
             TableColumn("Last heard", value: \.sortHeard) { s in if let d = s.heard { Since(date: d) { Text(ago(d)) } } else { Text("Not yet").foregroundStyle(.secondary) } }.width(min: 90, ideal: 130)
         }
+        .id(isTight)
     }
 }
 

@@ -290,6 +290,7 @@ private struct ScanBar: View {
 /// Everything the app can explain, in one place.
 struct HowItWorksPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.isNarrow) private var isNarrow
     @State private var chosen: String?
 
     var body: some View {
@@ -301,14 +302,14 @@ struct HowItWorksPage: View {
                 List(selection: Binding(get: { shown.name }, set: { chosen = $0 ?? chosen })) {
                     ForEach(groups, id: \.name) { g in Section(g.name) { ForEach(g.all, id: \.name) { Text($0.name).lineLimit(1).help($0.name) } } }
                 }
-                .frame(width: 300)
+                .frame(width: isNarrow ? 190 : 300)
                 Divider()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         VStack(alignment: .leading, spacing: 2) { Text(shown.name).font(.title.weight(.semibold)); Text(shown.kind).font(.title3).foregroundStyle(.secondary) }
                         Explanation(about: shown).font(.title3)
                     }
-                    .padding(28).frame(maxWidth: 720, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(isNarrow ? 18 : 28).frame(maxWidth: 720, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .id(shown.name)
             }
@@ -321,12 +322,18 @@ struct HowItWorksPage: View {
 extension EnvironmentValues {
     /// Rows put on two lines what doesn't fit beside each other while the column on the right is open.
     @Entry var isNarrow = false
+    /// Narrower still, in a small window with that column open: tables leave out what matters least. They need a new `id` then,
+    /// because the columns that stay don't take the room by themselves.
+    @Entry var isTight = false
 }
 extension View { func measuresWidth() -> some View { modifier(MeasuresWidth()) } }
 private struct MeasuresWidth: ViewModifier {
     @State private var isNarrow = false
+    @State private var isTight = false
     func body(content: Content) -> some View {
-        content.environment(\.isNarrow, isNarrow).onGeometryChange(for: Bool.self) { $0.size.width < 760 } action: { isNarrow = $0 }
+        content.environment(\.isNarrow, isNarrow).environment(\.isTight, isTight)
+            .onGeometryChange(for: Bool.self) { $0.size.width < 760 } action: { isNarrow = $0 }
+            .onGeometryChange(for: Bool.self) { $0.size.width < 640 } action: { isTight = $0 }
     }
 }
 
