@@ -1166,6 +1166,8 @@ final class AppModel {
     func lastHeard(_ t: Craft.Traffic) -> Craft? { known.values.filter { ($0.kind == .plane) == (t == .planes) && $0.kind != .mark }.max { $0.lastSeen < $1.lastSeen } }
     /// The planes and ships of the demo are where nothing is, in the Bermuda Triangle.
     var harbour: Globe? { isDemo ? Globe(zone: "America/Nassau") : place }
+    /// From where the distances in the diary count: the same as on the page the line leads to.
+    func origin(of e: Diary.Entry) -> Globe? { e.kind == .plane || e.kind == .ship ? harbour : place }
     /// Those in the diary, as they were heard last, and the one that was clicked there.
     @ObservationIgnored private var known: [String: Craft] = [:]
     private var sought: Craft?
