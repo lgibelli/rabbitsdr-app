@@ -1,4 +1,3 @@
-#include <winver.h>
 1 ICON "rabbitsdr.ico"
 1 VERSIONINFO
 FILEVERSION RABBIT_COMMAS
