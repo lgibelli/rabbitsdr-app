@@ -12,20 +12,74 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
-    name: ${{ matrix.machine }}
+  test:
+    name: Tests, ${{ matrix.machine }}, part ${{ matrix.part }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { machine: "PC", runner: ubuntu-24.04 }
-          - { machine: "Raspberry Pi and other ARM", runner: ubuntu-24.04-arm }
-    runs-on: ${{ matrix.runner }}
+        machine: [PC, ARM]
+        part: [1, 2, 3, rest]
+    runs-on: ${{ matrix.machine == 'ARM' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     container: swift:6.4.4-noble
     timeout-minutes: 60
+    env:
+      # The slowest classes, as in ci.yml. The rest runs every class but these, so a new one is never left out.
+      SLOW: DominoTests|MFSKTests TypingTests|FSQTests QPSKTests|ThrobTests|OliviaTests
+      PART: ${{ matrix.part }}
+    defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v7
       - name: Libraries
-        run: apt-get update -qq && apt-get install -y -qq libusb-1.0-0-dev pkg-config > /dev/null && pkg-config --modversion libusb-1.0
-      - name: Trial
-        run: cd packaging/trial && swift --version && swift run -c release
+        run: apt-get update -qq && apt-get install -y -qq libusb-1.0-0-dev pkg-config > /dev/null
+      - name: Build
+        run: |
+          set -o pipefail
+          swift build -c release --build-tests -Xswiftc -enable-testing 2>&1 | tee build.log | grep -E "error:|warning: unre|Build" | sort -u | head -150
+      - name: Test
+        run: |
+          set -o pipefail
+          read -ra parts <<< "$SLOW"
+          if [ "$PART" = rest ]; then pick=(--skip "CoreTests\.($(IFS='|'; echo "${parts[*]}"))/"); else pick=(--filter "CoreTests\.(${parts[$((PART - 1))]})/"); fi
+          echo "${pick[*]}"
+          swift test -c release --skip-build -Xswiftc -enable-testing "${pick[@]}" 2>&1 | tee test.log | grep -E "error:|Fatal|Test Case.*(passed|failed|skipped)|Executed"
+
+  package:
+    name: Package, ${{ matrix.machine }}
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [PC, ARM]
+    runs-on: ${{ matrix.machine == 'ARM' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    container: swift:6.4.4-jammy          # an old C library, so that the result runs on old and new systems
+    timeout-minutes: 45
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Libraries
+        run: apt-get update -qq && apt-get install -y -qq libusb-1.0-0-dev pkg-config > /dev/null
+      - name: Pack
+        run: packaging/linux/package.sh
+      - uses: actions/upload-artifact@v7
+        with: { name: "linux-${{ matrix.machine }}", path: build/linux, retention-days: 14, if-no-files-found: error }
+
+  try:
+    name: Installed on ${{ matrix.system }}, ${{ matrix.machine }}
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [PC, ARM]
+        system: ["ubuntu:22.04", "ubuntu:24.04", "debian:12", "debian:13"]
+    runs-on: ${{ matrix.machine == 'ARM' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    container: ${{ matrix.system }}
+    timeout-minutes: 15
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with: { name: "linux-${{ matrix.machine }}", path: packages }
+      - name: Install it as anybody would, and open the demo
+        run: |
+          apt-get update -qq && apt-get install -y -qq curl > /dev/null
+          apt-get install -y ./packages/rabbitsdr_*.deb 2>&1 | tail -3
+          packaging/linux/try.sh
