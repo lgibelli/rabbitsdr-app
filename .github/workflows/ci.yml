@@ -34,7 +34,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Generate the Xcode project
-        run: brew install xcodegen && xcodegen generate
+        run: |
+          scripts/get-xcodegen.sh "$RUNNER_TEMP/xcodegen" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/xcodegen/xcodegen/bin/xcodegen" generate
       - name: Test
         run: |
           set -o pipefail
