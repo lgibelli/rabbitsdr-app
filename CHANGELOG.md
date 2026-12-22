@@ -23,6 +23,7 @@
 - When a station announces Hellschreiber with RSID, the app no longer says that it can't read it while it draws it.
 - Speech in Cantonese is written down; the app used to turn all of it away as the wrong language.
 - The app opens without a pause of several seconds when many messages are kept and safety messages are among them.
+- Playing a recording no longer keeps a processor core busy. The line that moves along made the whole window work out its layout again and again.
 - Searching for “7.074 MHz” finds signals as well, and not only recordings.
 - The messages page, long recordings and small versions of satellite pictures no longer hold up the window.
 - What the app asks for online carries only its version: no longer the language of the Mac, and it takes no cookies.

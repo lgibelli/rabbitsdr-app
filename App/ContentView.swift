@@ -710,43 +710,23 @@ func clock(_ d: Date) -> String {
 struct LoopView: View {
     @Environment(AppModel.self) private var model
     let signal: Signal
-    @State private var drag: Double?
 
     var body: some View {
-        let outline = model.outline, seconds = model.playingSeconds
-        TimelineView(.animation(minimumInterval: 0.05)) { _ in
-            let at = drag ?? min(1, model.progress)
-            VStack(spacing: 6) {
-                GeometryReader { geo in
-                    Canvas { g, size in
-                        let bars = Outline.fit(outline, Int(size.width / 4)), wide = size.width / Double(max(1, bars.count)), middle = size.height / 2
-                        for (k, v) in bars.enumerated() {
-                            let h = max(2, Double(v) * size.height), x = Double(k) * wide
-                            g.fill(Path(roundedRect: CGRect(x: x, y: middle - h / 2, width: max(1, wide - 1.5), height: h), cornerRadius: 1),
-                                   with: .color((x + wide / 2) / size.width <= at ? signal.category.color : .secondary.opacity(0.35)))
-                        }
-                        g.fill(Path(CGRect(x: min(size.width - 2, at * size.width), y: 0, width: 2, height: size.height)), with: .color(.primary))
-                    }
-                    .contentShape(.rect)
-                    .gesture(DragGesture(minimumDistance: 0).onChanged { drag = max(0, min(1, $0.location.x / geo.size.width)) }
-                        .onEnded { model.progress = max(0, min(1, $0.location.x / geo.size.width)); drag = nil })
-                }
+        let seconds = model.playingSeconds
+        VStack(spacing: 6) {
+            PlayLine(outline: model.outline, seconds: seconds, color: signal.category.color, place: { model.progress }, go: { model.progress = $0 })
                 .frame(minHeight: 24, maxHeight: 92)
-                .help("Click to play from there")
-                .accessibilityElement().accessibilityLabel("Position").accessibilityValue("\(Int(at * seconds)) of \(Int(seconds)) seconds")
-                .accessibilityAdjustableAction { model.progress = max(0, min(0.99, model.progress + ($0 == .increment ? 0.05 : -0.05))) }
-                HStack(spacing: 0) {
-                    Text(place(at * seconds)).monospacedDigit().fixedSize()
-                    Spacer(minLength: 6)
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 14) { if model.playing == .loop { EarlierRecordings(signal: signal).fixedSize() }; repeats.labelStyle(.titleOnly).fixedSize() }
-                        HStack(spacing: 6) { if model.playing == .loop { EarlierRecordings(signal: signal, isSmall: true).fixedSize() }; repeats.toggleStyle(.button).labelStyle(.iconOnly).fixedSize() }
-                    }
-                    Spacer(minLength: 6)
-                    Text(place(seconds)).monospacedDigit().fixedSize()
+            HStack(spacing: 0) {
+                TimelineView(.periodic(from: .now, by: 0.5)) { _ in Text(place(min(1, model.progress) * seconds)).monospacedDigit().fixedSize() }
+                Spacer(minLength: 6)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 14) { if model.playing == .loop { EarlierRecordings(signal: signal).fixedSize() }; repeats.labelStyle(.titleOnly).fixedSize() }
+                    HStack(spacing: 6) { if model.playing == .loop { EarlierRecordings(signal: signal, isSmall: true).fixedSize() }; repeats.toggleStyle(.button).labelStyle(.iconOnly).fixedSize() }
                 }
-                .foregroundStyle(.secondary)
+                Spacer(minLength: 6)
+                Text(place(seconds)).monospacedDigit().fixedSize()
             }
+            .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
