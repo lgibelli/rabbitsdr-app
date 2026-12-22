@@ -17,8 +17,58 @@ env:
   LIBUSB_SHA256: 7fb1dfec805b97983763d7d0ae244320da12add1003d4249c96cc4d586398c79
 
 jobs:
-  build:
-    name: PC
+  test:
+    name: Tests, part ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, rest]
+    runs-on: windows-2025
+    timeout-minutes: 120
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Swift
+        run: |
+          $url = "https://download.swift.org/swift-$env:SWIFT-release/windows10/swift-$env:SWIFT-RELEASE/swift-$env:SWIFT-RELEASE-windows10.exe"
+          curl.exe -sSfL -o "$env:RUNNER_TEMP\swift.exe" $url
+          $signed = Get-AuthenticodeSignature "$env:RUNNER_TEMP\swift.exe"
+          "$($signed.Status): $($signed.SignerCertificate.Subject)"
+          if ($signed.Status -ne 'Valid') { exit 1 }
+          Start-Process -Wait "$env:RUNNER_TEMP\swift.exe" -ArgumentList '/quiet','/norestart'
+          Remove-Item "$env:RUNNER_TEMP\swift.exe"
+          # The installer changes the paths of the user and the machine, which steps that already run don't see.
+          foreach ($where in 'Machine','User') {
+            [Environment]::GetEnvironmentVariable('Path', $where) -split ';' | Where-Object { $_ -match 'Swift' } | Add-Content $env:GITHUB_PATH
+            $sdk = [Environment]::GetEnvironmentVariable('SDKROOT', $where)
+            if ($sdk) { "SDKROOT=$sdk" | Add-Content $env:GITHUB_ENV }
+          }
+      - name: libusb
+        run: |
+          curl.exe -sSfL -o "$env:RUNNER_TEMP\libusb.7z" "https://github.com/libusb/libusb/releases/download/v$env:LIBUSB/libusb-$env:LIBUSB.7z"
+          if ((Get-FileHash "$env:RUNNER_TEMP\libusb.7z").Hash -ne $env:LIBUSB_SHA256) { 'libusb is not the file it should be'; exit 1 }
+          7z x "$env:RUNNER_TEMP\libusb.7z" "-o$env:RUNNER_TEMP\libusb" -y | Out-Null
+          "LIBUSB_DIR=$env:RUNNER_TEMP\libusb" | Add-Content $env:GITHUB_ENV
+          Get-ChildItem -Recurse "$env:RUNNER_TEMP\libusb" -Include libusb.h, libusb-1.0.lib, libusb-1.0.dll | ForEach-Object FullName
+      - name: Build
+        run: |
+          swift build -c release --build-tests -Xswiftc -enable-testing 2>&1 | Tee-Object build.log | Select-String 'error:','Build' | Select-Object -Unique -First 150
+          exit $LASTEXITCODE
+      - name: Test
+        env:
+          # The slowest classes, as in ci.yml. The rest runs every class but these, so a new one is never left out.
+          SLOW: DominoTests|MFSKTests TypingTests|FSQTests QPSKTests|ThrobTests|OliviaTests
+          PART: ${{ matrix.part }}
+        run: |
+          $dll = Get-ChildItem -Recurse $env:LIBUSB_DIR -Filter libusb-1.0.dll | Where-Object FullName -match 'VS2022\\MS64\\dll' | Select-Object -First 1
+          Copy-Item $dll.FullName (swift build -c release --show-bin-path)
+          $parts = $env:SLOW -split ' '
+          $pick = if ($env:PART -eq 'rest') { '--skip', "CoreTests\.($($parts -join '|'))/" } else { '--filter', "CoreTests\.($($parts[[int]$env:PART - 1]))/" }
+          swift test -c release --skip-build -Xswiftc -enable-testing @pick 2>&1 | Tee-Object test.log | Select-String 'error:','Fatal','Test Case.*(passed|failed|skipped)','Executed'
+          exit $LASTEXITCODE
+
+  package:
+    name: Package, installed and tried
     runs-on: windows-2025
     timeout-minutes: 90
     defaults: { run: { shell: pwsh } }
@@ -46,26 +96,9 @@ jobs:
           7z x "$env:RUNNER_TEMP\libusb.7z" "-o$env:RUNNER_TEMP\libusb" -y | Out-Null
           "LIBUSB_DIR=$env:RUNNER_TEMP\libusb" | Add-Content $env:GITHUB_ENV
           Get-ChildItem -Recurse "$env:RUNNER_TEMP\libusb" -Include libusb.h, libusb-1.0.lib, libusb-1.0.dll | ForEach-Object FullName
-      - name: What is there
-        run: swift --version; "$env:SDKROOT"; "$env:LIBUSB_DIR"
-      - name: The icon beside the clock
-        run: |
-          clang -Wall -Wextra -Werror -IPortable/CTray/include packaging/trial/tray.c Portable/CTray/tray.c -o tray.exe -luser32 -lshell32 -ladvapi32
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & ./tray.exe
-          exit $LASTEXITCODE
-      - name: The installer's script
-        run: |
-          $rc = (Get-Content packaging/windows/rabbitsdr.rc -Raw).Replace('RABBIT_COMMAS', '0,2,0,0').Replace('RABBIT_TEXT', '"0.2.0"')
-          Set-Content packaging/windows/t.rc $rc -Encoding ascii
-          $rcexe = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin/*/x64/rc.exe" | Sort-Object FullName | Select-Object -Last 1
-          & $rcexe.FullName /nologo /fo t.res packaging/windows/t.rc
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          New-Item -ItemType Directory put-in | Out-Null; Copy-Item LICENSE put-in/LICENSE.txt; Copy-Item tray.exe put-in/rabbitsdr.exe
-          & "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe" /Q /DVersion=0.2.0 "/DApp=$PWD/put-in" "/O$PWD" packaging/windows/rabbitsdr.iss
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Start-Process -Wait ./RabbitSDR-0.2.0-setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES'
-          Get-ChildItem "$env:LOCALAPPDATA/Programs/RabbitSDR" | Format-Table Name, Length
-          $tokens = $null; $errors = $null
-          [void][System.Management.Automation.Language.Parser]::ParseFile("$PWD/packaging/windows/package.ps1", [ref]$tokens, [ref]$errors); $errors
-          if ($errors) { exit 1 }
+      - name: Pack
+        run: packaging/windows/package.ps1
+      - uses: actions/upload-artifact@v7
+        with: { name: windows, path: "build/windows/*.*", retention-days: 14, if-no-files-found: error }
+      - name: Install it as anybody would, and open the demo
+        run: packaging/windows/try.ps1
