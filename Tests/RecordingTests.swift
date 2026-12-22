@@ -163,7 +163,7 @@ final class RecordingTests: XCTestCase {
 
     /// The numbers come from ONNX Runtime 1.x, given the same input for 30 steps.
     func testNetworkGivesTheReferenceNumbers() throws {
-        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "dpdfnet8_8khz", withExtension: "onnx"))
+        let url = try XCTUnwrap(BuiltIn.url("dpdfnet8_8khz", "onnx"))
         let net = try Network(Data(contentsOf: url)), state = net.inputs[1]
         let start = ["erb_norm_init", "spec_norm_init"].flatMap { net.notes[$0]!.split(separator: ",").map { Float($0)! } }
         for (i, x) in start.enumerated() { state.data[i] = x }

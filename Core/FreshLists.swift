@@ -28,7 +28,7 @@ enum FreshList: String, CaseIterable {
     }
     var builtIn: Data? {
         let parts = rawValue.split(separator: ".").map(String.init)
-        return [Bundle.main, Bundle(for: AircraftBeacons.self)].lazy.compactMap { $0.url(forResource: parts[0], withExtension: parts[1]) }.first.flatMap { try? Data(contentsOf: $0) }
+        return BuiltIn.url(parts[0], parts[1]).flatMap { try? Data(contentsOf: $0) }
     }
     /// A new version of the app may come with newer lists than the ones loaded before.
     static func forget(unlessFrom version: String) {
