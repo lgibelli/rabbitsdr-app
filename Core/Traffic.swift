@@ -27,6 +27,8 @@ extension Message {
         if kind == .wspr { return spoken.map { ($0.from, nil, $0.square) } }
         if kind == .js8 { return from.map { ($0, to.flatMap { CallSign.base($0) == nil ? nil : $0 }, spoken?.square) } }
         if kind.isTyped { return from.map { ($0, to, Typing.square(text)) } }
+        // A position is for everybody. Only a message has somebody it's for.
+        if kind == .aprs { return from.flatMap { f in to.map { (f, $0, nil) } } }
         guard kind == .ft8 || kind == .ft4 else { return nil }
         var w = text.split(separator: " ").map { $0.trimmingCharacters(in: .init(charactersIn: "<>")) }
         func isCall(_ s: String) -> Bool { s.range(of: "^([A-Z0-9]{1,4}/)?[A-Z0-9]{1,2}[0-9]{1,3}[A-Z0-9]{0,3}[A-Z](/[A-Z0-9]{1,4})?$", options: .regularExpression) != nil }
@@ -76,11 +78,14 @@ struct Traffic {
 
     /// Takes messages newest first. Places are learned from all of them, also from those before `start`.
     init(_ messages: [Message], since start: Date = .distantPast, where wanted: (Message) -> Bool = { _ in true }) {
-        var places: [String: (Double, Double, String?, String?)] = [:], found: [String: Link] = [:], known: Set<String> = [], lost: Set<String> = []
+        var places: [String: (Double, Double, String?, String?)] = [:], found: [String: Link] = [:], known: Set<String> = [], lost: Set<String> = [], gone: Set<String> = []
         let all = messages.map { ($0, $0.exchange) }
         for (m, e) in all {
             if let e, places[e.from] == nil, let s = e.square, let p = Self.point(e.from, in: s) { places[e.from] = (p.latitude, p.longitude, s, nil) }
-            if m.kind == .aprs, let from = m.from, places[from] == nil, let y = m.latitude, let x = m.longitude { places[from] = (y, x, nil, nil) }
+            // The newest report of an object says whether it's still there.
+            if m.kind == .aprs, let who = m.thing ?? m.from, places[who] == nil, !gone.contains(who) {
+                if let y = m.latitude, let x = m.longitude { places[who] = (y, x, nil, nil) } else if m.thing != nil { gone.insert(who) }
+            }
         }
         func add(_ call: String, _ m: Message?) {
             // Without a place of its own, a station goes somewhere in the country of its call.
@@ -90,7 +95,7 @@ struct Traffic {
             if let m, stations[call]!.heard == nil { stations[call]!.heard = m.time; stations[call]!.snr = m.snr; stations[call]!.hz = m.hz }
         }
         for (m, e) in all where m.time >= start && wanted(m) {
-            if m.kind == .aprs, let from = m.from { if places[from] != nil { add(from, m) } }
+            if m.kind == .aprs, let who = m.thing ?? m.from { if places[who] != nil { add(who, m) } }
             guard let e else { continue }
             add(e.from, m)
             guard let to = e.to else { continue }
@@ -107,10 +112,10 @@ struct Traffic {
     /// The messages that can be shown flying, oldest first. `messages` come newest first.
     func flights(_ messages: some Sequence<Message>) -> [Flight] {
         messages.compactMap { m in
-            if m.kind == .aprs, let from = m.from, stations[from] != nil { return Flight(id: m.id, from: from, text: from) }
+            if m.kind == .aprs, m.to == nil, let who = m.thing ?? m.from { return stations[who] == nil ? nil : Flight(id: m.id, from: who, text: who) }
             guard let e = m.exchange, stations[e.from] != nil else { return nil }
             // What is left of the message without the two call signs.
-            let words = m.text.split(separator: " ").map(String.init), said = words.first == "CQ" ? "CQ" : words.dropFirst(2).joined(separator: " ")
+            let words = m.text.split(separator: " ").map(String.init), said = m.kind == .aprs ? words.dropFirst(2).joined(separator: " ") : words.first == "CQ" ? "CQ" : words.dropFirst(2).joined(separator: " ")
             return Flight(id: m.id, from: e.from, to: e.to.flatMap { stations[$0] == nil ? nil : $0 }, text: said.isEmpty ? "Call" : said)
         }.reversed()
     }

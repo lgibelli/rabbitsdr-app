@@ -1,4 +1,3 @@
-import Accelerate
 import Foundation
 
 /// Checksum shared by packet radio and ACARS, least significant bit first.
@@ -50,7 +49,7 @@ final class Packet: Decoder {
     private let tones = TonePair([1_200, 2_200], window: 40)
     /// Receivers and senders favour one tone over the other, so several balances are tried at once.
     private var slicers = [Float(0.4), 0.65, 1, 1.5, 2.4].map { Slicer(balance: $0) }
-    private var recent: [(Data, Date)] = []
+    private var recent: [(what: Data, until: Date)] = []
 
     init(hz: Double, emit: @escaping (Decoded) -> Void) { self.hz = hz; self.emit = emit }
 
@@ -58,9 +57,10 @@ final class Packet: Decoder {
 
     func feed(_ x: [Float], at time: Date) {
         for f in frames(x) {
-            recent.removeAll { time.timeIntervalSince($0.1) > 1.5 }
-            guard !recent.contains(where: { $0.0 == f }) else { continue }
-            recent.append((f, time))
+            recent.removeAll { time > $0.until }
+            let (what, seconds) = Self.essence(f)
+            guard !recent.contains(where: { $0.what == what }) else { continue }
+            recent.append((what, time.addingTimeInterval(seconds)))
             if let m = Self.message(f, hz: hz, time: time) { emit(.message(m)) }
         }
     }
@@ -105,6 +105,14 @@ final class Packet: Decoder {
 
     // MARK: What a frame says
 
+    /// What stays the same when relays repeat a report: everything but the list of relays. They need up to half a minute for that.
+    /// Within a connection the same frame may be sent again on purpose, so there only what several slicers read at once is one.
+    static func essence(_ f: Data) -> (what: Data, seconds: Double) {
+        guard let last = stride(from: 6, to: f.count, by: 7).first(where: { f[f.startIndex + $0] & 1 == 1 }), last >= 13, last + 1 < f.count, f[f.startIndex + last + 1] & 0xEF == 0x03 else { return (f, 1.5) }
+        // Whether it was relayed is noted in the byte behind each call, whether it was the last call too.
+        return (Data(f.prefix(14).enumerated().map { $0.offset % 7 == 6 ? $0.element & 0x1E : $0.element }) + f.dropFirst(last + 1), 30)
+    }
+
     static func message(_ frame: Data, hz: Double, time: Date) -> Message? {
         let f = [UInt8](frame)
         var calls: [(name: String, used: Bool)] = [], i = 0
@@ -122,7 +130,11 @@ final class Packet: Decoder {
         if control & 0xEF == 0x03 || control & 1 == 0 {      // text, sent to all or within a connection
             let info = Array(f.dropFirst(i + 2))
             if control & 0xEF == 0x03, f.count > i + 1, f[i + 1] == 0xF0, let a = APRS.read(info, to: calls[0].name) {
-                m.kind = .aprs; m.text = a.text + relay; m.latitude = a.latitude; m.longitude = a.longitude; m.to = nil
+                m.kind = .aprs; m.latitude = a.latitude; m.longitude = a.longitude; m.to = a.to; m.thing = a.thing
+                // A gateway passes on what somebody else said.
+                let gate = a.from == nil ? "" : ", via the gateway \(calls[1].name)"
+                m.from = a.from ?? m.from
+                m.text = (a.text.isEmpty ? "Position" : a.text) + gate + relay
             } else { m.text = printable(info) + relay }
         } else {
             let names: [UInt8: String] = [0x2F: "Asks to connect", 0x43: "Disconnects", 0x63: "Accepts", 0x0F: "Is busy or not connected", 0x87: "Rejects a frame"]
@@ -132,7 +144,7 @@ final class Packet: Decoder {
     }
 
     static func printable(_ bytes: some Collection<UInt8>) -> String {
-        String(String(decoding: bytes, as: UTF8.self).map { $0.isNewline ? " " : $0 }.filter { !$0.unicodeScalars.contains { $0.value < 32 || $0.value == 0xFFFD } })
+        String(String(decoding: bytes, as: UTF8.self).map { $0.isNewline ? " " : $0 }.filter { !$0.unicodeScalars.contains { $0.value < 32 || $0.value == 0x7F || $0.value == 0xFFFD } })
             .trimmingCharacters(in: .whitespaces)
     }
 
@@ -173,7 +185,9 @@ final class Packet: Decoder {
 
 /// The contents of amateur position, weather and status reports.
 enum APRS {
-    struct Report { var text: String, latitude: Double? = nil, longitude: Double? = nil }
+    /// `thing` is what the position belongs to, if it isn't the sender: something it announces. `to` is who a message is for, and
+    /// `from` who said it, if the sender only passes it on.
+    struct Report { var text: String, latitude: Double? = nil, longitude: Double? = nil, thing: String? = nil, to: String? = nil, from: String? = nil }
 
     static func read(_ info: [UInt8], to destination: String) -> Report? {
         guard let first = info.first else { return nil }
@@ -181,36 +195,80 @@ enum APRS {
         switch Character(UnicodeScalar(first)) {
         case "!", "=": return position(Array(s.dropFirst()))
         case "/", "@": return s.count > 8 ? position(Array(s.dropFirst(8))) : nil
-        case ";": return s.count > 18 ? position(Array(s.dropFirst(18))).map { r in var r = r; r.text = "Object " + String(s[1..<10]).trimmingCharacters(in: .whitespaces) + (r.text.isEmpty ? "" : ": " + r.text); return r } : nil
+        // An object has nine characters for its name, and an item from three to nine. Then comes whether it's there or gone.
+        case ";": return s.count > 18 && (s[10] == "*" || s[10] == "_") ? thing(info[1..<10], isGone: s[10] == "_", position(Array(s.dropFirst(18)))) : nil
+        case ")":
+            guard let k = s.indices.first(where: { $0 >= 4 && (s[$0] == "!" || s[$0] == "_") }), k <= 10 else { return nil }
+            return thing(info[1..<k], isGone: s[k] == "_", position(Array(s.dropFirst(k + 1))))
+        case "}": return passedOn(info, s)
         case ">": return Report(text: Packet.printable(info.dropFirst()))
-        case ":" where s.count > 11 && s[10] == ":": return Report(text: "To \(String(s[1..<10]).trimmingCharacters(in: .whitespaces)): \(Packet.printable(info.dropFirst(11)).replacingOccurrences(of: "\\{.{1,5}$", with: "", options: .regularExpression))")
+        case ":" where s.count > 11 && s[10] == ":": return message(for: String(s[1..<10]).trimmingCharacters(in: .whitespaces), Packet.printable(info.dropFirst(11)))
+        case "_" where s.count > 9:     // the weather of a station that says elsewhere where it is
+            let text = comment("_", Array(s.dropFirst(9)))
+            return text.hasPrefix("Weather: ") ? Report(text: text) : nil
+        case "$":       // what a GPS receiver says, sent on as it is
+            guard let p = DStar.place(Packet.printable(info)), p.checked else { return nil }
+            return Report(text: "", latitude: p.latitude, longitude: p.longitude)
         case "T": return Report(text: "Telemetry " + Packet.printable(info.dropFirst()))
         case "`", "'": return micE(info, destination)
         default:
-            // Some stations put their position after other text.
-            if let k = s.firstIndex(of: "!"), k < 40, let r = position(Array(s[(k + 1)...])) { return r }
+            // Some stations put their position after other text. There it's only believed written out, because almost any words
+            // could be a compressed one.
+            if let k = s.firstIndex(of: "!"), k < 40, let r = position(Array(s[(k + 1)...]), packed: false) { return r }
             return nil
         }
     }
 
-    private static func position(_ s: [Character]) -> Report? {
+    private static func thing(_ name: ArraySlice<UInt8>, isGone: Bool, _ at: Report?) -> Report? {
+        let name = Packet.printable(name)
+        guard var r = at, !name.isEmpty else { return nil }
+        r.thing = name
+        r.text = "Object " + name + (isGone ? " is gone" : r.text.isEmpty ? "" : ": " + r.text)
+        if isGone { r.latitude = nil; r.longitude = nil }
+        return r
+    }
+
+    private static func message(for whom: String, _ text: String) -> Report {
+        // Stations explain to themselves, and so to everybody, what the numbers in their telemetry mean.
+        if ["PARM.", "UNIT.", "EQNS.", "BITS."].contains(where: text.hasPrefix) { return Report(text: "What its telemetry means: " + text) }
+        let words = text.replacingOccurrences(of: "\\{.{1,5}$", with: "", options: .regularExpression)
+        if whom.hasPrefix("BLN") { return Report(text: "To everybody: " + words) }
+        let isReceipt = words.range(of: "^(ack|rej).{1,5}$", options: .regularExpression) != nil
+        return Report(text: "To \(whom): " + (isReceipt ? "message \(words.dropFirst(3)) \(words.hasPrefix("ack") ? "received" : "refused")" : words), to: whom)
+    }
+
+    /// "}CALL>APRS,TCPIP,GATE*:" and then what that station said, from the internet or from another frequency.
+    private static func passedOn(_ info: [UInt8], _ s: [Character]) -> Report? {
+        guard let colon = s.firstIndex(of: ":"), let arrow = s[..<colon].firstIndex(of: ">") else { return nil }
+        let from = String(s[1..<arrow]), to = String(s[(arrow + 1)..<colon].prefix { $0 != "," }), said = Array(info.dropFirst(colon + 1))
+        guard from.range(of: "^[A-Z0-9]{3,9}(-[A-Z0-9]{1,2})?$", options: .regularExpression) != nil, said.first != UInt8(ascii: "}"), var r = read(said, to: to) else { return nil }
+        r.from = from
+        return r
+    }
+
+    private static func position(_ s: [Character], packed: Bool = true) -> Report? {
+        func report(_ text: String, _ latitude: Double, _ longitude: Double) -> Report? {
+            abs(latitude) <= 90 && abs(longitude) <= 180 ? Report(text: text, latitude: latitude, longitude: longitude) : nil
+        }
         // 4903.50N/07201.75W-comment
-        if s.count >= 19, s[7] == "N" || s[7] == "S", s[17] == "E" || s[17] == "W" {
+        if s.count >= 19, s[7] == "N" || s[7] == "S", s[17] == "E" || s[17] == "W", (s[0..<7] + s[9..<17]).allSatisfy({ "0123456789. ".contains($0) }) {
             let blank = { (c: Character) -> Character in c == " " ? "5" : c }   // digits left out on purpose
             guard let a = Double(String(s[0..<2])), let b = Double(String(s[2..<7].map(blank))), let c = Double(String(s[9..<12])), let d = Double(String(s[12..<17].map(blank))),
                   a <= 90, b < 60, c <= 180, d < 60 else { return nil }
-            return Report(text: comment(s[18], Array(s.dropFirst(19))), latitude: (a + b / 60) * (s[7] == "S" ? -1 : 1), longitude: (c + d / 60) * (s[17] == "W" ? -1 : 1))
+            return report(comment(s[18], Array(s.dropFirst(19))), (a + b / 60) * (s[7] == "S" ? -1 : 1), (c + d / 60) * (s[17] == "W" ? -1 : 1))
         }
-        // Compressed: symbol table, 4 + 4 characters in base 91, symbol
-        guard s.count >= 13, s[0] == "/" || s[0] == "\\" || s[0].isLetter || s[0].isNumber else { return nil }
+        // Compressed: symbol table, 4 + 4 characters in base 91, symbol. A digit in the place of the table is sent as a letter from
+        // a to j, so that it isn't taken for a position written out.
+        guard packed, s.count >= 13, s[0] == "/" || s[0] == "\\" || ("A"..."Z").contains(s[0]) || ("a"..."j").contains(s[0]) else { return nil }
         let v = s[1..<9].map { Double($0.asciiValue ?? 0) - 33 }
         guard v.allSatisfy({ (0...90).contains($0) }) else { return nil }
         func number(_ k: Int) -> Double { v[k..<k + 4].reduce(0) { $0 * 91 + $1 } }
-        return Report(text: comment(s[9], Array(s.dropFirst(13))), latitude: 90 - number(0) / 380_926, longitude: -180 + number(4) / 190_463)
+        return report(comment(s[9], Array(s.dropFirst(13))), 90 - number(0) / 380_926, -180 + number(4) / 190_463)
     }
 
     private static func comment(_ symbol: Character, _ rest: [Character]) -> String {
-        var text = String(rest), parts: [String] = []
+        // One character stands for each byte up to here. Letters with accents take two bytes today, and one in older programs.
+        var text = String(validating: rest.compactMap { $0.unicodeScalars.first.map { UInt8(truncatingIfNeeded: $0.value) } }, as: UTF8.self) ?? String(rest), parts: [String] = []
         if symbol == "_" {    // a weather station
             func value(_ letter: String, _ n: Int) -> Double? {
                 text.range(of: letter + "-?[0-9]{\(n - 1),\(n)}", options: .regularExpression).flatMap { Double(text[$0].dropFirst()) }
@@ -219,6 +277,7 @@ enum APRS {
             if let h = value("h", 2) { parts.append("\(Int(h == 0 ? 100 : h)) % humidity") }
             if let b = value("b", 5) { parts.append(String(format: "%.0f hPa", b / 10)) }
             if let w = text.range(of: "^[0-9]{3}/[0-9]{3}", options: .regularExpression).map({ text[$0].split(separator: "/") }), let v = Double(w[1]) { parts.append(String(format: "wind %.0f km/h from %@°", v * 1.609, String(Int(w[0]) ?? 0))) }
+            else if let from = value("c", 3), let v = value("s", 3) { parts.append(String(format: "wind %.0f km/h from %.0f°", v * 1.609, from)) }
             if !parts.isEmpty { return "Weather: " + parts.joined(separator: ", ") }
         } else if let m = text.range(of: "^[0-9]{3}/[0-9]{3}", options: .regularExpression) {
             let v = text[m].split(separator: "/")
@@ -263,9 +322,13 @@ enum APRS {
         if course >= 400 { course -= 400 }
         var rest = Array(info.dropFirst(9))
         if let f = rest.first, "`'>]T ".utf8.contains(f) { rest.removeFirst() }
-        if rest.count >= 4, rest[3] == UInt8(ascii: "}") { rest.removeFirst(4) }       // height, in base 91
+        var height = ""
+        if rest.count >= 4, rest[3] == UInt8(ascii: "}") {       // in base 91, from 10 km below the sea
+            if rest[..<3].allSatisfy({ (33...123).contains($0) }) { height = "\(rest[..<3].reduce(0) { $0 * 91 + Int($1) - 33 } - 10_000) m above sea level" }
+            rest.removeFirst(4)
+        }
         let words = Packet.printable(rest), moving = knots > 0 ? String(format: "%.0f km/h, heading %d°", Double(knots) * 1.852, course) : ""
-        return Report(text: [moving, words].filter { !$0.isEmpty }.joined(separator: ", "), latitude: lat, longitude: lon)
+        return Report(text: [moving, height, words].filter { !$0.isEmpty }.joined(separator: ", "), latitude: lat, longitude: lon)
     }
 }
 

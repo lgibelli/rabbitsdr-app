@@ -23,14 +23,51 @@ struct MessagesPage: View {
         var start: Date { switch self { case .quarter: Date(timeIntervalSinceNow: -900); case .hour: Date(timeIntervalSinceNow: -3_600); case .day: Date(timeIntervalSinceNow: -86_400); case .week: Date(timeIntervalSinceNow: -7 * 86_400); case .all: .distantPast } }
     }
 
-    private static func band(_ m: Message) -> String { m.isBulletin || m.kind == .mesh ? m.kind.rawValue : BandPlan.band(at: m.hz)?.name ?? "" }
+    private nonisolated static func band(_ m: Message) -> String { m.isBulletin || m.kind == .mesh ? m.kind.rawValue : BandPlan.band(at: m.hz)?.name ?? "" }
+
+    /// What was asked for, and what the page shows of it. With thousands of messages that takes a while to work out, so it
+    /// happens away from the main thread, and until then the page stays as it was.
+    private struct Question: Equatable { var newest: UUID?, count: Int, band: String, span: Span, now: Date }
+    private struct Answer { var traffic: Traffic, bands: [String], messages: [Message], band: String, span: Span }
+    @State private var answer: Answer?
+    private var question: Question { Question(newest: model.messages.first?.id, count: model.messages.count, band: band, span: span, now: now) }
+    private nonisolated static func work(_ all: [Message], _ band: String, _ span: Span) async -> Answer {
+        let start = span.start, recent = all.filter { $0.time >= start }, names = recent.map(Self.band)
+        return Answer(traffic: Traffic(all, since: start) { band.isEmpty || Self.band($0) == band }, bands: Set(names).sorted { $0.localizedStandardCompare($1) == .orderedAscending },
+                      messages: band.isEmpty ? recent : zip(recent, names).filter { $0.1 == band }.map(\.0), band: band, span: span)
+    }
+    private func show(_ new: Answer) {
+        let old = answer
+        answer = new
+        if !band.isEmpty, !new.bands.contains(band) { band = "" }
+        // Once there is something else to show, the map goes there.
+        if let old, old.band != new.band || old.span != new.span { DispatchQueue.main.async { remote.fit() } }
+        let all = model.messages, late = flown == nil ? [] : all.prefix { $0.id != flown }.prefix(40).filter { m in
+            Date().timeIntervalSince(m.time) < 60 && (new.band.isEmpty || Self.band(m) == new.band) && (chosen == nil || takesPart(chosen!, m))
+        }
+        flown = all.first?.id
+        if !late.isEmpty { remote.fly(new.traffic.flights(late)) }
+    }
 
     var body: some View {
-        let start = span.start, recent = model.messages.filter { $0.time >= start }, bands = Set(recent.map(Self.band)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-        let wanted = { (m: Message) in band.isEmpty || Self.band(m) == band }
-        let traffic = Traffic(model.messages, since: start, where: wanted)
-        let only = onlyChosen ? chosen : nil, list = recent.filter { m in wanted(m) && (only == nil || takesPart(only!, m)) }
-        VStack(spacing: 0) {
+        Group { if let answer { page(answer) } else { Color.clear } }
+            .onAppear {
+                guard let e = model.arrive(.message) else { return }
+                if e.time < span.start { span = .all }
+                if model.messages.contains(where: { takesPart(e.about, $0) }) { chosen = e.about }
+            }
+            .task(id: question) {
+                let new = await Task.detached(priority: .userInitiated) { [all = model.messages, band, span] in await Self.work(all, band, span) }.value
+                // Also when more has come in the meantime, or on a busy band the page would never catch up.
+                if new.band == band, new.span == span { show(new) }
+            }
+            // Old stations leave and orange lines turn blue also when nothing new arrives.
+            .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(15)); now = Date() } }
+    }
+
+    private func page(_ a: Answer) -> some View {
+        let traffic = a.traffic, bands = a.bands, only = onlyChosen ? chosen : nil, list = only.map { c in a.messages.filter { takesPart(c, $0) } } ?? a.messages
+        return VStack(spacing: 0) {
             TwoLines {
                 Text(summary(traffic)).foregroundStyle(.secondary).lineLimit(1)
             } second: {
@@ -61,23 +98,9 @@ struct MessagesPage: View {
                 }
             } else { table(list, traffic).frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
-        .onAppear {
-            guard let e = model.arrive(.message) else { return }
-            if e.time < span.start { span = .all }
-            if model.messages.contains(where: { takesPart(e.about, $0) }) { chosen = e.about }
-        }
-        .onChange(of: band) { chosen = nil; unplaced = []; remote.fit() }
-        .onChange(of: span) { remote.fit() }
+        .onChange(of: band) { chosen = nil; unplaced = [] }
         .onChange(of: traffic.stations[chosen ?? ""] == nil) { _, gone in if gone { chosen = nil } }
-        .onChange(of: chosen) { _, c in onlyChosen = false; if c != nil { unplaced = [] }; if let c { remote.fly(traffic.flights(recent.filter { wanted($0) && takesPart(c, $0) }.prefix(12))) } }
-        .onChange(of: model.messages.first?.id, initial: true) { _, newest in
-            let new = flown == nil ? [] : model.messages.prefix { $0.id != flown }.prefix(40).filter { Date().timeIntervalSince($0.time) < 60 && wanted($0) && (chosen == nil || takesPart(chosen!, $0)) }
-            flown = newest
-            remote.fly(traffic.flights(new))
-        }
-        .onChange(of: bands) { if !band.isEmpty, !bands.contains(band) { band = "" } }
-        // Old stations leave and orange lines turn blue also when nothing new arrives.
-        .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(15)); now = Date() } }
+        .onChange(of: chosen) { _, c in onlyChosen = false; if c != nil { unplaced = [] }; if let c { remote.fly(traffic.flights(a.messages.lazy.filter { takesPart(c, $0) }.prefix(12))) } }
     }
 
     /// An empty page while older messages are waiting looks as if nothing had ever been read.
@@ -101,7 +124,7 @@ struct MessagesPage: View {
             + (t.unplaced > 0 ? ". \(t.unplaced) more didn’t say where they are." : "")
     }
 
-    private func takesPart(_ call: String, _ m: Message) -> Bool { m.from == call || m.exchange?.from == call || m.exchange?.to == call }
+    private func takesPart(_ call: String, _ m: Message) -> Bool { m.from == call || m.thing == call || m.exchange?.from == call || m.exchange?.to == call }
     /// A click on a message picks out the station that sent it on the map, or else the one it was sent to. If neither said
     /// where it is, the map shows everything and says why they're missing. Weather and warnings have no such stations.
     private func pick(_ m: Message, _ t: Traffic) {
