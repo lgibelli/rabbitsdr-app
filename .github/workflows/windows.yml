@@ -61,8 +61,8 @@ jobs:
           $rcexe = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin/*/x64/rc.exe" | Sort-Object FullName | Select-Object -Last 1
           & $rcexe.FullName /nologo /fo t.res packaging/windows/t.rc
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          New-Item -ItemType Directory app | Out-Null; Copy-Item LICENSE app/LICENSE.txt; Copy-Item tray.exe app/rabbitsdr.exe
-          & "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe" /Q /DVersion=0.2.0 "/DApp=$PWD/app" "/O$PWD" packaging/windows/rabbitsdr.iss
+          New-Item -ItemType Directory put-in | Out-Null; Copy-Item LICENSE put-in/LICENSE.txt; Copy-Item tray.exe put-in/rabbitsdr.exe
+          & "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe" /Q /DVersion=0.2.0 "/DApp=$PWD/put-in" "/O$PWD" packaging/windows/rabbitsdr.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Start-Process -Wait ./RabbitSDR-0.2.0-setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES'
           Get-ChildItem "$env:LOCALAPPDATA/Programs/RabbitSDR" | Format-Table Name, Length
