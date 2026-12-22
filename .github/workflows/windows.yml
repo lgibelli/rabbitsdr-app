@@ -66,5 +66,6 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Start-Process -Wait ./RabbitSDR-0.2.0-setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES'
           Get-ChildItem "$env:LOCALAPPDATA/Programs/RabbitSDR" | Format-Table Name, Length
-          $null = [System.Management.Automation.Language.Parser]::ParseFile("$PWD/packaging/windows/package.ps1", [ref]$null, [ref]$errors); $errors
+          $tokens = $null; $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile("$PWD/packaging/windows/package.ps1", [ref]$tokens, [ref]$errors); $errors
           if ($errors) { exit 1 }
