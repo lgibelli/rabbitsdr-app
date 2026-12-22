@@ -63,7 +63,7 @@ final class SubjectTests: XCTestCase {
     }
     func testJobsOfWhatTheReceiverDoes() {
         XCTAssertEqual(Job.of(.following(145e6, 1)), .voices); XCTAssertEqual(Job.of(.turn(.ships)), .ships); XCTAssertEqual(Job.of(.crafts(.planes)), .planes)
-        XCTAssertEqual(Job.of(.decoding(7_074_000, "FT8")), .messages); XCTAssertEqual(Job.of(.decoding(137.1e6, "a weather satellite")), .pictures); XCTAssertEqual(Job.of(.decoding(14.1e6, "international beacons")), .beacons)
+        XCTAssertEqual(Job.of(.decoding(7_074_000, .ft8)), .messages); XCTAssertEqual(Job.of(.decoding(137.1e6, .satellite)), .pictures); XCTAssertEqual(Job.of(.decoding(14.1e6, .project)), .beacons)
         XCTAssertNil(Job.of(.listening(98e6))); XCTAssertNil(Job.of(.paused))
         // What was switched off in an earlier version stays off.
         XCTAssertEqual(["Sensors", "Planes", "Ships", "Messages", "Voices", "Beacons and clocks", "Radio stations", "Satellites and pictures"].compactMap(Job.init).count, 8)

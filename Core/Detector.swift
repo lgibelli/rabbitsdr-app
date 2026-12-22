@@ -2,7 +2,10 @@ import Foundation
 
 /// Something heard at one frequency.
 struct Signal: Identifiable, Codable, Equatable {
+    /// Made by `id(_:_:)`, except for what was tuned to by hand and for the stations of a DAB block.
     var id: String
+    /// The same within 50 Hz, which is as well as a frequency is measured.
+    static func id(_ hz: Double, _ mode: Mode) -> String { "\(Int((hz / 100).rounded()))-\(mode.rawValue)" }
     var hz: Double
     var mode: Mode
     var name: String

@@ -19,7 +19,6 @@ final class DemoMesh: MeshWire {
         .init(name: "Friday", kind: .person, place: nil, hops: 2, snr: -7, rssi: -131),
     ]
     static let channels = ["Public", "#boats"]
-    static let hz = 869_618_000.0
 
     // MARK: What it sends to the computer
 

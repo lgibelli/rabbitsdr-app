@@ -30,7 +30,6 @@ final class DemoTraffic {
     // MARK: Planes
 
     private var due: [(at: Double, plane: Int, what: Int)] = DemoTraffic.planes.indices.flatMap { p in (0..<4).map { (0.11 * Double(p) + 0.13 * Double($0), p, $0) } }
-    private var isOdd = false
 
     func planes(at t: Double, samples n: Int, rate: Double) -> IQ {
         var x = IQ(re: [Float](repeating: 0, count: n), im: [Float](repeating: 0, count: n))

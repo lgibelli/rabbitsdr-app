@@ -27,6 +27,8 @@ struct Recording: Identifiable, Codable, Equatable {
     /// Played at least once, like an opened letter.
     var heard = false
     var note: String?
+    /// When it was taken out of the library. From then on it stays as long as one that has just been received.
+    var released: Date?
     /// A weather map that came by short-wave fax.
     var isMap: Bool { kind == .picture && name.hasPrefix("Weather maps") }
     /// Letters somebody drew in Hellschreiber.
@@ -73,7 +75,7 @@ final class RecordingStore {
         self.folder = folder.appending(path: "Recordings")
         library = folder.appending(path: "Library")
         for f in [self.folder, library] { try? FileManager.default.createDirectory(at: f, withIntermediateDirectories: true) }
-        all = ((try? JSONDecoder().decode([Recording].self, from: Data(contentsOf: list))) ?? []).filter { !$0.saved }
+        all = SavedList.read(list).all.filter { !$0.saved }
         // Each saved recording has its own description next to it, so the library survives without the list.
         for f in (try? FileManager.default.contentsOfDirectory(at: library, includingPropertiesForKeys: nil)) ?? [] where f.pathExtension == "json" {
             if let data = try? Data(contentsOf: f), let r = try? Self.decoder.decode(Recording.self, from: data) { all.append(r) }
@@ -120,16 +122,23 @@ final class RecordingStore {
 
     func add(_ r: Recording, samples: [Int16]) {
         queue.async { [self] in
-            do { try Self.write(samples, to: url(r), r) } catch { try? FileManager.default.removeItem(at: url(r)); NSLog("Could not save a recording: \(error.localizedDescription)"); return }
-            insert(r)
+            do { try Self.write(samples, to: url(r), r); insert(r); isFailing = false } catch { failed(r, error) }
         }
     }
     func add(_ r: Recording, picture p: Picture) {
         queue.async { [self] in
-            guard let image = p.image, let out = CGImageDestinationCreateWithURL(url(r) as CFURL, UTType.png.identifier as CFString, 1, nil) else { return }
+            guard let image = p.image else { return }
+            guard let out = CGImageDestinationCreateWithURL(url(r) as CFURL, UTType.png.identifier as CFString, 1, nil) else { return failed(r, CocoaError(.fileWriteUnknown)) }
             CGImageDestinationAddImage(out, image, [kCGImagePropertyPNGDictionary: [kCGImagePropertyPNGTitle: Self.title(r), kCGImagePropertyPNGDescription: r.text ?? ""]] as CFDictionary)
-            if CGImageDestinationFinalize(out) { insert(r) } else { try? FileManager.default.removeItem(at: url(r)) }
+            if CGImageDestinationFinalize(out) { insert(r); isFailing = false } else { failed(r, CocoaError(.fileWriteUnknown)) }
         }
+    }
+    /// On a full disk every recording fails, and saying it once is enough until one works again.
+    private var isFailing = false
+    private func failed(_ r: Recording, _ error: Error) {
+        try? FileManager.default.removeItem(at: url(r))
+        if isFailing { NSLog("Could not save a recording: \(error.localizedDescription)") } else { onError("New recordings can’t be saved. \(error.localizedDescription)") }
+        isFailing = true
     }
     /// Puts a copy of a finished sound file straight into the library.
     func keep(_ file: URL, as r: Recording) {
@@ -158,9 +167,9 @@ final class RecordingStore {
             var seen: [String: Int] = [:]
             let old = recordings.filter { r in
                 guard !r.saved else { return false }
-                if r.start < limit { return true }
-                guard r.kind == .visit else { return false }
-                let key = "\(Int(r.hz / 100))"
+                if max(r.start, r.released ?? r.start) < limit { return true }
+                guard r.kind == .visit, r.released == nil else { return false }
+                let key = Signal.id(r.hz, r.mode)
                 seen[key, default: 0] += 1
                 return seen[key]! > Self.perSignal
             }
@@ -213,6 +222,7 @@ final class RecordingStore {
             guard let old = recordings.first(where: { $0.id == r.id }) else { return }
             var new = old
             new.saved = on
+            if old.saved != on { new.released = on ? nil : Date() }
             if let note { new.note = note.isEmpty ? nil : note }
             let description = library.appending(path: "\(r.id.uuidString).json")
             do {

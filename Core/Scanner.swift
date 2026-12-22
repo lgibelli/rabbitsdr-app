@@ -4,9 +4,24 @@ import Foundation
 /// Drives the receiver: sweeps everything it can hear, follows conversations, reads digital modes, goes back
 /// to record the rest, and drops all that the moment the user wants to listen to something.
 final class Scanner {
+    /// What it reads somewhere, in the words that follow “Reading”.
+    enum Reading: String {
+        case ft8 = "FT8", ft8AndJS8 = "FT8 and JS8", wspr = "WSPR", aprs = "APRS", acars = "ACARS", typing = "what somebody types", navtex = "safety messages for ships", teletype = "the weather service’s teletype"
+        case satellite = "a weather satellite", map = "a weather map", dab = "DAB station names"
+        case longWaves = "very long waves", project = "international beacons", names = "beacon names"
+
+        var job: Job {
+            switch self {
+            case .ft8, .ft8AndJS8, .wspr, .aprs, .acars, .typing, .navtex, .teletype: .messages
+            case .satellite, .map: .pictures
+            case .dab: .stations
+            case .longWaves, .project, .names: .beacons
+            }
+        }
+    }
     enum Activity: Equatable {
         case sweeping(Double), recording(Double, Int), listening(Double), sensors, crafts(Craft.Traffic), paused, idle, stopped(String)
-        case patrolling(Double), following(Double, Int), decoding(Double, String)
+        case patrolling(Double), following(Double, Int), decoding(Double, Reading)
         /// A short turn for sensors, planes or ships, before it goes on to something else.
         case turn(Job)
     }
@@ -103,13 +118,15 @@ final class Scanner {
     func allowTalk(_ on: Bool) { lock.withLock { if keepsTalk != on { keepsTalk = on; scheduleChanged = true } } }
     private var mayKeepTalk: Bool { lock.withLock { keepsTalk } }
 
+    private let ended = DispatchSemaphore(value: 0)
     func start() {
-        let t = Thread { [self] in run(); source.close() }
+        let t = Thread { [self] in run(); source.close(); ended.signal() }
         t.qualityOfService = .userInitiated
         t.stackSize = 4 << 20
         t.start()
     }
-    func listen(_ hz: Double, _ mode: Mode, service: UInt32? = nil) { lock.withLock { target = (hz, mode, service); wantsSensors = false; wantsCrafts = nil; targetChanged = true } }
+    /// Whoever wants to hear something doesn't want a pause any more.
+    func listen(_ hz: Double, _ mode: Mode, service: UInt32? = nil) { lock.withLock { target = (hz, mode, service); wantsSensors = false; wantsCrafts = nil; targetChanged = true; isPaused = false; lock.signal() } }
     func stopListening() { lock.withLock { target = nil; targetChanged = true } }
     /// Stay where the sensors are until told otherwise, and perhaps look for one in particular.
     func listenForSensors(_ on: Bool, converted hz: Double? = nil, for one: Homing? = nil) {
@@ -121,6 +138,9 @@ final class Scanner {
     }
     func pause(_ on: Bool) { lock.withLock { isPaused = on; targetChanged = true; lock.signal() } }
     func stop() { lock.withLock { isStopped = true; lock.signal() }; source.interrupt() }
+    /// After `stop`, until a conversation that was going on is handed over and the receiver is free for others, but not for ever.
+    /// Nothing here waits for the main thread, so that one may wait.
+    func wait(atMost seconds: Double) { if ended.wait(timeout: .now() + seconds) == .success { ended.signal() } }
 
     private var interrupted: Bool { lock.withLock { isStopped || isPaused || scheduleChanged || wantsSensors || wantsCrafts != nil || target != nil } }
 
@@ -132,7 +152,7 @@ final class Scanner {
                 scheduleChanged = false
                 return (isStopped, isPaused, target, wantsSensors, wantsCrafts)
             }
-            if stopped { return }
+            if stopped { mergeFinishedLoops(); return }
             if paused {
                 callbacks.activity(.paused, nil)
                 lock.withLock {
@@ -150,8 +170,8 @@ final class Scanner {
             } else if let crafts {
                 callbacks.activity(.crafts(crafts), nil)
                 ok = CraftWatch.run(source, crafts, until: { lock.withLock { targetChanged || isPaused || isStopped } }, tell: callbacks.crafts)
-                // It ends by itself only where this receiver can't go.
-                lock.withLock { if !targetChanged, !isStopped { wantsCrafts = nil } }
+                // Where this receiver can't go, there is nothing to stay for. If only the tuning failed, it's tried again.
+                if ok, !source.covers(crafts == .planes ? ModeS.hz : CraftWatch.sea) { lock.withLock { if !targetChanged, !isStopped { wantsCrafts = nil } } }
             } else if swept < windows.count, canSweep {
                 ok = sweepNext()          // the first pass over everything comes before any recording
             } else {
@@ -164,6 +184,7 @@ final class Scanner {
                 }
             }
             if !ok {
+                mergeFinishedLoops()
                 publish()
                 callbacks.activity(.stopped("The receiver stopped sending data. Unplug it, plug it in again and press Start."), nil)
                 return
@@ -188,7 +209,8 @@ final class Scanner {
             let end = Date(timeIntervalSinceNow: seconds)
             func over() -> Bool { Date() > end || interrupted || wantedJobs != jobs }
             if j == .sensors {
-                guard source.tuneToSensors(converted: lock.withLock { converted }) else { return true }
+                // An RTL-SDR gets there by itself, so its failure was the tuning, which the next read mends.
+                guard source.tuneToSensors(converted: lock.withLock { converted }) else { return !source.covers(GadgetBand.mhz433.rawValue) || source.read() != nil }
                 callbacks.activity(.turn(j), nil)
                 return PulseCatcher.listen(source, for: nil, until: over, burst: callbacks.burst, tyre: callbacks.tyre)
             }
@@ -282,7 +304,7 @@ final class Scanner {
     }
 
     private func note(_ d: Detection) {
-        let now = Date(), id = "\(Int((d.hz / 100).rounded()))-\(d.mode.rawValue)"
+        let now = Date(), id = Signal.id(d.hz, d.mode)
         // A signal found on a visit may have been given another band's name. It's the same one, with what was read from it.
         if let old = signals[id] ?? signals.values.filter({ $0.band == d.band && abs($0.hz - d.hz) <= d.tolerance }).min(by: { abs($0.hz - d.hz) < abs($1.hz - d.hz) }) {
             var s = old
@@ -525,7 +547,6 @@ final class Scanner {
 
     // MARK: Digital radio
 
-    static let dabNames = "DAB station names"
     private var ensembleRead: [Double: Date] = [:]
     /// Reads the names in one DAB block a round, and what its stations say is playing; each block again after a quarter
     /// of an hour. Only a receiver wide enough for a whole block can. It stays until all of it is in, 25 s at most.
@@ -534,7 +555,7 @@ final class Scanner {
         let due = signals.values.filter { $0.band == Detector.dabBand && now.timeIntervalSince(ensembleRead[$0.hz] ?? .distantPast) > 900 }
         guard !interrupted, !digitalOnly, let block = due.max(by: { $0.snr < $1.snr }), let rate = source.tuneWide(block.hz) else { return true }
         ensembleRead[block.hz] = now
-        callbacks.activity(.decoding(block.hz, Self.dabNames), nil)
+        callbacks.activity(.decoding(block.hz, .dab), nil)
         let demodulator = DABDemodulator(rate: rate), decoder = EnsembleDecoder()
         while !interrupted {
             guard let x = source.read() else { return false }
@@ -559,8 +580,12 @@ final class Scanner {
         func wanted() -> Bool { lock.withLock { !(targetChanged || isPaused || isStopped) } }
         callbacks.activity(.listening(hz), nil)
         guard let service, let rate = source.tuneWide(hz) else {
-            // This receiver can't take in a whole block, so there is nothing to do until something else is wanted.
-            while wanted() { Thread.sleep(forTimeInterval: 0.2) }
+            // This receiver can't take in a whole block, so there is nothing to do until something else is wanted. Or its plug
+            // came loose, which the next read mends.
+            while wanted() {
+                guard source.read() != nil else { return false }
+                if service != nil, source.tuneWide(hz) != nil { return true }
+            }
             return true
         }
         let demodulator = DABDemodulator(rate: rate), decoder = EnsembleDecoder(playing: service), sound = DABSound()
@@ -618,16 +643,20 @@ final class Scanner {
         return true
     }
 
+    /// A pass can't be had later. Looking at another page in the meantime doesn't end it, only somebody who needs the receiver
+    /// does, or who doesn't want pictures.
+    private var wantsPassNow: Bool { lock.withLock { wantsSatellites && !isStopped && !isPaused && !wantsSensors && wantsCrafts == nil && target == nil && jobs.contains(.pictures) } }
+
     /// Stays until the satellite has set, and leaves with a picture.
     private func satelliteVisit(_ hz: Double) -> Bool {
-        let began = Date(), centre = hz + 150_000, id = "\(Int((hz / 100).rounded()))-\(Mode.lrpt.rawValue)"
-        callbacks.activity(.decoding(hz, "a weather satellite"), nil)
+        let began = Date(), centre = hz + 150_000, id = Signal.id(hz, .lrpt)
+        callbacks.activity(.decoding(hz, .satellite), nil)
         source.tune(centre)
         let s = signals[id] ?? Signal(id: id, hz: hz, mode: .lrpt, name: "Meteor weather satellite", band: "Weather satellites", category: .satellite, snr: 0, firstSeen: began, lastSeen: began)
         let t = tap(s, centre), satellite = t.decoders.first as! WeatherSatellite
         var tick = 0
-        while !interrupted, Date().timeIntervalSince(began) < 1_200 {
-            guard let x = source.read() else { return false }
+        while wantsPassNow, Date().timeIntervalSince(began) < 1_200 {
+            guard let x = source.read() else { satellite.finish(); return false }       // what came before the plug was pulled is a picture too
             _ = t.process(x, noise: 0)
             tick += 1
             if tick % 100 == 0 { mergeFinishedLoops(); publish() }
@@ -669,7 +698,7 @@ final class Scanner {
         let limit = Date(timeIntervalSinceNow: 60)
         while Date() < limit, !places.isEmpty, wantsMapNow {
             // The same map is sent on all of them, so the strongest is enough.
-            callbacks.activity(.decoding(places[0], "a weather map"), nil)
+            callbacks.activity(.decoding(places[0], .map), nil)
             var best: (hz: Double, snr: Float, noise: Float)?
             for hz in places {
                 source.tune(hz + 100_000)
@@ -691,14 +720,14 @@ final class Scanner {
     }
     /// How many lines it received. Nil if the receiver is gone.
     private func mapVisit(_ hz: Double, _ noise: Float, until end: Date) -> Int? {
-        let began = Date(), mark = BandPlan.landmark(near: hz)!, id = "\(Int((hz / 100).rounded()))-\(mark.mode.rawValue)"
-        callbacks.activity(.decoding(hz, "a weather map"), nil)
+        let began = Date(), mark = BandPlan.landmark(near: hz)!, id = Signal.id(hz, mark.mode)
+        callbacks.activity(.decoding(hz, .map), nil)
         source.tune(hz + 100_000)
         let t = tap(signals[id] ?? Signal(id: id, hz: hz, mode: mark.mode, name: mark.name, band: BandPlan.band(at: hz)?.name ?? "", category: mark.category, snr: 10, firstSeen: began, lastSeen: began), hz + 100_000)
         let fax = t.decoders.first as! Fax
         var tick = 0, lines = 0
         while wantsMapNow, Date() < end.addingTimeInterval(60) {
-            guard let x = source.read() else { return nil }
+            guard let x = source.read() else { fax.finish(); return nil }
             _ = t.process(x, noise: noise)
             tick += 1
             if tick % 100 == 0 { _ = t.take(); mergeFinishedLoops(); publish() }     // the sound isn't kept
@@ -720,12 +749,12 @@ final class Scanner {
     private func longWaveVisit() -> Bool {
         let now = Date(), centre = Self.windows[0]
         guard source.reaches(centre) else { return true }
-        callbacks.activity(.decoding(centre, "very long waves"), nil)
+        callbacks.activity(.decoding(centre, .longWaves), nil)
         source.tune(centre)
         guard let x = collect(blocks: 20) else { return false }
         let spectrum = fft.power(x), noise = noisePerHertz(Detector.quietLevel(spectrum), centre)
         let taps = BandPlan.landmarks.filter { $0.isNavy || $0.hz == 77_500 }.map { m -> LoopTap in
-            let id = "\(Int((m.hz / 100).rounded()))-\(m.mode.rawValue)"
+            let id = Signal.id(m.hz, m.mode)
             return tap(signals[id] ?? Signal(id: id, hz: m.hz, mode: m.mode, name: m.name, band: BandPlan.band(at: m.hz)?.name ?? "Time signals", category: m.category, snr: 10, firstSeen: now, lastSeen: now), centre)
         }
         while Date().timeIntervalSince(now) < 100, !interrupted {
@@ -763,18 +792,19 @@ final class Scanner {
             }
             guard !interrupted else { return true }
             guard let best else { continue }
-            guard let gaveText = teletypeStay(best.centre, best.noise) else { return false }
+            guard let gaveText = teletypeStay(best.hz, best.centre, best.noise) else { return false }
             if gaveText { break }       // the others have their turn next time
         }
         return true
     }
     /// Twenty seconds show whether there are letters. If so, it stays until they end, though not for more than five
     /// minutes or so. Nil if the receiver is gone.
-    private func teletypeStay(_ centre: Double, _ noise: Float) -> Bool? {
+    private func teletypeStay(_ hz: Double, _ centre: Double, _ noise: Float) -> Bool? {
         let marks = BandPlan.landmarks.filter { $0.teletype != nil && abs($0.hz - centre) < Detector.usable }, now = Date()
-        callbacks.activity(.decoding(marks[0].hz, marks[0].teletype?.kind == .navtex ? "safety messages for ships" : "the weather service’s teletype"), nil)
+        // Others may fit beside the one it came for.
+        callbacks.activity(.decoding(hz, marks.first { $0.hz == hz }?.teletype?.kind == .navtex ? .navtex : .teletype), nil)
         let taps = marks.map { m -> LoopTap in
-            let id = "\(Int((m.hz / 100).rounded()))-\(m.mode.rawValue)"
+            let id = Signal.id(m.hz, m.mode)
             return tap(signals[id] ?? Signal(id: id, hz: m.hz, mode: m.mode, name: m.name, band: BandPlan.band(at: m.hz)?.name ?? "", category: m.category, snr: 10, firstSeen: now, lastSeen: now), centre)
         }
         let readers = taps.compactMap(\.teletype)
@@ -825,10 +855,10 @@ final class Scanner {
         guard !order.isEmpty else { return true }
         let hz = order[projectNext % order.count], centre = hz + 100_000, now = Date()
         projectNext += 1
-        callbacks.activity(.decoding(hz, "international beacons"), nil)
+        callbacks.activity(.decoding(hz, .project), nil)
         source.tune(centre)
         guard let x = collect(blocks: 20) else { return false }
-        let noise = noisePerHertz(Detector.quietLevel(fft.power(x)), centre), id = "\(Int((hz / 100).rounded()))-\(Mode.cw.rawValue)"
+        let noise = noisePerHertz(Detector.quietLevel(fft.power(x)), centre), id = Signal.id(hz, .cw)
         let t = tap(signals[id] ?? Signal(id: id, hz: hz, mode: .cw, name: BandPlan.landmark(near: hz)?.name ?? "", band: BandPlan.band(at: hz)?.name ?? "", category: .beacon, snr: 0, firstSeen: now, lastSeen: now), centre)
         var told = now
         while Date().timeIntervalSince(now) < 191, !interrupted, !digitalOnly {
@@ -852,7 +882,7 @@ final class Scanner {
         }
         guard !interrupted, let first = signals.values.filter(nameless).max(by: { $0.snr < $1.snr }) else { return true }
         let centre = first.hz + 100_000
-        callbacks.activity(.decoding(centre, "beacon names"), nil)
+        callbacks.activity(.decoding(centre, .names), nil)
         source.tune(centre)
         guard let x = collect(blocks: 20) else { return false }
         let noise = noisePerHertz(Detector.quietLevel(fft.power(x)), centre)
@@ -885,7 +915,7 @@ final class Scanner {
     func mediumWaveVisit() -> Bool {
         let centre = MediumWaveBeacons.centre
         guard !interrupted, source.reaches(centre), !(source is DemoSource) else { return true }
-        callbacks.activity(.decoding(MediumWaveBeacons.band.lowerBound, "beacon names"), nil)
+        callbacks.activity(.decoding(MediumWaveBeacons.band.lowerBound, .names), nil)
         source.tune(centre)
         let fine = Spectrum(MediumWaveBeacons.bins), looks = 12
         var sum = [Float](repeating: 0, count: fine.size), rough = sum
@@ -902,7 +932,7 @@ final class Scanner {
                 // Its tone is there, so the beacon is, and its name doesn't change.
                 if s.station != nil { s.lastSeen = now; signals[s.id] = s } else { taps.append(tap(s, centre)) }
             } else {
-                taps.append(tap(Signal(id: "\(Int((c.hz / 100).rounded()))-\(Mode.am.rawValue)", hz: c.hz, mode: .am, name: "", band: BandPlan.band(at: c.hz)?.name ?? "", category: .beacon, snr: c.snr, firstSeen: now, lastSeen: now), centre))
+                taps.append(tap(Signal(id: Signal.id(c.hz, .am), hz: c.hz, mode: .am, name: "", band: BandPlan.band(at: c.hz)?.name ?? "", category: .beacon, snr: c.snr, firstSeen: now, lastSeen: now), centre))
             }
         }
         guard !taps.isEmpty else { publish(); return true }
@@ -918,8 +948,9 @@ final class Scanner {
 
     // MARK: Digital modes
 
-    /// Where messages are worth waiting for, busiest first, with a centre that leaves the frequency itself clear.
-    private static let digitalPlaces: [(centre: Double, slot: Bool)] = [7.074, 14.074].map(ft8) + [(144_900_000, false)] + [10.136, 3.573].map(ft8) + [(131_660_000, false)]
+    /// Where messages are worth waiting for, busiest first, with a centre that leaves the frequency itself clear. The one for
+    /// APRS has the frequencies of Europe and of North America on its two sides.
+    private static let digitalPlaces: [(centre: Double, slot: Bool)] = [7.074, 14.074].map(ft8) + [(144_600_000, false)] + [10.136, 3.573].map(ft8) + [(131_660_000, false)]
         + [21.074, 28.074, 18.100, 5.357, 24.915, 1.840, 144.174].map(ft8)
     private static func ft8(_ mhz: Double) -> (centre: Double, slot: Bool) { (mhz * 1e6 + 110_000, true) }
     private let began = Date(timeIntervalSinceNow: -3_600)
@@ -956,14 +987,14 @@ final class Scanner {
             if slow { wsprDue = now.addingTimeInterval(digitalOnly ? 480 : 1_200); end = Date(timeIntervalSince1970: begin + WSPRReader.enough + 0.2) }
         }
         guard !interrupted else { return true }
-        let marks = BandPlan.landmarks.filter { $0.isData && $0.teletype == nil && !$0.name.contains("AIS") && !$0.name.contains("VDL2") && $0.category != .image && abs($0.hz - place.centre) < Detector.usable }
-        let slot = marks.contains { $0.name == "JS8" } ? "FT8 and JS8" : "FT8"
-        callbacks.activity(.decoding(place.centre, slow ? "WSPR" : place.slot ? slot : place.centre > 140e6 ? "APRS" : "ACARS"), nil)
+        let marks = BandPlan.landmarks.filter { $0.isData && $0.teletype == nil && (place.slot || $0.mode != .usb) && !$0.name.contains("AIS") && !$0.name.contains("VDL2") && $0.category != .image && abs($0.hz - place.centre) < Detector.usable }
+        let slot: Reading = marks.contains { $0.name == "JS8" } ? .ft8AndJS8 : .ft8
+        callbacks.activity(.decoding(place.centre, slow ? .wspr : place.slot ? slot : place.centre > 140e6 ? .aprs : .acars), nil)
         source.tune(place.centre)
         guard let x = collect(blocks: 5) else { return false }
         let noise = noisePerHertz(Detector.quietLevel(fft.power(x)), place.centre)
         let taps = marks.map { m -> LoopTap in
-            let id = "\(Int((m.hz / 100).rounded()))-\(m.mode.rawValue)"
+            let id = Signal.id(m.hz, m.mode)
             return tap(signals[id] ?? Signal(id: id, hz: m.hz, mode: m.mode, name: m.name, band: BandPlan.band(at: m.hz)?.name ?? "", category: m.category, snr: 0, firstSeen: now, lastSeen: now), place.centre)
         }
         let before = digitalLuck[place.centre, default: 0]
@@ -974,7 +1005,7 @@ final class Scanner {
             guard let x = source.read() else { return false }
             let time = Date()
             DispatchQueue.concurrentPerform(iterations: taps.count) { _ = taps[$0].process(x, noise: noise, at: time) }
-            if time > end, !staying { staying = true; callbacks.activity(.decoding(place.centre, "what somebody types"), nil) }
+            if time > end, !staying { staying = true; callbacks.activity(.decoding(place.centre, .typing), nil) }
         }
         for t in taps { t.decoders.forEach { $0.finish() } }
         Thread.sleep(forTimeInterval: 0.05)
@@ -1121,7 +1152,7 @@ final class Scanner {
             for d in found where followers.count < 12 {
                 guard !followers.contains(where: { abs($0.tap.signal.hz - d.hz) < max(d.tolerance, 3_000) }), avoiding.map({ abs($0 - d.hz) > 5_000 }) != false else { continue }
                 let known = scanner.signals.values.first { ($0.mode == d.mode || $0.modeHeard == true) && abs($0.hz - d.hz) <= d.tolerance && $0.mode != .usb && $0.mode != .lsb }
-                var s = known ?? Signal(id: "\(Int((d.hz / 100).rounded()))-\(d.mode.rawValue)", hz: d.hz, mode: d.mode, name: d.name, band: d.band, category: d.category, snr: d.snr, firstSeen: Date(), lastSeen: Date())
+                var s = known ?? Signal(id: Signal.id(d.hz, d.mode), hz: d.hz, mode: d.mode, name: d.name, band: d.band, category: d.category, snr: d.snr, firstSeen: Date(), lastSeen: Date())
                 s.snr = d.snr
                 if s.station == nil { s.station = scanner.channels[scanner.key(s.hz, s.mode)]?.call }
                 let f = Follower(scanner.tap(s, centre), at: Date().addingTimeInterval(-Double(recent.count) / 100), .on(s.hz, scanner.currentPlan))

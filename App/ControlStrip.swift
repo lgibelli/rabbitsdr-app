@@ -13,8 +13,6 @@ struct ControlStrip: View {
         /// Dark enough for white letters, in light windows and dark ones.
         var color: Color { self == .scan ? pair(0x1A7F37, 0x238636) : self == .bookmarks ? pair(0x0A64D8, 0x1F6FEB) : pair(0xD70015, 0xDA3633) }
     }
-    /// What it's doing now, outlined and named in this colour.
-    static let now = pair(0x1A7F37, 0x3FB950)
 
     var body: some View {
         if model.running {
@@ -225,7 +223,7 @@ private struct LiveTuner: View {
         HStack(spacing: 4) {
             TextField("MHz", text: $typed).font(.title2.weight(.semibold).monospacedDigit()).textFieldStyle(.plain).lineLimit(1).frame(width: 112)
                 .focused($typing)
-                .onSubmit { tune(s) }
+                .onSubmit { tune() }
                 .help("Type a frequency in MHz and press Return. The \(model.receiver.rawValue) hears " + model.receiver.coverage.map { String(format: "%g to %g", $0.lowerBound / 1e6, $0.upperBound / 1e6) }.joined(separator: " and ") + " MHz.")
                 .accessibilityLabel("Frequency in MHz")
             Text("MHz").foregroundStyle(.secondary)
@@ -262,7 +260,7 @@ private struct LiveTuner: View {
             .buttonStyle(.borderedProminent).fixedSize().help("Stop listening live. The receiver goes on scanning by itself.")
     }
     private func mhz(_ hz: Double) -> String { String(format: "%.4f", hz / 1e6) }
-    private func tune(_ s: Signal) {
+    private func tune() {
         if let v = Double(typed.replacingOccurrences(of: ",", with: ".")), model.canListen(hz: v * 1e6) { model.listen(hz: v * 1e6); typing = false } else { NSSound.beep() }
     }
     @ViewBuilder private func tuning(_ s: Signal) -> some View {

@@ -100,7 +100,7 @@ private struct RecordingSettings: View {
                 Text("Off, nothing of a conversation is kept: not the patrol’s recordings, not the last minute of a signal where people talk, not what you listen to live. Broadcasts, beacons, messages and pictures are kept either way. Check the law where you are.")
             }
             Section {
-                Stepper(value: $model.keepDays, in: 1...90) { Text("Delete recordings after \(model.keepDays) \(model.keepDays == 1 ? "day" : "days")") }
+                Stepper(value: $model.keepDays, in: 1...90) { Text("Delete recordings after \(model.keepDays) \(model.keepDays == 1 ? "day" : "days")") }.help("A new number counts once it has stayed for ten seconds.")
                 LabeledContent("Library") {
                     HStack {
                         Text(size(sizes.saved)).monospacedDigit()

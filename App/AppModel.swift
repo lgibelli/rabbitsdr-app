@@ -68,7 +68,7 @@ final class AppModel {
         case .recording(let hz, let n): return "Recording \(n) \(n == 1 ? "signal" : "signals") near \(mhz(hz))"
         case .patrolling(let hz): return plan.onlyMarks ? "Going round your bookmarks, at \(mhz(hz))" : "Scanning for voices at \(mhz(hz))"
         case .following(let hz, let n): return "Recording \(n == 1 ? "a conversation" : "\(n) conversations") near \(mhz(hz))"
-        case .decoding(let hz, let what): return "Reading \(what) at \(mhz(hz))"
+        case .decoding(let hz, let what): return "Reading \(what.rawValue) at \(mhz(hz))"
         case .listening(let hz): return "You’re listening live at \(mhz(hz))"
         case .sensors, .turn(.sensors): return "Waiting for thermometers, tyres and remote controls"
         case .crafts(.planes), .turn(.planes): return "Receiving planes at 1090 MHz"
@@ -139,7 +139,7 @@ final class AppModel {
         case .recording(_, let n): return n == 1 ? "RECORDING" : "RECORDING \(n)"
         case .patrolling: return plan.onlyMarks ? "BOOKMARKS" : "VOICES"
         case .following(_, let n): return n == 1 ? "A CONVERSATION" : "\(n) CONVERSATIONS"
-        case .decoding(_, let what): return what
+        case .decoding(_, let what): return what.rawValue
         case .listening: return "LIVE"
         case .sensors, .turn(.sensors): return "SENSORS"
         case .crafts(.planes), .turn(.planes): return "PLANES"
@@ -180,18 +180,31 @@ final class AppModel {
     func chooseRecording(_ on: Bool) {
         recordingChoice = on
         if on, !plan.isOn { plan.isOn = true }
+        // There is nothing left to stay with.
+        if !on, stay == .voices { stopScanningMarks() }
     }
-    private func obeyRecordingChoice() { scanner?.allowTalk(recordsConversations); scribe.isAllowed = recordsConversations }
+    /// Whether voices have their turn depends on it as well.
+    private func obeyRecordingChoice() { scanner?.allowTalk(recordsConversations); scribe.isAllowed = recordsConversations; settle() }
     /// In the demo it changes only for the demo: its frequencies are made up.
     var plan = ChatterPlan() { didSet { if plan != oldValue { if !isDemo { UserDefaults.standard.set(try? JSONEncoder().encode(plan), forKey: "plan") }; scanner?.follow(plan); settle() } } }
     private static var savedPlan: ChatterPlan { UserDefaults.standard.data(forKey: "plan").flatMap { try? JSONDecoder().decode(ChatterPlan.self, from: $0) } ?? ChatterPlan() }
     /// Days until recordings outside the library are deleted.
     /// Nil means never asked, and that means yes.
-    var watchesSatellites = UserDefaults.standard.object(forKey: "satellites") as? Bool ?? true { didSet { UserDefaults.standard.set(watchesSatellites, forKey: "satellites"); scanner?.watchSatellites(watchesSatellites); settle(); planPasses() } }
+    var watchesSatellites = AppModel.savedSatellites { didSet { if !isDemo { UserDefaults.standard.set(watchesSatellites, forKey: "satellites") }; scanner?.watchSatellites(watchesSatellites); settle(); planPasses() } }
+    private static var savedSatellites: Bool { UserDefaults.standard.object(forKey: "satellites") as? Bool ?? true }
     /// Weather maps by short-wave fax. They come only while satellites and pictures have their turn as well.
     var watchesMaps = UserDefaults.standard.object(forKey: "maps") as? Bool ?? true { didSet { UserDefaults.standard.set(watchesMaps, forKey: "maps"); settle() } }
     private(set) var satellite: (signal: String, state: WeatherSatellite.State, at: Date)?
-    var keepDays = max(1, UserDefaults.standard.integer(forKey: "keepDays")) { didSet { UserDefaults.standard.set(keepDays, forKey: "keepDays"); store.days = keepDays; store.tidy(); mail.tidy() } }
+    var keepDays = max(1, UserDefaults.standard.integer(forKey: "keepDays")) { didSet { UserDefaults.standard.set(keepDays, forKey: "keepDays"); keepSoon() } }
+    /// Whoever clicks from 30 days down to 14 may go one too far. So nothing is deleted until the number has stayed for a while.
+    private func keepSoon() {
+        keepTimer?.invalidate()
+        keepTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.keepNow() } }
+    }
+    private func keepNow() { keepTimer?.invalidate(); keepTimer = nil; daysKept = keepDays; store.days = daysKept; store.tidy(); saveDiary() }
+    @ObservationIgnored private var keepTimer: Timer?
+    /// The number of days that counts right now.
+    @ObservationIgnored private lazy var daysKept = keepDays
     /// The general settings for the sound. A frequency can have its own, see `habits`.
     var filtering = VoiceFilter.Use(rawValue: UserDefaults.standard.string(forKey: "filtering") ?? "") ?? .automatic { didSet { UserDefaults.standard.set(filtering.rawValue, forKey: "filtering"); applySound() } }
     var filterStrength = VoiceFilter.Strength(rawValue: UserDefaults.standard.string(forKey: "filterStrength") ?? "") ?? .most { didSet { UserDefaults.standard.set(filterStrength.rawValue, forKey: "filterStrength"); applySound() } }
@@ -275,6 +288,9 @@ final class AppModel {
         _ = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
+                // The conversation or the picture that is just coming in is worth a moment.
+                self.scanner?.stop(); self.scanner?.wait(atMost: 3)
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
                 self.save()
                 self.diaryStore.flush()
                 self.mesh.save()
@@ -366,11 +382,10 @@ final class AppModel {
             }
         }
     }
+    private static let lists = URLSession(configuration: .default.discreet())
     private func load(_ address: URL, then: @escaping (Data?) -> Void) {
         // What hasn't changed since the last time isn't sent again.
-        var question = URLRequest(url: address, cachePolicy: .reloadRevalidatingCacheData)
-        question.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-        URLSession.shared.dataTask(with: question) { data, answer, _ in
+        Self.lists.dataTask(with: URLRequest(url: address, cachePolicy: .reloadRevalidatingCacheData)) { data, answer, _ in
             DispatchQueue.main.async { then((answer as? HTTPURLResponse)?.statusCode == 200 ? data : nil) }
         }.resume()
     }
@@ -400,27 +415,31 @@ final class AppModel {
         isDemo = demo
         // The demo begins with the real plan and habits, and what it changes goes away with it.
         if switches {
-            plan = Self.savedPlan; loadHabits(); stay = nil; pick(nil); lastTuned = demo ? nil : Self.savedTuned
+            plan = Self.savedPlan; leftOut = Self.savedLeftOut; keeps = Self.savedKeeps; watchesSatellites = Self.savedSatellites; loadHabits(); stay = nil; pick(nil); lastTuned = demo ? nil : Self.savedTuned
             let began = Date()
             planeArchive.flush()
             planeArchive = demo ? PlaneArchive(folder: nil, made: { DemoTraffic.history(day: $0, before: began) }) : PlaneArchive(folder: home.appending(path: "Planes"))
         }
         receiver = chosen ?? .airspy
-        loops = LoopStore(folder: demo ? URL.temporaryDirectory.appending(path: "DemoLoops") : home.appending(path: "Loops"))
         let place = demo ? URL.temporaryDirectory.appending(path: "Demo") : home
-        if demo { try? FileManager.default.removeItem(at: place) }
-        store = RecordingStore(folder: place, days: keepDays)
-        mail = MessageStore(folder: place, days: Self.messageDays)
+        // Two stores for one folder would write over each other's list, so only the demo gets new ones, and whoever comes back from it.
+        if demo || switches {
+            if demo { try? FileManager.default.removeItem(at: place) }
+            loops = LoopStore(folder: demo ? URL.temporaryDirectory.appending(path: "DemoLoops") : home.appending(path: "Loops"))
+            store = RecordingStore(folder: place, days: daysKept)
+            mail = MessageStore(folder: place, days: Self.messageDays)
+        } else { store.days = daysKept; mail.days = Self.messageDays }
         mail.tidy()
         loadDiary()
         mesh.begin(demo: demo, folder: place)
-        signals = demo ? [] : ((try? JSONDecoder().decode([Signal].self, from: Data(contentsOf: savedSignals))) ?? [])
+        let before = demo ? (all: [Signal](), isWhole: true) : SavedList.read(savedSignals)
+        signals = before.all
             .filter { Date().timeIntervalSince($0.lastSeen) < Scanner.patience($0) }
         for i in signals.indices { signals[i].category = .current(signals[i]) }
         // Versions before 0.2 didn't note when a message came. Each of them is in the list of messages, with its time.
         for i in signals.indices where signals[i].category == .digital && signals[i].said == nil { signals[i].text = nil }
         for i in signals.indices where signals[i].category == .beacon && signals[i].station?.count == 1 { signals[i].station = nil }   // misread by an earlier version
-        channels = demo ? [] : ((try? JSONDecoder().decode([Channel].self, from: Data(contentsOf: savedChannels))) ?? [])
+        channels = demo ? [] : SavedList.read(savedChannels).all
         loadBookmarks()
         recordings = store.recordings
         channels = Channel.counting(recordings, in: channels)
@@ -429,7 +448,8 @@ final class AppModel {
         for i in signals.indices where signals[i].isOnlyText { signals[i].loop = nil }      // kept by an earlier version
         rows = signals.flatMap(\.rows)
         said = demo ? [:] : ((try? JSONDecoder().decode([String: Said].self, from: Data(contentsOf: savedWords))) ?? [:])
-        loops.removeAll(except: Set(signals.filter { !$0.isOnlyText }.map(\.id)))
+        // If the list couldn't be read, it can't say which sounds aren't needed any more.
+        if before.isWhole { loops.removeAll(except: Set(signals.filter { !$0.isOnlyText }.map(\.id))) }
         hf.clear()
         vhf = Strip(range: (chosen == .rtlsdr ? 48e6 : 60e6)...260e6)
         uhf = chosen == .rtlsdr ? Strip(range: 430e6...450e6) : nil
@@ -438,8 +458,11 @@ final class AppModel {
         let id = session, speaker = speaker
         // Everything from the scanner's thread is handed to the main thread, and ignored once a newer session began.
         func main(_ work: @escaping @MainActor () -> Void) { DispatchQueue.main.async { if id == self.session { work() } } }
-        store.changed = { all in main { self.recordings = all; self.scribe.wake(); self.tell { $0.heard(all.filter { !self.isHidden($0.hz) }, at: Date()) } } }
-        store.onError = { message in main { self.storageError = message } }
+        // What was recorded still counts when the receiver is off, until the demo begins or ends.
+        weak let mine = store
+        func kept(_ work: @escaping @MainActor () -> Void) { DispatchQueue.main.async { if mine === self.store { work() } } }
+        store.changed = { all in kept { self.recordings = all; self.scribe.wake(); self.tell { $0.heard(all.filter { !self.isHidden($0.hz) }, at: Date()) } } }
+        store.onError = { message in kept { self.storageError = message } }
         store.tidy()
         // The library and retention settings also apply when no hardware is available.
         let source: RadioSource
@@ -463,7 +486,7 @@ final class AppModel {
             level: { v, o in main { self.level = (v, o) } },
             burst: { b in main { self.received(b) } },
             tyre: { t in main { self.received(t) } },
-            decoded: { s, d in main { self.received(d, from: s) } },
+            decoded: { s, d in kept { self.received(d, from: s) } },       // a picture is ready only after the end
             channels: { c in main { self.channels = c } },
             crafts: { c in main { self.received(c) } },
             masts: { m in main { self.masts.removeAll { $0.start == m.start }; self.masts.append(m); self.masts.sort { $0.start < $1.start } } }))
@@ -487,10 +510,12 @@ final class AppModel {
         // A recording needs no receiver, so it plays on.
         if playing == .live { stopPlaying() }
         scanner?.stop()
+        // It may be putting a conversation away, and until it lets go of the receiver nobody else can have it.
+        scanner?.wait(atMost: 3)
         scanner = nil
         sensorWatch?.stop(); sensorWatch = nil
         running = false
-        session += 1        // nothing the old scanner still says counts any more
+        session += 1        // nothing the old scanner still says counts any more, except what it recorded
         save()
     }
 
@@ -523,6 +548,7 @@ final class AppModel {
         var watch: SensorWatch?
         watch = SensorWatch(second, burst: { b in main { self.received(b) } }, tyre: { t in main { self.received(t) } }, crafts: { c in main { self.received(c) } },
                             ended: { main { if let w = watch, self.sensorWatch === w { self.sensorWatch = nil; self.watched = nil; self.settle() } } })
+        watch?.pause(paused)
         sensorWatch = watch
         return true
     }
@@ -651,7 +677,8 @@ final class AppModel {
     var canGoBackLive: Bool { lastTuned.map { $0.mode == .dab ? station($0).map(canPlay) ?? false : canListen(hz: $0.hz) } ?? false }
     private func station(_ t: Tuned) -> Signal? { rows.first { $0.service == t.service && abs($0.hz - t.hz) < 1_000 } }
     /// DAB needs the whole block of 1.5 MHz at once, which only the RTL-SDR takes in.
-    func canPlay(_ s: Signal) -> Bool { s.playable && (s.mode != .dab || receiver == .rtlsdr) }
+    /// The list may still have signals that only another receiver could hear.
+    func canPlay(_ s: Signal) -> Bool { s.playable && receiver.covers(s.hz) && (s.mode != .dab || receiver == .rtlsdr) }
 
     func listen(_ s: Signal) {
         // A bookmark only stands in for a signal. What is received there belongs to a real one.
@@ -667,8 +694,10 @@ final class AppModel {
         applied = nil       // the scanner drops everything for this
         waterfall.clear()
         applySound()
+        opening += 1
         speaker.startLive()
-        scanner?.listen(s.hz, s.mode, service: s.service)
+        scanner?.listen(s.hz, s.mode, service: s.service)       // which also ends a pause
+        sensorWatch?.pause(false)
         keepStill { $0.signals.contains(s.id) || $0.bookmarks.contains(s.id) }
     }
 
@@ -693,7 +722,9 @@ final class AppModel {
 
     func playLoop(_ s: Signal) {
         let again = repeatsIn(Subject.of(s))
-        guard s.loop != nil, speaker.play(loops.audio(s.id), repeats: again) else { return }
+        guard s.loop != nil, let sound = Speaker.read(loops.audio(s.id)) else { return }
+        opening += 1
+        speaker.play(sound, repeats: again)
         repeats = again
         playsAll = false
         keepStill { $0.signals.contains(s.id) || $0.bookmarks.contains(s.id) }
@@ -728,9 +759,18 @@ final class AppModel {
     var playingRecording: Recording? { if case .recording(let id) = playing { recordings.first { $0.id == id } } else { nil } }
     func file(_ r: Recording) -> URL { store.url(r) }
 
+    /// Counts what was asked for, because a long recording takes a moment to open and somebody may want something else by then.
+    @ObservationIgnored private var opening = 0
     func play(_ r: Recording, all: Bool = false) {
+        guard r.kind != .picture else { return }
+        opening += 1
+        let file = store.url(r), mine = opening
+        guard r.seconds > 120 else { if let s = Speaker.read(file) { play(r, s, all: all) }; return }
+        Task { if let s = await Task.detached(priority: .userInitiated, operation: { Speaker.read(file) }).value, opening == mine { play(r, s, all: all) } }
+    }
+    private func play(_ r: Recording, _ sound: Speaker.Sound, all: Bool) {
         let again = !all && repeatsIn(Subject.of(r.category, r.hz))
-        guard r.kind != .picture, speaker.play(store.url(r), repeats: again) else { return }
+        speaker.play(sound, repeats: again)
         playsAll = all
         // Earlier recordings of a signal can be played from the list of signals, which then stays too.
         keepStill { $0.recordings.contains(r.id) || recordings(on: page).isEmpty }
@@ -791,7 +831,7 @@ final class AppModel {
     struct Usage: Identifiable {
         enum Order: String, CaseIterable { case times = "Transmissions", seconds = "Time on the air", recent = "Last heard", frequency = "Frequency" }
         let hz: Double, mode: Mode, name: String, times: Int, seconds: Double, last: Date, since: Date
-        var id: String { "\(Int((hz / 100).rounded()))-\(mode.rawValue)" }
+        var id: String { Signal.id(hz, mode) }
     }
     private func counts(_ c: Channel) -> Bool { (c.transmissions ?? 0) > 0 && !plan.blocks(c.hz) && !c.isConstant() }
     /// What is known about a place where people talk, such as the call sign of the repeater there.
@@ -954,6 +994,7 @@ final class AppModel {
     }
 
     func stopPlaying() {
+        opening += 1
         scanner?.stopListening()
         speaker.stop()
         playsAll = false
@@ -1148,11 +1189,11 @@ final class AppModel {
     }
     private func loadDiary() {
         teller = isDemo ? Diary() : diaryStore.load()
-        teller.tidy(days: keepDays)
+        teller.tidy(days: daysKept)
         known = [:]; diary = teller.entries
     }
     private func saveDiary() {
-        tell { $0.tidy(days: keepDays) }
+        tell { $0.tidy(days: daysKept) }
         if !isDemo { diaryStore.save(teller) }
     }
 
@@ -1165,9 +1206,9 @@ final class AppModel {
     // MARK: The receiver's plan
 
     /// Jobs the receiver doesn't do. The diary leaves them out too. Voices and satellites have settings of their own.
-    private var leftOut = Set((UserDefaults.standard.stringArray(forKey: "diaryWithout") ?? []).compactMap(Job.init)).subtracting([.voices, .pictures]) {
-        didSet { UserDefaults.standard.set(leftOut.map(\.rawValue).sorted(), forKey: "diaryWithout"); settle() }
-    }
+    /// What is switched on and off in the demo stays in the demo.
+    private var leftOut = AppModel.savedLeftOut { didSet { if !isDemo { UserDefaults.standard.set(leftOut.map(\.rawValue).sorted(), forKey: "diaryWithout") }; settle() } }
+    private static var savedLeftOut: Set<Job> { Set((UserDefaults.standard.stringArray(forKey: "diaryWithout") ?? []).compactMap(Job.init)).subtracting([.voices, .pictures]) }
     func isOn(_ j: Job) -> Bool { j == .voices ? plan.isOn && recordsConversations : j == .pictures ? watchesSatellites : !leftOut.contains(j) }
     func turn(_ j: Job, on: Bool) {
         switch j {
@@ -1192,9 +1233,8 @@ final class AppModel {
     /// The job the receiver stays with because somebody asked for it on the page Now.
     private(set) var stay: Job?
     /// Some pages keep the receiver for themselves while they're open, because whoever opens them wants to see something.
-    private var keeps = Set((UserDefaults.standard.stringArray(forKey: "keeps") ?? [Job.planes, .ships, .messages].map(\.rawValue)).compactMap(Job.init)) {
-        didSet { UserDefaults.standard.set(keeps.map(\.rawValue).sorted(), forKey: "keeps") }
-    }
+    private var keeps = AppModel.savedKeeps { didSet { if !isDemo { UserDefaults.standard.set(keeps.map(\.rawValue).sorted(), forKey: "keeps") } } }
+    private static var savedKeeps: Set<Job> { Set((UserDefaults.standard.stringArray(forKey: "keeps") ?? [Job.planes, .ships, .messages].map(\.rawValue)).compactMap(Job.init)) }
     private var visiting: Job?
     func visit(_ j: Job) { visiting = j; settle() }
     /// The next page may have come before the last one went.
@@ -1295,12 +1335,12 @@ final class AppModel {
     func stopScanningMarks() { plan.onlyMarks = false; if stay == .voices { takeTurns() } }
     private var savedBookmarks: URL { home.appending(path: "bookmarks.json") }
     /// Those made in the demo are gone with it.
-    private func loadBookmarks() { bookmarks = isDemo ? Bookmarks() : (try? JSONDecoder().decode(Bookmarks.self, from: Data(contentsOf: savedBookmarks))) ?? Bookmarks() }
+    private func loadBookmarks() { bookmarks = isDemo ? Bookmarks() : Bookmarks(all: SavedList.read(savedBookmarks).all) }
     private func change(_ how: (inout Bookmarks) -> Void) {
         how(&bookmarks)
         guard !isDemo else { return }
         try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-        try? JSONEncoder().encode(bookmarks).write(to: savedBookmarks, options: .atomic)
+        do { try JSONEncoder().encode(bookmarks).write(to: savedBookmarks, options: .atomic) } catch { storageError = "Could not save the bookmarks. \(error.localizedDescription)" }
     }
     func bookmark(_ s: Signal, _ on: Bool) { change { on ? $0.add(s) : $0.remove(s) } }
     func rename(_ s: Signal, _ name: String) { change { $0.add(s); $0.rename(s, name) } }
@@ -1316,7 +1356,7 @@ final class AppModel {
     var showsAll = false { didSet { arrangeAgain() } }
     /// Signals with a recording that isn't their last minute.
     private var recorded: Set<String> = []
-    private static func id(_ r: Recording) -> String { "\(Int((r.hz / 100).rounded()))-\(r.mode.rawValue)" }
+    private static func id(_ r: Recording) -> String { Signal.id(r.hz, r.mode) }
 
     /// During the first look around nothing has a recording yet.
     private func isWorthListing(_ s: Signal) -> Bool { s.hasContent || recorded.contains(s.id) || s.isHere() || firstSweep != nil || s.id == picked?.id || bookmarks.at(s) != nil }
@@ -1345,7 +1385,7 @@ final class AppModel {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         return list.filter { s in
             c.fits(s)
-                && (q.isEmpty || bookmarks.at(s)?.name?.lowercased().contains(q) == true || s.title.lowercased().contains(q) || s.station?.lowercased().contains(q) == true || s.text?.lowercased().contains(q) == true || words(s)?.lowercased().contains(q) == true || s.band.lowercased().contains(q) || megahertz(s.hz).contains(q))
+                && (q.isEmpty || bookmarks.at(s)?.name?.lowercased().contains(q) == true || s.title.lowercased().contains(q) || s.station?.lowercased().contains(q) == true || s.text?.lowercased().contains(q) == true || words(s)?.lowercased().contains(q) == true || s.band.lowercased().contains(q) || megahertz(s.hz).lowercased().contains(q))
         }
     }
     private func worthShowing(_ c: Choice) -> [Signal] { sorted(matching(rows, c).filter { isStrong($0, on: c.subject) && (showsAll || isWorthListing($0)) }) }

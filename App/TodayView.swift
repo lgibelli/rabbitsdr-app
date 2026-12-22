@@ -21,7 +21,7 @@ struct TodayPage: View {
                     .padding(.bottom, 16)
                     let counts = model.counts
                     group("Close by", .close, "Small transmitters in and around the house. After a hundred metres or so their signal is gone.") { thermometer; tyres }
-                    group("In line of sight", .sight, "Above 30 MHz, waves travel straight. You receive what your antenna could see: towers, ships, planes, satellites.") { localRadio(counts); masts; aircraft(counts); ships(counts); satellites }
+                    group("In line of sight", .sight, "Above 30 MHz, waves travel straight. You receive what your antenna could see: towers, ships, planes, satellites.") { localRadio(counts); masts; aircraft(counts); ships; satellites }
                     group("Over the horizon", .horizon, "Below 30 MHz, waves follow the ground or bounce off layers high in the air. How far depends on the hour.") { worldRadio(counts); beacons; famous(time.date) }
                     group("Near and far", nil, "People and computers use every kind of wave.") { people; data; images; unknown(counts) }
                 }
@@ -95,7 +95,7 @@ struct TodayPage: View {
             if model.canHear(.planes) { if left(.planes) != nil { include(.planes) } else { Button("Show the Map") { UserDefaults.standard.set("On the Map", forKey: "aircraftPart"); go(.aircraft) } } }
         } open: { go(.aircraft) }
     }
-    private func ships(_ n: [Subject: Int]) -> some View {
+    private var ships: some View {
         let all = model.crafts(.ships), near = all.filter { $0.away != nil }.min { $0.sortDistance < $1.sortDistance }
         return Tile(.ships, big: left(.ships) != nil ? "Left out" : plural(all.count, "ship", "ships"),
                     text: left(.ships) ?? near.map { "\($0.title) is the nearest, \(kilometres($0.away!.distance)) to the \(Compass.name($0.away!.direction))." } ?? (all.isEmpty ? "Far from the sea and from large rivers there is nothing to hear." : "None of them said where it is yet.")) {

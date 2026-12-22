@@ -117,7 +117,10 @@ final class ReceiverStateTests: XCTestCase {
         XCTAssertEqual(recovered.recordings.first?.saved, true)
         recovered.save(r, false)
         recovered.wait()
-        XCTAssertEqual(RecordingStore(folder: folder).recordings, [r])
+        var back = try XCTUnwrap(RecordingStore(folder: folder).recordings.first)
+        XCTAssertNotNil(back.released)
+        back.released = nil
+        XCTAssertEqual(back, r)
     }
 
     func testRecoveryDoesNotExpireSavedMediaWhenLibraryIsUnwritable() throws {
