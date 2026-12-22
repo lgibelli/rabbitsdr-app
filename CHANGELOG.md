@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+SDRSpy is now called RabbitSDR, and it has learnt a lot since 0.1.0. What matters most:
+
+- **A diary in plain words.** Now tells what happens on the air as it happens: a plane and how far away it is, a thermometer that got warmer, a station on the other side of the world.
+- **Planes and ships on a map, satellites on a globe.** The planes of the last hour, day, week or month can be replayed.
+- **You decide about conversations.** They are recorded and written down only if you choose it.
+- **Many more modes.** JS8, WSPR, PSK31 and its faster and sturdier relatives, RTTY, Olivia, MFSK, DominoEX, THOR, MT63, FSQ, Throb and Hellschreiber, all found by the app itself.
+- **More to receive.** DAB stations, weather maps by short-wave fax, phone masts, D-STAR and System Fusion, and MeshCore messages through a MeshCore radio.
+- **A new order.** Everything is sorted by how far the waves come, the receiver takes turns between what you switch on, and How It Works explains each kind of signal.
+
+Some of the new modes have been tried only with generated signals so far; the points below say which. For macOS this is a new app, and the first point says how to take your recordings along.
+
+### Everything in detail
+
 - The app is now called RabbitSDR. It was SDRSpy, and its site moves from sdrspy.com to rabbitsdr.com. For macOS it is another app, so it starts with empty lists and its own settings. To take your recordings along, quit both apps and, in Finder, copy what is in `~/Library/Containers/it.salamacchine.sdrspy/Data/Library/Application Support/SDRSpy` to `~/Library/Containers/it.salamacchine.rabbitsdr/Data/Library/Application Support/RabbitSDR`, replacing what is there.
 - What is being recorded is no longer lost when the app quits, the receiver is stopped or pulled out, or another receiver is chosen: a conversation of up to half an hour, or the picture of a satellite pass. After Stop Receiver, the lists of recordings go on showing what is saved, deleted or written down.
 - One entry that can't be read no longer empties the list of recordings, the diary or the bookmarks. It costs only itself, and the file as it was stays beside the new one. If new recordings can't be saved, on a full disk for example, the app says so.
@@ -84,7 +97,7 @@
 - Remote controls of gates, garages and alarms, and doorbell buttons, appear under Sensors and remotes, as Sensors nearby is now called: whether each sends a fixed or a rolling code, and how often it was pressed. The app never shows or keeps the code. Besides 433.92 MHz it now also listens at 868.3 MHz, used in Europe, and 315 MHz, used in America and Japan. A format it doesn't know shows its bits only once they have changed.
 - The demo no longer loses the start of a transmission that begins exactly at the start of a block of samples.
 - A click on a message whose stations didn't say where they are no longer empties the messages map. The map keeps every station and says why those two aren't on it.
-- At the first start, a note that the law about listening differs from country to country, and that the app records conversations by itself. The About box names who made RabbitSDR.
+- At the first start, a note that the law about listening differs from country to country. The About box names who made RabbitSDR.
 - Under the dial of a navigation beacon, two bars move with the beam: the flash of the north signal, and how strong the beacon is at you. The delay between them is your direction.
 - The card of a plane can show its type, registration, owner, route and a photo, from adsbdb.com, adsb.lol and Planespotters.net, each named beside what it said. It is off until you ask, looks up only the plane you open, and keeps the answers for an hour.
 - The card of a radio amateur on the messages map, and a right-click on a message, lead to QRZ.com and PSK Reporter.
@@ -92,7 +105,6 @@
 - Messages read from FT8, WSPR, packet radio and the other digital modes are kept for 90 days, whatever the time for recordings: they are text and take almost no room. Their list can also show the last week.
 - Scan Bookmarks, on the Bookmarks page: the receiver goes round your bookmarks where people talk and records whoever does, like the memory scan of a scanner. Under Where to Listen, the voices can also be kept to the bookmarks while the receiver takes turns.
 - A click on what the receiver does, at the top of the window, opens its plan as a panel, on every page. Now shows the diary alone, over the whole width.
-- A new icon: three rings of distance around your antenna, with something on each, as in the sidebar: close by, in line of sight, over the horizon.
 - Ready for the Mac App Store: the privacy manifest Apple asks for, and the store's texts in docs/app-store.
 - Tells by itself whether CB radio is in AM or FM. Most of Europe talks in FM there, some countries in AM, and nothing on the air says which. The app listens both ways at once and keeps what the signal shows: in AM the voice moves its strength, in FM its frequency. From then on that channel is recorded and tuned in that way. Before, it always took FM, and AM sounded like noise. Only tried with generated signals so far.
 - Fixes after a review of the whole app:
