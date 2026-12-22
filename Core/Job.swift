@@ -16,14 +16,10 @@ enum Job: String, CaseIterable, Identifiable {
         !everyOtherRound.contains(j) || n % 2 == 0 || jobs.isSubset(of: everyOtherRound.union([.pictures]))
     }
 
-    /// The receiver can stay with one of them. Satellites come when they come.
-    var canStay: Bool { self != .pictures && self != .sweep }
-
     static func of(_ a: Scanner.Activity) -> Job? {
         switch a {
         case .turn(let j): j
-        case .decoding(_, Scanner.dabNames): .stations
-        case .decoding(_, let what): ["FT8", "FT8 and JS8", "WSPR", "APRS", "ACARS", "what somebody types", "safety messages for ships", "the weather service’s teletype"].contains(what) ? .messages : what.contains("satellite") || what == "a weather map" ? .pictures : .beacons
+        case .decoding(_, let what): what.job
         case .patrolling, .following: .voices
         case .sweeping: .sweep
         case .recording: .stations
@@ -46,8 +42,6 @@ struct TurnLog: Equatable {
     private var starts: [Start] = []
 
     var job: Job? { starts.last?.job }
-    /// When the job now going on began.
-    var since: Date? { starts.last?.at }
     var isEmpty: Bool { starts.isEmpty }
 
     /// Nil while it does none of them, because somebody listens live or it's off.

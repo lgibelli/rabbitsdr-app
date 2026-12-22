@@ -17,9 +17,8 @@ final class DiaryStore {
     func load() -> Diary {
         queue.sync {
             if let pending { return pending }
-            let entries = try? JSONDecoder().decode([Diary.Entry].self, from: Data(contentsOf: file))
             savedVersion = 0
-            return Diary(entries ?? [])
+            return Diary(SavedList.read(file).all)
         }
     }
 

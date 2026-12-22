@@ -266,7 +266,7 @@ private struct SoundView: View {
     }
     @ViewBuilder private func save(_ s: Signal) -> some View {
         if let r = recording {
-            Button(r.saved ? "Saved" : "Save to Library", systemImage: r.saved ? "books.vertical.fill" : "books.vertical") { model.save(r, !r.saved) }.help(r.saved ? "Remove from the library" : "Keep in the library")
+            Button(r.saved ? "Saved" : "Save to Library", systemImage: r.saved ? "books.vertical.fill" : "books.vertical") { model.save(r, !r.saved) }.help(r.saved ? "Remove from the library. It stays \(model.keepDays) more \(model.keepDays == 1 ? "day" : "days"), like a new recording, and is then deleted." : "Keep in the library")
         } else if s.loop != nil, playback != .live {
             let saved = model.savedLoop(s) != nil
             Button(saved ? "Saved" : "Save to Library", systemImage: saved ? "books.vertical.fill" : "books.vertical") { model.saveLoop(s) }.disabled(saved).help("The last minute changes all the time. This keeps it as it is now.")

@@ -47,7 +47,15 @@ final class Speaker {
         engine.attach(node)
         engine.connect(node, to: engine.mainMixerNode, format: format)
         engine.mainMixerNode.outputVolume = volume
+        // It stops by itself when the sound goes somewhere else, to headphones for example.
+        NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+            guard let self, isOn else { return }
+            engine.connect(engine.mainMixerNode, to: engine.outputNode, format: nil)
+            startEngine()
+        }
     }
+    /// Whether something should be heard, live or from a recording.
+    private var isOn = false
 
     func live(_ samples: [Float]) {
         let x = filtersVoice ? queue.sync { filter(samples) } : samples
@@ -63,26 +71,33 @@ final class Speaker {
 
     func startLive() {
         stop()
+        isOn = true
         startEngine()
     }
 
-    /// False if the file can't be played. Then whatever played goes on.
-    func play(_ url: URL, repeats: Bool) -> Bool {
+    /// A recording, ready to be played.
+    struct Sound { let samples: [Float], outline: [Float] }
+    /// Nil if the file can't be played. Half an hour takes about a second, so that shouldn't happen on the main thread.
+    static func read(_ url: URL) -> Sound? {
         guard let file = try? AVAudioFile(forReading: url), file.length > 0, let b = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
-              (try? file.read(into: b)) != nil, let p = b.floatChannelData?[0] else { return false }
-        let n = Int(b.frameLength) / Self.step * Self.step
-        guard file.processingFormat.sampleRate * 2 == Rate.audio, n > 0 else { return false }
-        stop()
+              (try? file.read(into: b)) != nil, let p = b.floatChannelData?[0] else { return nil }
+        let n = Int(b.frameLength) / step * step
+        guard file.processingFormat.sampleRate * 2 == Rate.audio, n > 0 else { return nil }
         let samples = Array(UnsafeBufferPointer(start: p, count: n))
-        outline = Outline.of(samples); seconds = Double(n) / Self.rate; sound = samples
-        lock.withLock { track = Track(samples: samples, repeats: repeats) }
+        return Sound(samples: samples, outline: Outline.of(samples))
+    }
+
+    func play(_ s: Sound, repeats: Bool) {
+        stop()
+        isOn = true
+        outline = s.outline; seconds = Double(s.samples.count) / Self.rate; sound = s.samples
+        lock.withLock { track = Track(samples: s.samples, repeats: repeats) }
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now(), repeating: .milliseconds(20))
         timer.setEventHandler { [weak self] in self?.feed() }
         timer.resume()
         feeder = timer
         startEngine()
-        return true
     }
 
     /// Keeps a third of a second ready, so switching the filter is heard almost at once.
@@ -118,6 +133,7 @@ final class Speaker {
     }
 
     func stop() {
+        isOn = false
         engine.pause()
         feeder?.cancel()
         feeder = nil

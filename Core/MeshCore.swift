@@ -159,7 +159,7 @@ enum MeshCore {
             asked = (c, now, 1)
             send(Frames.wrap(c.bytes))
         }
-        private func answered(_ now: Date, _ fits: (Command) -> Bool) {
+        private func answered(_ fits: (Command) -> Bool) {
             if let a = asked, fits(a.command) { asked = nil }
         }
 
@@ -186,27 +186,27 @@ enum MeshCore {
 
         private func read(_ f: [UInt8], _ now: Date) {
             switch f[0] {
-            case 1, 15: answered(now) { $0 != .hello && $0 != .query }       // it can't, or doesn't have it
+            case 1, 15: answered { $0 != .hello && $0 != .query }       // it can't, or doesn't have it
             case 2: asked?.at = now
             case 3:
                 guard let s = station(f) else { return }
                 names[s.id] = s.name
                 if asked?.command == .station(s.id) { asked = nil; var s = s; s.heard = now; tell(.heard(s)) } else { asked?.at = now; tell(.known(s)) }
-            case 4: answered(now) { $0 == .stations }
+            case 4: answered { $0 == .stations }
             case 5:
                 guard f.count >= 58 else { return }
                 let new = Radio(name: words(f[58...]), hz: Double(number(f, 48)) * 1_000, width: Double(number(f, 52)), spreading: Int(f[56]), model: radio?.model, version: radio?.version)
                 radio = new; tell(.radio(new))
-                answered(now) { $0 == .hello }
+                answered { $0 == .hello }
             case 7, 8, 16, 17, 27:
-                answered(now) { $0 == .next }
+                answered { $0 == .next }
                 if let m = message(f, now) { tell(.message(m, waited: !isCurrent)) }
                 want(.next)
             case 10:
-                answered(now) { $0 == .next }
+                answered { $0 == .next }
                 if !isCurrent { isCurrent = true; tell(.listening) }
             case 13:
-                answered(now) { $0 == .query }
+                answered { $0 == .query }
                 if f.count >= 80, var r = radio { r.model = words(f[20..<60]); r.version = words(f[60..<80]); if r != radio { radio = r; tell(.radio(r)) } }
                 guard !isSetUp else { return }
                 isSetUp = true
@@ -215,7 +215,7 @@ enum MeshCore {
                 // The key of the channel follows its name. It's nobody's business here.
                 guard f.count >= 34 else { return }
                 channels[Int(f[1])] = words(f[2..<34])
-                answered(now) { $0 == .channel(Int(f[1])) }
+                answered { $0 == .channel(Int(f[1])) }
             case 0x80:
                 guard f.count >= 33 else { return }
                 let key = hex(f[1..<33])

@@ -119,7 +119,8 @@ enum CraftWatch {
         func due() -> Bool { let now = Date(); guard now.timeIntervalSince(told) > 1 else { return false }; told = now; return true }
         switch what {
         case .planes:
-            guard let rate = source.tuneToPlanes() else { return true }
+            // Where the receiver could go but didn't, its plug may have come loose. The next read mends that, or finds it gone.
+            guard let rate = source.tuneToPlanes() else { return !source.covers(ModeS.hz) || source.read() != nil }
             let ear = PlaneReceiver(rate: rate)
             var planes = Planes()
             while !over() {

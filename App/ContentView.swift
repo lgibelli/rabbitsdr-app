@@ -206,7 +206,7 @@ private struct Sidebar: View {
         // As for the pages: the rows scroll rather than make the sidebar taller than the window.
         .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
         .confirmationDialog("Listening for voices records whoever talks", isPresented: Binding { asksToRecord != nil } set: { if !$0 { asksToRecord = nil } }, presenting: asksToRecord) { a in
-            Button("Record Conversations") { model.chooseRecording(true); model.flip(a.turnable) }
+            Button("Record Conversations") { model.chooseRecording(true); model.turn(a.turnable, on: true) }
         } message: { a in
             Text("You chose to listen without recording. Taking turns with \(a.name) needs recording to be on, from now on, until you switch it off in Settings.")
         }

@@ -2,11 +2,10 @@ import SwiftUI
 
 /// Everything read from digital modes, newest first.
 struct MessagesView: View {
-    @Environment(AppModel.self) private var model
     @Environment(\.isTight) private var isTight
     var messages: [Message]
     var waiting = "Nothing read yet"
-    var detail = "FT8 stations take turns of 15 seconds, WSPR stations of two minutes. What they send appears here once it is complete."
+    var detail = "FT8 stations take turns of 15 seconds, FT4 stations of 7.5, WSPR stations of two minutes. What they send appears here once it is complete."
     /// What a click on a message does, if anything.
     var pick: ((Message) -> Void)?
     @State private var selected: UUID?
@@ -129,7 +128,7 @@ struct DecodedView: View {
     private func waiting(_ s: Signal) -> String {
         let name = BandPlan.landmark(near: s.hz)?.name ?? s.name
         if name == "WSPR" { return "Stations begin with every even minute and need almost two minutes. The first result comes after one full turn." }
-        if name.contains("FT8") || name.contains("FT4") { return "Stations take turns of 15 seconds. The first result comes after one full turn." }
+        if name.contains("FT8") || name.contains("FT4") { return "Stations take turns of \(name.contains("FT4") ? "7.5" : "15") seconds. The first result comes after one full turn." }
         if name == "JS8" { return "Stations take turns of 15 seconds, or 10 or 30 at other speeds. A message appears when its last frame has come, one frame a turn." }
         if name.hasPrefix("Weather maps") {
             return "A map appears here line by line, two lines a second." + (WeatherMaps.timetable?.next().map { " The next one begins at \($0.starts.formatted(date: .omitted, time: .shortened)): \($0.slot.what)." } ?? "")
@@ -268,15 +267,22 @@ private struct ImageTile: View {
 struct Thumbnail: View {
     let url: URL
     private static let cache = NSCache<NSURL, NSImage>()
-    private var image: NSImage? {
-        if let i = Self.cache.object(forKey: url as NSURL) { return i }
-        guard let s = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let c = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 800] as CFDictionary) else { return nil }
-        let i = NSImage(cgImage: c, size: .zero)
-        Self.cache.setObject(i, forKey: url as NSURL)
-        return i
+    @State private var read: NSImage?
+    private var image: NSImage? { read ?? Self.cache.object(forKey: url as NSURL) }
+    /// Takes up to half a second for a satellite picture.
+    private nonisolated static func small(_ url: URL) -> CGImage? {
+        CGImageSourceCreateWithURL(url as CFURL, nil).flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 800] as CFDictionary) }
     }
-    var body: some View { if let image { Image(nsImage: image).resizable().aspectRatio(contentMode: .fit) } else { Image(systemName: "photo") } }
+    var body: some View {
+        Group { if let image { Image(nsImage: image).resizable().aspectRatio(contentMode: .fit) } else { Image(systemName: "photo") } }
+            .task(id: url) {
+                read = Self.cache.object(forKey: url as NSURL)
+                guard read == nil, let c = await Task.detached(operation: { [url] in Self.small(url) }).value, !Task.isCancelled else { return }
+                let i = NSImage(cgImage: c, size: .zero)
+                Self.cache.setObject(i, forKey: url as NSURL)
+                read = i
+            }
+    }
 }
 
 /// Morse code as dots and dashes that light up while they are heard in the recording. A long text moves along.

@@ -1,4 +1,3 @@
-import Accelerate
 import Foundation
 
 /// One flash of an on-off transmitter and the silence after it, in microseconds.

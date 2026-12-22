@@ -49,7 +49,7 @@ Apple's search doesn't read it, but Google does, and people decide by it. So it 
 > For each kind of signal, SDRSpy explains what travels through the air, why it is done that way, and how the app decodes it. The diary tells what happens as it happens: a thermometer that got warmer, a plane and how far away it is, a station on the other side of the world.
 >
 > It stays on your Mac
-> What you receive stays on your Mac. SDRSpy has no account and collects no data. It goes online for map pictures and, once a day, for lists that change, like the orbits of satellites. If you ask, it also looks up the planes you open, and finds the town you type. You can switch each of these off.
+> What you receive stays on your Mac. SDRSpy has no account and collects no data. It goes online for map pictures and, once a day, for lists that change, like the orbits of satellites. If you ask, it also looks up the planes you open, and finds the town you type. The lists and the planes have a switch in Settings, and map pictures are loaded only while a map is open.
 >
 > What you need
 > • An RTL-SDR with an R820T or R820T2 tuner, such as the RTL-SDR Blog V3, or an Airspy HF+. The RTL-SDR Blog V4 doesn't work yet.

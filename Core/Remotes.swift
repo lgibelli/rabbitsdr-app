@@ -4,7 +4,6 @@ import Foundation
 /// Japan. Gadgets from there turn up elsewhere too, so all three are listened to everywhere.
 enum GadgetBand: Double, CaseIterable {
     case mhz433 = 433_920_000, mhz868 = 868_300_000, mhz315 = 315_000_000
-    var name: String { String(format: "%g MHz", rawValue / 1e6) }
 
     /// Most of the time goes to 433.92 MHz, where the thermometers and tyres are. Seconds at each, in turn.
     static let turns: [(band: GadgetBand, seconds: Double)] = [(.mhz433, 30), (.mhz868, 12), (.mhz433, 30), (.mhz315, 12)]

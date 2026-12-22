@@ -1,4 +1,3 @@
-import Accelerate
 import Foundation
 
 /// Puts the seconds of a time signal next to those of this Mac.

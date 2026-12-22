@@ -363,7 +363,7 @@ struct RecordingRow: View {
                     Button("Block", systemImage: "nosign") { model.block(r.hz, r.title) }.help("Never record \(megahertz(r.hz)) again. You can undo this under People talking, Skipped.")
                 }
                 Button(r.saved ? "Remove from Library" : "Save", systemImage: r.saved ? "books.vertical.fill" : "books.vertical") { model.save(r, !r.saved) }
-                    .help(r.saved ? "Remove from the library. It will be deleted with the other recordings." : "Keep in the library")
+                    .help(r.saved ? "Remove from the library. It stays \(model.keepDays) more \(model.keepDays == 1 ? "day" : "days"), like a new recording, and is then deleted." : "Keep in the library")
             }
             .labelStyle(.iconOnly).buttonStyle(.borderless).font(.title3).frame(width: isNarrow ? 28 : 60, alignment: .trailing)
         }

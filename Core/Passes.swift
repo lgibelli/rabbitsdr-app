@@ -13,12 +13,19 @@ struct Orbit: Decodable {
     }
 
     var name: String { title.replacingOccurrences(of: "METEOR-M2 ", with: "Meteor-M N2-") }
-    /// Always in UTC, with six digits after the second.
+    /// Always in UTC, with six digits after the second. Looking for passes asks for it many thousand times, so each is read once.
     var measured: Date {
-        let parts = epoch.split(separator: ".")
-        guard let first = parts.first, let whole = try? Date(first + "Z", strategy: .iso8601) else { return .distantPast }
-        return whole.addingTimeInterval(parts.count > 1 ? Double("0." + parts[1]) ?? 0 : 0)
+        Self.lock.withLock {
+            if let d = Self.dates[epoch] { return d }
+            let parts = epoch.split(separator: "."), whole = parts.first.flatMap { try? Date($0 + "Z", strategy: .iso8601) }
+            let d = whole?.addingTimeInterval(parts.count > 1 ? Double("0." + parts[1]) ?? 0 : 0) ?? .distantPast
+            if Self.dates.count > 2_000 { Self.dates = [:] }
+            Self.dates[epoch] = d
+            return d
+        }
     }
+    private static let lock = NSLock()
+    private static var dates: [String: Date] = [:]
 
     /// The ones that send pictures. N2-2 fell silent in 2019. The list also has pieces that came off.
     static func weatherSatellites(_ data: Data) -> [Orbit] { all(data).filter { $0.title.wholeMatch(of: /METEOR-M2 [3-9]/) != nil } }

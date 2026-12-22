@@ -11,8 +11,7 @@ final class PlaneLookup {
 
     /// Without a cache on disk: the services ask that their answers and photos aren't stored.
     static let session: URLSession = {
-        let c = URLSessionConfiguration.ephemeral
-        c.httpAdditionalHeaders = ["User-Agent": userAgent, "Accept": "application/json"]
+        let c = URLSessionConfiguration.ephemeral.discreet(["Accept": "application/json"])
         c.timeoutIntervalForRequest = 15
         return URLSession(configuration: c)
     }()

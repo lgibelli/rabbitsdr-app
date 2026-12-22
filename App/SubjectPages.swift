@@ -103,7 +103,6 @@ private struct Stages: ViewModifier {
 extension View { func stages(_ id: String?) -> some View { modifier(Stages(id: id)) } }
 
 struct SubjectPage: View {
-    @Environment(AppModel.self) private var model
     let subject: Subject
 
     var body: some View {
