@@ -274,6 +274,12 @@ final class Fax: Decoder {
         // Cut where the noise after it begins. Going back from the end, each line of noise speaks for it, and each line of the map against it.
         var sum: Float = 0, most: Float = 0
         for k in s.noise.indices.reversed() { sum += s.noise[k] - s.noisy; if sum > most { most = sum; s.lines = k } }
+        // Where exactly: halfway between how noisy the map is and what follows it, or chance would leave a strip of noise.
+        if s.lines > 0, s.lines < all {
+            let halfway = (vDSP.mean(s.noise[..<s.lines]) + vDSP.mean(s.noise[s.lines...])) / 2
+            sum = 0; most = 0
+            for k in s.noise.indices.reversed() { sum += s.noise[k] - halfway; if sum > most { most = sum; s.lines = k } }
+        }
         while s.lines > 0, s.isEnd[s.lines - 1] { s.lines -= 1 }
         if s.lines < all, s.lines > 0 { s.lines -= 1 }       // the tone began somewhere in this one
         s.rows.removeLast(s.rows.count - s.lines * s.width)

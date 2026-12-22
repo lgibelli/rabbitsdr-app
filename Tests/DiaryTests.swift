@@ -235,7 +235,7 @@ final class DiaryTests: XCTestCase {
         lock.withLock { seen = [] }
         scanner.share([.sweep])
         XCTAssertTrue(wait(5) { !seen.isEmpty }, "the turn ends at once")
-        XCTAssertTrue(wait(5) { seen.count > 20 })
+        XCTAssertTrue(wait(12) { seen.count > 20 }, "a step takes 0.2 s, and more on a busy Mac")
         XCTAssertTrue(lock.withLock { seen.allSatisfy { Job.of($0) == .sweep } }, "\(seen)")
         scanner.share([])
         XCTAssertTrue(wait(5) { seen.last == .idle })
