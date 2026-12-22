@@ -138,7 +138,11 @@ final class TimeSignal: Decoder {
         var (level, noise) = coded ? steady() : strength()
         state.heard = (dropped + re.count) / rate
         // Once the time is known, so is where each second drops. In the last minute all but one should; in noise half of them seem to.
-        if let m = minute, stride(from: m.at - dropped - rate, through: 0, by: -rate).lazy.filter({ $0 + 10 <= level.count }).prefix(60).filter({ vDSP.mean(level[$0..<$0 + 10]) < 0.64 }).count > 45 { sure = dropped + re.count }
+        // The rest of the second has to be stronger, because with nothing at all everything is low.
+        if let m = minute, stride(from: m.at - dropped - rate, through: 0, by: -rate).lazy.filter({ $0 + 95 <= level.count }).prefix(60).filter({
+            let low = vDSP.mean(level[$0..<$0 + 10])
+            return low < 0.64 && vDSP.mean(level[$0 + 25..<$0 + 95]) > low + 0.2
+        }).count > 45 { sure = dropped + re.count }
 
         // Lay all seconds on top of each other. Whatever comes once a second adds up, and noise doesn't.
         let seconds = level.count / rate

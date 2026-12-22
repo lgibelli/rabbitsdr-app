@@ -30,19 +30,23 @@ struct MessagesPage: View {
     private struct Question: Equatable { var newest: UUID?, count: Int, band: String, span: Span, now: Date }
     private struct Answer { var traffic: Traffic, bands: [String], messages: [Message], band: String, span: Span }
     @State private var answer: Answer?
+    /// Several may be worked out at the same time, and an older one can be ready later.
+    private final class Order { var asked = 0, shown = 0 }
+    @State private var order = Order()
     private var question: Question { Question(newest: model.messages.first?.id, count: model.messages.count, band: band, span: span, now: now) }
     private nonisolated static func work(_ all: [Message], _ band: String, _ span: Span) async -> Answer {
         let start = span.start, recent = all.filter { $0.time >= start }, names = recent.map(Self.band)
         return Answer(traffic: Traffic(all, since: start) { band.isEmpty || Self.band($0) == band }, bands: Set(names).sorted { $0.localizedStandardCompare($1) == .orderedAscending },
                       messages: band.isEmpty ? recent : zip(recent, names).filter { $0.1 == band }.map(\.0), band: band, span: span)
     }
-    private func show(_ new: Answer) {
+    /// `all` is what it was worked out from. What came since then flies with the next one.
+    private func show(_ new: Answer, of all: [Message]) {
         let old = answer
         answer = new
         if !band.isEmpty, !new.bands.contains(band) { band = "" }
         // Once there is something else to show, the map goes there.
         if let old, old.band != new.band || old.span != new.span { DispatchQueue.main.async { remote.fit() } }
-        let all = model.messages, late = flown == nil ? [] : all.prefix { $0.id != flown }.prefix(40).filter { m in
+        let late = flown == nil ? [] : all.prefix { $0.id != flown }.prefix(40).filter { m in
             Date().timeIntervalSince(m.time) < 60 && (new.band.isEmpty || Self.band(m) == new.band) && (chosen == nil || takesPart(chosen!, m))
         }
         flown = all.first?.id
@@ -57,9 +61,13 @@ struct MessagesPage: View {
                 if model.messages.contains(where: { takesPart(e.about, $0) }) { chosen = e.about }
             }
             .task(id: question) {
-                let new = await Task.detached(priority: .userInitiated) { [all = model.messages, band, span] in await Self.work(all, band, span) }.value
+                order.asked += 1
+                let mine = order.asked, all = model.messages, isDemo = model.isDemo
+                let new = await Task.detached(priority: .userInitiated) { [band, span] in await Self.work(all, band, span) }.value
                 // Also when more has come in the meantime, or on a busy band the page would never catch up.
-                if new.band == band, new.span == span { show(new) }
+                guard mine > order.shown, new.band == band, new.span == span, model.isDemo == isDemo else { return }
+                order.shown = mine
+                show(new, of: all)
             }
             // Old stations leave and orange lines turn blue also when nothing new arrives.
             .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(15)); now = Date() } }

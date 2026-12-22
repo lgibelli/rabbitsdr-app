@@ -211,7 +211,7 @@ enum DStar {
         let at: Int? = switch f[0].suffix(3) {
         case "RMC": f[2] == "A" ? 3 : nil
         case "GGA": f[6] != "0" ? 2 : nil
-        case "GLL": 1
+        case "GLL": f[6] == "A" ? 1 : nil
         default: nil
         }
         func degrees(_ s: String, _ side: String, _ whole: Int, _ negative: String) -> Double? {
