@@ -106,7 +106,7 @@ final class AirspySource: RadioSource {
     static var isConnected: Bool { airspyhf_list_devices(nil, 0) > 0 }
     #endif
 
-    /// What the receiver can really hear. Outside this it reports success but stays where it was.
+    /// What the receiver can really hear. Outside this it stays where it was.
     static let coverage = [9_000.0...31_000_000.0, 60_000_000.0...260_000_000.0]
     static func covers(_ hz: Double) -> Bool { coverage.contains { $0.contains(hz) } }
     var coverage: [ClosedRange<Double>] { Self.coverage }
@@ -129,7 +129,11 @@ final class AirspySource: RadioSource {
 
     private func open() -> Bool {
         guard airspyhf_open(&device) == 0 else { device = nil; return false }
-        airspyhf_set_samplerate(device, UInt32(Rate.radio))
+        // Without this it would go on with whatever rate it had, and everything would be at the wrong pitch.
+        guard airspyhf_set_samplerate(device, UInt32(Rate.radio)) == 0 || airspyhf_set_samplerate(device, UInt32(Rate.radio)) == 0 else {
+            airspyhf_close(device); device = nil
+            return false
+        }
         airspyhf_set_hf_agc(device, 1)
         let me = Unmanaged.passUnretained(self).toOpaque()
         let started = airspyhf_start(device, { transfer in
