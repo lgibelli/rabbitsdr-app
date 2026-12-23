@@ -50,12 +50,6 @@ Everything it keeps is in `~/.local/share/rabbitsdr` on Linux (or `$XDG_DATA_HOM
 | Signatures of MeshCore stations | CryptoKit | Ed25519 and SHA-2 of our own, only to check signatures and for the demo |
 | Serial ports | IOKit | `/sys` and `/dev/serial/by-id` on Linux, the registry on Windows |
 | Voices in the demo | macOS speaks | A small robot voice of our own |
-<<<<<<< HEAD
-| Your place | A town, a locator or degrees | A locator or degrees |
-| Satellites | A globe | A flat view of the sky above you |
-| Only on the Mac for now | | Replaying the planes of a day, Find It, comparing clocks, Morse code that lights up as it plays, photos of planes, the amber and the glowing display |
-=======
->>>>>>> refs/heads/portable
 
 Each of these has one file in `Core/`: `SoundFile`, `SpeechJudge`, `PictureFile`, `Signatures`, `SerialPortElsewhere`, `DemoVoice`, `DemoPen`, `XZ`. The rest of the core doesn't know where it runs. What is ours is compiled on a Mac too, so that the tests can compare it with what macOS does.
 
@@ -71,9 +65,6 @@ It takes a scratch path of its own, because the two kinds of build don't mix. In
 
 ## Telling speech from other sounds
 
-<<<<<<< HEAD
-`OwnJudge` in `Core/SpeechJudge.swift` measures pitch, loudness and shape in stretches of 1.5 seconds, and a small network of twelve nodes weighs them. It was fitted to voices of macOS in some 30 languages and to made-up noise, tones, data and music, all sent through a simulated radio. It never saw what the classifier of macOS says. On sound it wasn't fitted to, the two agreed in 99 of 100 stretches; for speech alone, much of it weak, in 95. It takes selective calling and a buzz that comes and goes for speech more easily than macOS does. `testAgreesWithTheMac` compares the two on everything the demo sends.
-=======
 `OwnJudge` in `Core/SpeechJudge.swift` measures pitch, loudness and shape in stretches of 1.5 seconds, and a small network of twelve nodes weighs them. It was fitted to the app's own robot voice in many variations and to made-up noise, tones, data and music, all sent through a simulated radio, and never saw what macOS says.
 
 Compared with the classifier of macOS, on 331 sounds as they come out of the receiver:
@@ -86,7 +77,6 @@ Compared with the classifier of macOS, on 331 sounds as they come out of the rec
 | Tones, Morse code, data, music and machines | 99 % | 79 of 80 |
 
 Where they differ, it misses voices that are weak in AM, and a few of the Mac's oldest ones, which sound mechanical. `testAgreesWithTheMac` compares the two on what the demo sends.
->>>>>>> refs/heads/portable
 
 ## Rules
 
