@@ -1,10 +1,18 @@
 import Foundation
 #if os(Windows)
+import CTray
 import WinSDK
+
+let isSeen = tray_voice(nil) == 1
 #endif
 
 func say(_ s: String) { FileHandle.standardOutput.write(Data((s + "\n").utf8)) }
-func give(up why: String) -> Never { FileHandle.standardError.write(Data((why + "\n").utf8)); exit(1) }
+func give(up why: String) -> Never {
+    #if os(Windows)
+    if !isSeen { tray_warn(why); exit(1) }
+    #endif
+    FileHandle.standardError.write(Data((why + "\n").utf8)); exit(1)
+}
 
 let options: Options
 do { options = try Options(Array(CommandLine.arguments.dropFirst())) } catch { give(up: "\((error as? Options.Wrong)?.why ?? "\(error)") See rabbitsdr --help.") }
@@ -19,6 +27,10 @@ if let d = options.data { Folders.data = URL(fileURLWithPath: d, isDirectory: tr
     give(up: "Say where to keep recordings and settings, with --data. On a Mac, better use the app: https://rabbitsdr.com")
 }
 do { try Folders.make() } catch { give(up: "The folder \(Folders.data.path) can’t be made. \(error.localizedDescription)") }
+#if os(Windows)
+if !options.demo, options.data == nil, tray_is_second() != 0 { exit(0) }        // the one that runs shows its page
+if !isSeen { _ = tray_voice(Folders.data.appending(path: "rabbitsdr.log").path) }
+#endif
 guard Files.isComplete else { give(up: "The files of the page are missing beside the program. Install it again.") }
 /// Before the model, which reads what is in the folder and tidies it. Kept as long as the program runs.
 let folderLock: FolderLock
@@ -40,7 +52,12 @@ if let p = site.door.password {
     say("From other computers and telephones on your network: http://\(ProcessInfo.processInfo.hostName):\(site.port)/")
     say("The password: \(p)")
 }
-say("It keeps what it hears in \(Folders.data.path). Ctrl-C ends it.")
+#if os(Windows)
+let kept = Folders.data.path.replacingOccurrences(of: "/", with: "\\")
+#else
+let kept = Folders.data.path
+#endif
+say("It keeps what it hears in \(kept). Ctrl-C ends it.")
 if options.opensBrowser { Browser.open(address) }
 
 /// Finishes what is being recorded, writes down what isn't saved yet, and ends.
@@ -48,9 +65,14 @@ if options.opensBrowser { Browser.open(address) }
     site.stop()
     model.end()
     UserDefaults.standard.flush()
+    #if os(Windows)
+    tray_stop()
+    #endif
     exit(0)
 }
 #if os(Windows)
+_ = tray_start("RabbitSDR", address, { DispatchQueue.main.async { MainActor.assumeIsolated { finish() } } })
+Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in MainActor.assumeIsolated { tray_says("RabbitSDR\n\(model.status.prefix(100))") } }
 SetConsoleCtrlHandler({ _ in
     DispatchQueue.main.async { MainActor.assumeIsolated { finish() } }
     Sleep(10_000)       // Windows ends the program as soon as this returns

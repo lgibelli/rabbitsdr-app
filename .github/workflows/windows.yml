@@ -1,0 +1,122 @@
+name: Windows
+
+on:
+  push:
+    branches: [main, windows]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SWIFT: 6.4.4
+  LIBUSB: 1.0.30
+  LIBUSB_SHA256: 7fb1dfec805b97983763d7d0ae244320da12add1003d4249c96cc4d586398c79
+
+jobs:
+  test:
+    name: Tests, part ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, rest, receivers]
+    runs-on: windows-2025
+    timeout-minutes: 120
+    # Nobody plugs a receiver into GitHub's machines, so one part has a libusb that answers as receivers would.
+    env: { RABBITSDR_LIBUSB: "${{ matrix.part == 'receivers' && 'fake' || '1' }}" }
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Swift
+        run: |
+          $url = "https://download.swift.org/swift-$env:SWIFT-release/windows10/swift-$env:SWIFT-RELEASE/swift-$env:SWIFT-RELEASE-windows10.exe"
+          curl.exe -sSfL -o "$env:RUNNER_TEMP\swift.exe" $url
+          $signed = Get-AuthenticodeSignature "$env:RUNNER_TEMP\swift.exe"
+          "$($signed.Status): $($signed.SignerCertificate.Subject)"
+          if ($signed.Status -ne 'Valid') { exit 1 }
+          # Now and then it ends without having installed anything, and says so only in its exit code.
+          foreach ($try in 1..3) {
+            $setup = Start-Process -Wait -PassThru "$env:RUNNER_TEMP\swift.exe" -ArgumentList '/quiet','/norestart'
+            $there = Get-ChildItem "$env:LOCALAPPDATA\Programs\Swift\Toolchains\*\usr\bin\swift.exe" -ErrorAction SilentlyContinue
+            "try ${try}: exit code $($setup.ExitCode), $(if ($there) { $there.FullName } else { 'no swift.exe' })"
+            if ($there) { $there.DirectoryName | Add-Content $env:GITHUB_PATH; break }
+            Start-Sleep 20
+          }
+          if (-not $there) { exit 1 }
+          Remove-Item "$env:RUNNER_TEMP\swift.exe"
+          # The installer changes the paths of the user and the machine, which steps that already run don't see.
+          foreach ($where in 'Machine','User') {
+            [Environment]::GetEnvironmentVariable('Path', $where) -split ';' | Where-Object { $_ -match 'Swift' } | Add-Content $env:GITHUB_PATH
+            $sdk = [Environment]::GetEnvironmentVariable('SDKROOT', $where)
+            if ($sdk) { "SDKROOT=$sdk" | Add-Content $env:GITHUB_ENV }
+          }
+      - name: libusb
+        run: |
+          curl.exe -sSfL -o "$env:RUNNER_TEMP\libusb.7z" "https://github.com/libusb/libusb/releases/download/v$env:LIBUSB/libusb-$env:LIBUSB.7z"
+          if ((Get-FileHash "$env:RUNNER_TEMP\libusb.7z").Hash -ne $env:LIBUSB_SHA256) { 'libusb is not the file it should be'; exit 1 }
+          7z x "$env:RUNNER_TEMP\libusb.7z" "-o$env:RUNNER_TEMP\libusb" -y | Out-Null
+          "LIBUSB_DIR=$env:RUNNER_TEMP\libusb" | Add-Content $env:GITHUB_ENV
+          Get-ChildItem -Recurse "$env:RUNNER_TEMP\libusb" -Include libusb.h, libusb-1.0.lib, libusb-1.0.dll | ForEach-Object FullName
+      - name: Build
+        run: |
+          swift build -c release --build-tests -Xswiftc -enable-testing 2>&1 | Tee-Object build.log | Select-String 'error:','Build' | Select-Object -Unique -First 150
+          exit $LASTEXITCODE
+      - name: Test
+        env:
+          # The slowest classes, as in ci.yml. The rest runs every class but these, so a new one is never left out.
+          SLOW: DominoTests|MFSKTests TypingTests|FSQTests QPSKTests|ThrobTests|OliviaTests
+          PART: ${{ matrix.part }}
+        run: |
+          $dll = Get-ChildItem -Recurse $env:LIBUSB_DIR -Filter libusb-1.0.dll | Where-Object FullName -match 'VS2022\\MS64\\dll' | Select-Object -First 1
+          Copy-Item $dll.FullName (swift build -c release --show-bin-path)
+          $parts = $env:SLOW -split ' '
+          $pick = if ($env:PART -eq 'receivers') { '--filter', 'ReceiverUSBTests|ReceiverStateTests' } elseif ($env:PART -eq 'rest') { '--skip', "CoreTests\.($($parts -join '|'))/" } else { '--filter', "CoreTests\.($($parts[[int]$env:PART - 1]))/" }
+          swift test -c release --skip-build -Xswiftc -enable-testing @pick 2>&1 | Tee-Object test.log | Select-String 'error:','Fatal','Test Case.*(passed|failed|skipped)','Executed'
+          exit $LASTEXITCODE
+
+  package:
+    name: Package, installed and tried
+    runs-on: windows-2025
+    timeout-minutes: 90
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Swift
+        run: |
+          $url = "https://download.swift.org/swift-$env:SWIFT-release/windows10/swift-$env:SWIFT-RELEASE/swift-$env:SWIFT-RELEASE-windows10.exe"
+          curl.exe -sSfL -o "$env:RUNNER_TEMP\swift.exe" $url
+          $signed = Get-AuthenticodeSignature "$env:RUNNER_TEMP\swift.exe"
+          "$($signed.Status): $($signed.SignerCertificate.Subject)"
+          if ($signed.Status -ne 'Valid') { exit 1 }
+          # Now and then it ends without having installed anything, and says so only in its exit code.
+          foreach ($try in 1..3) {
+            $setup = Start-Process -Wait -PassThru "$env:RUNNER_TEMP\swift.exe" -ArgumentList '/quiet','/norestart'
+            $there = Get-ChildItem "$env:LOCALAPPDATA\Programs\Swift\Toolchains\*\usr\bin\swift.exe" -ErrorAction SilentlyContinue
+            "try ${try}: exit code $($setup.ExitCode), $(if ($there) { $there.FullName } else { 'no swift.exe' })"
+            if ($there) { $there.DirectoryName | Add-Content $env:GITHUB_PATH; break }
+            Start-Sleep 20
+          }
+          if (-not $there) { exit 1 }
+          Remove-Item "$env:RUNNER_TEMP\swift.exe"
+          # The installer changes the paths of the user and the machine, which steps that already run don't see.
+          foreach ($where in 'Machine','User') {
+            [Environment]::GetEnvironmentVariable('Path', $where) -split ';' | Where-Object { $_ -match 'Swift' } | Add-Content $env:GITHUB_PATH
+            $sdk = [Environment]::GetEnvironmentVariable('SDKROOT', $where)
+            if ($sdk) { "SDKROOT=$sdk" | Add-Content $env:GITHUB_ENV }
+          }
+      - name: libusb
+        run: |
+          curl.exe -sSfL -o "$env:RUNNER_TEMP\libusb.7z" "https://github.com/libusb/libusb/releases/download/v$env:LIBUSB/libusb-$env:LIBUSB.7z"
+          if ((Get-FileHash "$env:RUNNER_TEMP\libusb.7z").Hash -ne $env:LIBUSB_SHA256) { 'libusb is not the file it should be'; exit 1 }
+          7z x "$env:RUNNER_TEMP\libusb.7z" "-o$env:RUNNER_TEMP\libusb" -y | Out-Null
+          "LIBUSB_DIR=$env:RUNNER_TEMP\libusb" | Add-Content $env:GITHUB_ENV
+          Get-ChildItem -Recurse "$env:RUNNER_TEMP\libusb" -Include libusb.h, libusb-1.0.lib, libusb-1.0.dll | ForEach-Object FullName
+      - name: Pack
+        run: packaging/windows/package.ps1
+      - uses: actions/upload-artifact@v7
+        with: { name: windows, path: "build/windows/*.*", retention-days: 14, if-no-files-found: error }
+      - name: Install it as anybody would, and open the demo
+        run: packaging/windows/try.ps1

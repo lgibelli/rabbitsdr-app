@@ -1,5 +1,6 @@
 import Foundation
 #if os(Windows)
+import CTray
 import WinSDK
 #endif
 
@@ -127,7 +128,8 @@ private enum WindowsPorts {
             guard let all = Key(machine, "SYSTEM\\CurrentControlSet\\Enum\\" + bus) else { return [] }
             return all.keys.flatMap { kind -> [SerialDevice.Remembered] in
                 guard let k = Key(all.key, kind) else { return [] }
-                return k.keys.map { instance in
+                // The list also has what was plugged in years ago, and its port may belong to something else by now.
+                return k.keys.filter { tray_has_device("\(bus)\\\(kind)\\\($0)") != 0 }.map { instance in
                     let own = Key(k.key, instance)?.texts ?? [:]
                     return .init(kind: kind, instance: instance, port: Key(k.key, instance + "\\Device Parameters")?.texts["PortName"], name: own["FriendlyName"], parts: own["ParentIdPrefix"])
                 }
