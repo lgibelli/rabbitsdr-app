@@ -85,7 +85,7 @@ final class AircraftBeacons {
 
     init(_ text: String) {
         var all: [String: [Entry]] = [:]
-        for line in text.split(separator: "\n") {
+        for line in text.split(whereSeparator: \.isNewline) {      // Windows ends its lines in another way
             let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
             // "nan" is a number to Swift, but nowhere on the map.
             guard f.count == 7, let khz = Double(f[2]), let lat = Double(f[3]), let lon = Double(f[4]), (1...1_000_000).contains(khz), abs(lat) <= 90, abs(lon) <= 180 else { continue }

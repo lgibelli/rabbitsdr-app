@@ -19,7 +19,7 @@ final class Guard: @unchecked Sendable {
         self.port = port; self.isOpen = isOpen
         guard isOpen else { password = nil; pass = ""; names = []; return }
         // Both stay the same, or everybody would have to type it again after each start.
-        let file = folder.appending(path: "password"), old = ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+        let file = folder.appending(path: "password"), old = ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(whereSeparator: \.isNewline).map(String.init)
         if old.count == 2, old[0].count >= 16, old[1].count >= 32 { (password, pass) = (old[0], old[1]) } else {
             let new = Guard.secret(16, from: "abcdefghjkmnpqrstuvwxyz23456789"), grouped = stride(from: 0, to: 16, by: 4).map { String(Array(new)[$0..<$0 + 4]) }.joined(separator: "-")
             (password, pass) = (grouped, Guard.secret(48))

@@ -24,6 +24,8 @@ The Mac app links `libairspyhf.a`. It is Homebrew's build of version 1.6.8, to t
 | `iqbalancer.h` | 858de580337bad9c04a7a104941d38138e421b5cf6444d80fa0f534c39eb909f |
 | `LICENSE` | b4c330f1c73fda6b5ea4b87b08fbf7fe030fd128ca115e84e37f03eaebaaddd6 |
 
+`tzdb/zone.tab` is the list of time zones and their places from the tz database, unchanged and in the public domain. Only Linux and Windows get it, because macOS has its own.
+
 libusb itself is not here. It is under the LGPL 2.1, so it is only linked, as a library of its own that anybody can replace.
 
 The licences are in each folder and, all together, in `THIRD-PARTY.txt`.
