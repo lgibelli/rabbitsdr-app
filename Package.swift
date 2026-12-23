@@ -2,6 +2,10 @@
 // The core of RabbitSDR without the Mac app, for Linux and Windows. The Mac app is built from project.yml, not from here.
 import PackageDescription
 
+// Two switches for a Mac, to try there what Linux and Windows get: RABBITSDR_PORTABLE=1 leaves out Apple's frameworks,
+// RABBITSDR_PORTABLE_MATHS=1 takes our own maths functions. RABBITSDR_LIBUSB is explained below.
+let portable = Context.environment["RABBITSDR_PORTABLE"] == "1"
+
 // RABBITSDR_LIBUSB=1 uses libusb on a Mac too, to try that out. RABBITSDR_LIBUSB=fake uses a made-up libusb on any system,
 // so that the tests can plug receivers in and out.
 let asked = Context.environment["RABBITSDR_LIBUSB"] ?? ""
@@ -45,8 +49,6 @@ if !libusb {
             + (fake ? ["Portable/CReceivers/test/fake_libusb.c"] : []),
         publicHeadersPath: "Portable/CReceivers/include", cSettings: settings, linkerSettings: links)]
 }
-let choices: [SwiftSetting] = (libusb ? [.define("RABBITSDR_LIBUSB")] : []) + (fake ? [.define("RABBITSDR_FAKE_USB"), .unsafeFlags(["-Xcc", "-DRABBITSDR_FAKE_USB"])] : [])
-
 // The maths functions of Apple's Accelerate, for the systems that don't have it. On a Mac they have another name and only their
 // own tests use them, unless RABBITSDR_PORTABLE_MATHS=1 is set: then `import Accelerate` means them everywhere.
 #if os(macOS)
@@ -63,20 +65,33 @@ let maths: [Target] = [
     .testTarget(name: "MathsTests", dependencies: [.target(name: mathsName)], path: "Portable/Accelerate/Tests"),
 ]
 
+// What all Swift code here is compiled with. The C code is a module that no file has to name, as in Xcode.
+let choices: [SwiftSetting] = [.enableUpcomingFeature("BareSlashRegexLiterals")]
+    + (libusb ? [.define("RABBITSDR_LIBUSB")] : []) + (fake ? [.define("RABBITSDR_FAKE_USB"), .unsafeFlags(["-Xcc", "-DRABBITSDR_FAKE_USB"])] : [])
+    + (portable ? [.define("PORTABLE")] : [])
+    + [.unsafeFlags(["-Xcc", "-DACCELERATE_NEW_LAPACK", "-Xfrontend", "-import-module", "-Xfrontend", "CReceivers"] + mathsFlags)]
+
+// The app's own model, without its windows. What a Mac has and others don't is in Server/ under the same names.
+let model = ["AppModel", "ClockStrip", "MeshRadio", "Online", "PlaneLookup", "ReceiverMode", "Turning", "Words"].map { "App/\($0).swift" }
+let server = ["Actions", "Air", "Files", "Guard", "Here", "HTTP", "JSON", "Loudspeaker", "main", "Options", "Pages", "Site", "Sockets"].map { "Server/\($0).swift" }
+let rabbit = ["head", "earl1", "earl2", "earl3", "earr1", "earr2", "earr3"].map { "App/rabbit-\($0).png" }
+
 let package = Package(
     name: "rabbitsdr",
     platforms: [.macOS("27.0")],
     targets: maths + receivers + [
         .executableTarget(name: "rabbitsdr", dependencies: ["CReceivers"] + mathsNeeded, path: ".",
-            exclude: ["App", "Tests", "USB", "docs", "scripts", "contrib", "packaging", "Portable", "project.yml", "LICENSE", "NOTICE", "README.md", "CHANGELOG.md", "THIRD-PARTY.txt", "release.env.example",
-                      "Vendor/ft8_lib", "Vendor/airspyhf", "Vendor/README.md"],
-            sources: ["Core", "Server"],
-            resources: [.copy("Vendor/dpdfnet/dpdfnet8_8khz.onnx"), .copy("Vendor/ourairports/navaids.tsv"), .copy("Vendor/js8core/jsc-words.lzma"), .copy("Data/satellites.json"), .copy("Data/famous.json")],
-            swiftSettings: choices + [.enableUpcomingFeature("BareSlashRegexLiterals"), .unsafeFlags(["-Xcc", "-DACCELERATE_NEW_LAPACK", "-Xfrontend", "-import-module", "-Xfrontend", "CReceivers"] + mathsFlags)]),
-        // The app's own tests. They name the module nowhere, because in Xcode they are compiled together with the core.
+            exclude: ["Tests", "USB", "docs", "scripts", "contrib", "packaging", "Portable", "project.yml", "LICENSE", "NOTICE", "README.md", "CHANGELOG.md", "THIRD-PARTY.txt", "release.env.example",
+                      "Vendor/ft8_lib", "Vendor/airspyhf", "Vendor/README.md", "Vendor/dpdfnet/LICENSE", "Vendor/js8core/LICENSE", "Vendor/js8core/README.md",
+                      "App/AppIcon.icon", "App/Credits.html", "App/PrivacyInfo.xcprivacy", "Server/Tests"],
+            sources: ["Core"] + model + server,
+            resources: (["Server/Web", "Vendor/dpdfnet/dpdfnet8_8khz.onnx", "Vendor/ourairports/navaids.tsv", "Vendor/js8core/jsc-words.lzma", "Data/satellites.json", "Data/famous.json"] + rabbit).map { .copy($0) },
+            swiftSettings: choices),
+        // The app's own tests. They don't name the module, because in Xcode they are compiled together with the core.
         .testTarget(name: "CoreTests", dependencies: ["rabbitsdr", "CReceivers"] + mathsNeeded, path: "Tests",
-            swiftSettings: choices + [.enableUpcomingFeature("BareSlashRegexLiterals"),
-                .unsafeFlags(["-Xcc", "-DACCELERATE_NEW_LAPACK", "-Xfrontend", "-import-module", "-Xfrontend", "CReceivers", "-Xfrontend", "-testable-import-module", "-Xfrontend", "rabbitsdr"] + mathsFlags)]),
+            swiftSettings: choices + [.unsafeFlags(["-Xfrontend", "-testable-import-module", "-Xfrontend", "rabbitsdr"])]),
+        // The web server, asked over real connections, and what it tells the page.
+        .testTarget(name: "ServerTests", dependencies: ["rabbitsdr", "CReceivers"] + mathsNeeded, path: "Server/Tests", swiftSettings: choices),
     ],
     swiftLanguageModes: [.v5]
 )

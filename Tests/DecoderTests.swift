@@ -129,7 +129,7 @@ final class DecoderTests: XCTestCase {
         XCTAssertEqual(i.line(at: now), "Traffic news on air now, Pop music, also on 89.4, 95.1 MHz")
         XCTAssertEqual(i.line(at: now + 300), "Pop music, also on 89.4, 95.1 MHz")       // long over, perhaps
         i.ahead = 12
-        XCTAssertEqual(i.line(at: now + 300), "Pop music, also on 89.4, 95.1 MHz, its clock is 12 s behind this Mac’s")
+        XCTAssertEqual(i.line(at: now + 300), "Pop music, also on 89.4, 95.1 MHz, its clock is 12 s behind this \(ThisComputer.name)’s")
         XCTAssertNil(StationInfo().line(at: now))
     }
     func testTrafficNewsElsewhereDoesNotCount() {
