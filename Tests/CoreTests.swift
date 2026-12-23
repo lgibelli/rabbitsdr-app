@@ -629,7 +629,11 @@ final class CoreTests: XCTestCase {
         }
         wait(for: [done], timeout: 20)
         XCTAssertEqual(lengths, [45, 60])
+        #if canImport(AVFoundation) && !PORTABLE
         XCTAssertGreaterThan(try Data(contentsOf: store.audio("x")).count, 5_000)
+        #else       // FLAC writes a level that never changes in fewer bytes than that, but loses nothing
+        XCTAssertEqual(try Flac.read(store.audio("x")).samples, [Int16](repeating: 1_000, count: Int(LoopStore.rate * 60)))
+        #endif
         // A visit to a beacon in which its name came through is kept by itself.
         let alone = expectation(description: "alone")
         store.append([Int16](repeating: 1_000, count: Int(LoopStore.rate * 20)), to: "x", fresh: true) { XCTAssertEqual($0, 20); alone.fulfill() }
