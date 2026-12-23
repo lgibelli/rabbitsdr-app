@@ -538,13 +538,16 @@ final class AppModel {
     @ObservationIgnored private var secondTried = Date.distantPast
     /// Starts by itself when a receiver is plugged in while nothing is running, and takes a second one back when it returns.
     private func watchForReceiver() {
-        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
-            MainActor.assumeIsolated {
-                let connected = Receiver.connected
-                if !self.running, !self.stoppedByUser, !connected.isEmpty, self.failed.map({ $0.connected != connected || Date().timeIntervalSince($0.at) > ($0.times < 3 ? 1 : 30) }) ?? true { self.start() }
-                if self.wantsSecond, Date().timeIntervalSince(self.secondTried) > 10, self.openSecond() { self.settle() }
-            }
-        }
+        #if RABBITSDR_LIBUSB
+        Receiver.watch { DispatchQueue.main.async { MainActor.assumeIsolated { self.lookForReceiver() } } }
+        #else
+        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in MainActor.assumeIsolated { self.lookForReceiver() } }
+        #endif
+    }
+    private func lookForReceiver() {
+        let connected = Receiver.connected
+        if !running, !stoppedByUser, !connected.isEmpty, failed.map({ $0.connected != connected || Date().timeIntervalSince($0.at) > ($0.times < 3 ? 1 : 30) }) ?? true { start() }
+        if wantsSecond, Date().timeIntervalSince(secondTried) > 10, openSecond() { settle() }
     }
     /// An RTL-SDR beside an Airspy takes what only it can hear. When it's unplugged, the Airspy does without it until it's back.
     private var wantsSecond: Bool { running && !isDemo && receiver == .airspy && sensorWatch == nil }
