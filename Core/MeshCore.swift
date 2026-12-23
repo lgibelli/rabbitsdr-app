@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// MeshCore, a network of small LoRa radios that pass each other's messages on. The app doesn't decode LoRa: a MeshCore
@@ -98,7 +97,7 @@ enum MeshCore {
         var station: Station? {
             guard type == 4, payload.count > 100 else { return nil }
             let about = Array(payload[100...].prefix(32)), flags = about[0]
-            guard let key = try? Curve25519.Signing.PublicKey(rawRepresentation: payload[..<32]), key.isValidSignature(payload[36..<100], for: payload[..<36] + about) else { return nil }
+            guard Signatures.fits(Array(payload[36..<100]), key: Array(payload[..<32]), for: payload[..<36] + about) else { return nil }
             var i = 1, at: (Double, Double)?
             if flags & 0x10 != 0 { guard about.count >= 9 else { return nil }; at = MeshCore.place(about, 1); i = 9 }
             i += (flags & 0x20 != 0 ? 2 : 0) + (flags & 0x40 != 0 ? 2 : 0)

@@ -74,7 +74,7 @@ struct Signal: Identifiable, Codable, Equatable {
         /// The name of a beacon, if it can be heard in there.
         var name: String?
     }
-    var playable: Bool { mode != .none }
+    var playable: Bool { mode != .none && (mode != .dab || DABSound.isPossible) }
     /// In the FM band, where stations play all day. Nothing there is recorded, whatever it is listened to as: Tune In plays it live.
     var isFMRadio: Bool { (87.5e6..<108e6).contains(hz) }
     /// One station of a DAB block. Like FM radio it plays all day, so it isn't recorded either.

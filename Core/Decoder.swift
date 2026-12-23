@@ -32,7 +32,7 @@ extension Message {
             return "\(from) \(says)" + Self.whence(from, square)
         case .wspr: return spoken.map { "\($0.from) \($0.says)" + Self.whence($0.from, $0.square) } ?? ""
         case .js8: return spoken.map { "\($0.from) \($0.says)" + Self.whence($0.from, $0.square) } ?? "Text whose sender wasn’t heard"
-        case .aprs: return latitude.map { String(format: "At %.3f° %@, %.3f° %@", abs($0), $0 < 0 ? "S" : "N", abs(longitude ?? 0), (longitude ?? 0) < 0 ? "W" : "E") } ?? ""
+        case .aprs: return latitude.map { String(format: "At %.3f° ", abs($0)) + ($0 < 0 ? "S" : "N") + String(format: ", %.3f° ", abs(longitude ?? 0)) + ((longitude ?? 0) < 0 ? "W" : "E") } ?? ""
         case .packet: return to.map { "To \($0)" } ?? ""
         case .mesh: return to.map { "To everybody on \($0)" } ?? "Only to your radio"
         case .acars: return weather.first.map { $0.summary + (weather.count > 1 ? ", and \(weather.count - 1) more" : "") } ?? "Between an airliner and its company"
