@@ -224,6 +224,7 @@ private struct DataPage: View {
             // MeshCore has a radio of its own, so the receiver needn't stay for it.
             switch part {
             case .mesh: MeshPage()
+            case _ where !model.running && model.signals.isEmpty && model.messages.isEmpty: Welcome().frame(maxWidth: .infinity, maxHeight: .infinity)
             case .messages: VStack(spacing: 0) { ReceiverBar(job: .messages); MessagesPage() }.visits(.messages)
             case .signals: VStack(spacing: 0) { ReceiverBar(job: .messages); SignalsView(Choice(subject: .data)) }.visits(.messages)
             }
