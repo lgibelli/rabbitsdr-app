@@ -224,7 +224,7 @@ final class PlaneArchive: @unchecked Sendable {
     private var file: (day: Int, handle: FileHandle)?
     private let onError: (String) -> Void
 
-    init(folder: URL?, made: ((Int) -> [PlaneLog.Fix])? = nil, onError: @escaping (String) -> Void = { NSLog("%@", $0) }) {
+    init(folder: URL?, made: ((Int) -> [PlaneLog.Fix])? = nil, onError: @escaping (String) -> Void = logLine) {
         self.folder = folder; self.made = made; self.onError = onError
     }
 

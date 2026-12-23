@@ -9,7 +9,7 @@ final class DiaryStore {
     private var pending: Diary?
     private let onError: (String) -> Void
 
-    init(file: URL, onError: @escaping (String) -> Void = { NSLog("%@", $0) }) {
+    init(file: URL, onError: @escaping (String) -> Void = logLine) {
         self.file = file
         self.onError = onError
     }
