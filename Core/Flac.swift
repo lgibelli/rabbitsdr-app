@@ -261,7 +261,7 @@ enum Flac {
             at = end
         }
         var r = BitReader(b, from: at), sum = MD5()
-        out.samples.reserveCapacity(info & 0xF_FFFF_FFFF)
+        out.samples.reserveCapacity(min(info & 0xF_FFFF_FFFF, 4 * b.count))        // a damaged file may promise any number
         while r.byte < b.count, let x = unpack(&r) { out.samples += x; sum.add(x) }
         out.isWhole = sum.finish() == Array(b[26..<42])
         return out
