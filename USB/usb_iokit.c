@@ -233,12 +233,21 @@ int libusb_set_interface_alt_setting(libusb_device_handle *h, int number, int al
     return h->interface ? map_error((*h->interface)->SetAlternateInterface(h->interface, (UInt8)alt)) : ERR_NOT_FOUND;
 }
 
+// What libairspyhf is told about a request. It compares the bytes that were moved as unsigned numbers. An error is less than
+// nothing, so it would pass for very many, and the library would believe that it tuned. So where bytes were to be sent and
+// weren't, nothing was moved. On Linux and Windows airspy_libusb.c does the same.
+int airspy_request_result(uint8_t type, uint16_t length, int32_t result, uint32_t moved) {
+    if (result == kIOReturnSuccess || result == kIOReturnUnderrun) return (int)moved;
+    bool sends = (type & 0x80) == 0;
+    return sends && length > 0 ? 0 : map_error(result);
+}
+
 int libusb_control_transfer(libusb_device_handle *h, uint8_t type, uint8_t request, uint16_t value, uint16_t index,
                             unsigned char *data, uint16_t length, unsigned int timeout) {
     IOUSBDevRequestTO r = { .bmRequestType = type, .bRequest = request, .wValue = value, .wIndex = index,
                             .wLength = length, .pData = data, .noDataTimeout = timeout, .completionTimeout = timeout };
     IOReturn k = (*h->device)->DeviceRequestTO(h->device, &r);
-    return k == kIOReturnSuccess || k == kIOReturnUnderrun ? (int)r.wLenDone : map_error(k);
+    return airspy_request_result(type, length, k, r.wLenDone);
 }
 
 int libusb_get_string_descriptor_ascii(libusb_device_handle *h, uint8_t index, unsigned char *out, int length) {
