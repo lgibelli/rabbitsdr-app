@@ -6,7 +6,7 @@ The Mac app is made from `project.yml`. For Linux and Windows there is a Swift p
 
 - **A program without a window.** `rabbitsdr` runs beside the antenna and serves a page to the browser, on Linux, Windows, a telephone or a tablet. By default only the computer it runs on can open the page.
 - **`Core/`** is shared, and so is the app's own model, `App/AppModel.swift` with the files it needs: what the receiver does and when, the diary, recordings and messages. Only what is seen is new.
-- **`Portable/Accelerate/`** has the functions of Apple's maths library that the core calls, under the same names, written for this project. Linux and Windows get it as the module `Accelerate`, so the decoders need no change. The Mac goes on using Apple's.
+- **`Portable/Accelerate/`** has the functions of Apple's maths library that the core calls, under the same names, written for this project. Linux and Windows get it as the module `Accelerate`, so the decoders need no change. The Mac goes on using Apple's. There every function is compared with Apple's by the tests, and with `RABBITSDR_PORTABLE_MATHS=1` in front of `swift build` or `swift test` the whole core uses ours instead, so the app's own tests can be run with it. `RABBITSDR_SPEED=1` and `--filter SpeedTests` print how long both take.
 - **`Portable/CReceivers/`** gives Swift the C code: ft8_lib, and the receivers over USB. On a Mac that is IOKit, elsewhere libusb.
 - **`Server/`** has the program: its web server, what it tells the page, and the page itself in `Server/Web/`.
 
