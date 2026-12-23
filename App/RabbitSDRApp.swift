@@ -20,6 +20,11 @@ struct RabbitSDRApp: App {
         .defaultLaunchBehavior(.presented)      // also when it was closed the last time
         .commands {
             CommandGroup(replacing: .appInfo) { Button("About \(SplashCard.name)") { model.splash = .about } }
+            // macOS puts an item of its own there, which only says that there is no help.
+            CommandGroup(replacing: .help) {
+                Link("RabbitSDR Help", destination: URL(string: "https://rabbitsdr.com/support")!)
+                Link("Privacy Policy", destination: SplashCard.privacy)
+            }
             CommandMenu("Go") {
                 ForEach(Array([("Now", AppModel.Page.now), ("Today", .today), ("People Talking", .subject(.people)), ("Bookmarks", .bookmarks), ("All Signals", .everything), ("How It Works", .howItWorks)].enumerated()), id: \.offset) { i, p in
                     Button(p.0) { model.page = p.1 }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))

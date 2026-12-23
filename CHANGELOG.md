@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The privacy policy can be opened from the app: in the Help menu, in About and in Settings under Online.
+- RabbitSDR Help in the Help menu opens the support page. It only said that there was no help.
+
 ## [0.2.1] - 2026-12-23
 
 - An Airspy that doesn't take a new frequency is noticed. The app went on as if it had tuned, and could write down what it heard under the wrong frequency. Now it tries again, and then opens the receiver afresh.

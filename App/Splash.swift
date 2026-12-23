@@ -16,6 +16,7 @@ struct SplashCard: View {
             Text(Self.name).font(.system(size: 30, weight: .bold))
             Text("Version \(Self.version)").foregroundStyle(.secondary).padding(.top, 2)
             Link("rabbitsdr.com", destination: URL(string: "https://rabbitsdr.com")!).padding(.top, 14)
+            Link("Privacy Policy", destination: Self.privacy).padding(.top, 4)
             Text("By IU1AMD").foregroundStyle(.secondary).padding(.top, 4)
         }
         .padding(.horizontal, 44).padding(.vertical, 32)
@@ -29,6 +30,8 @@ struct SplashCard: View {
         .accessibilityAction(named: "Close", close)
     }
 
+    /// Apple wants it easy to find in the app, so it's also in the Help menu and in Settings.
+    static let privacy = URL(string: "https://rabbitsdr.com/privacy")!
     static var name: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "RabbitSDR" }
     static var version: String {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
