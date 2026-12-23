@@ -56,21 +56,8 @@ struct DetailView: View {
                 else if s.loop != nil, !s.isByHand { ShareLink(item: model.loopFile(s)) { Label("Share", systemImage: "square.and.arrow.up") }.labelStyle(.iconOnly).buttonStyle(.borderless).help("Share the recording. Many countries forbid passing on conversations that weren’t meant for the public, so check the law where you are.") }
                 Button("Close", systemImage: "xmark") { model.pick(nil) }.labelStyle(.iconOnly).buttonStyle(.borderless).help("Close this column. What plays stops.")
             }
-            Text(name(s, r)).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 6) { Text(way(s)).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true); InfoButton(about: .reach) }
-        }
-    }
-    private func name(_ s: Signal, _ r: Recording?) -> String {
-        let first = r?.note ?? model.bookmarks.at(s)?.name ?? s.station ?? s.title
-        var parts = [first]
-        for p in [s.title, s.band, s.modeTitle] where !p.isEmpty && !parts.contains(where: { $0.contains(p) }) { parts.append(p) }
-        return parts.joined(separator: " · ")
-    }
-    private func way(_ s: Signal) -> String {
-        switch Distance.of(s.hz) {
-        case .close: "From close by. Transmitters this small end after a hundred metres or so."
-        case .sight: "Waves this short travel straight, so it came in line of sight."
-        case .horizon: "Waves this long reach beyond the horizon."
+            Text(model.name(of: s, in: r)).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 6) { Text(s.way).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true); InfoButton(about: .reach) }
         }
     }
 

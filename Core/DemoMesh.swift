@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// A made-up MeshCore radio for the demo and the tests. It answers as a real one does, byte for byte. Where else would its
@@ -7,8 +6,8 @@ final class DemoMesh: MeshWire {
     struct Node {
         let name: String, kind: MeshCore.Station.Kind, place: (Double, Double)?, hops: Int, snr: Float, rssi: Int
         /// Made from the name, so that it's the same at every start.
-        var key: Curve25519.Signing.PrivateKey { try! .init(rawRepresentation: Data(SHA256.hash(data: Data("RabbitSDR demo \(name)".utf8)))) }
-        var number: [UInt8] { Array(key.publicKey.rawRepresentation) }
+        var secret: [UInt8] { Signatures.sha256(Array("RabbitSDR demo \(name)".utf8)) }
+        var number: [UInt8] { Signatures.key(of: secret) }
     }
     static let nodes: [Node] = [
         .init(name: "Coconut Repeater", kind: .repeater, place: (25.06, -77.34), hops: 0, snr: 9.5, rssi: -71),
@@ -46,7 +45,7 @@ final class DemoMesh: MeshWire {
     static func announcement(_ n: Node, at t: Date, hops: Int? = nil, head: [UInt8] = [0x11], size: Int = 1) -> [UInt8] {
         let flags = UInt8(n.kind.rawValue) | 0x80 | (n.place == nil ? 0 : 0x10), k = hops ?? n.hops
         let about = join([flags], n.place == nil ? [] : place(n.place), Array(n.name.utf8))
-        let signature = Array(try! n.key.signature(for: join(n.number, time(t), about)))
+        let signature = Signatures.sign(join(n.number, time(t), about), with: n.secret)
         let marks = (0..<k * size).map { UInt8(17 * ($0 + 1) & 255) }
         return join(head, [UInt8(k | (size - 1) << 6)], marks, n.number, time(t), signature, about)
     }

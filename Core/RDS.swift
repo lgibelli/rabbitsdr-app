@@ -44,7 +44,7 @@ struct StationInfo: Codable, Equatable {
     func line(at now: Date) -> String? {
         let event = current(at: now).flatMap { $0 == .news ? nil : "\($0.rawValue) on air now" }
         let others = elsewhere.isEmpty ? nil : "also on " + elsewhere.prefix(5).map { String(format: "%.1f", $0 / 1e6) }.joined(separator: ", ") + (elsewhere.count > 5 ? " and \(elsewhere.count - 5) more" : "") + " MHz"
-        let clock = ahead.flatMap { abs($0) < 5 ? nil : "its clock is \(Self.span(abs($0))) \($0 > 0 ? "behind" : "ahead of") this Mac’s" }
+        let clock = ahead.flatMap { abs($0) < 5 ? nil : "its clock is \(Self.span(abs($0))) \($0 > 0 ? "behind" : "ahead of") this \(ThisComputer.name)’s" }
         let parts = [event, kind, others, clock].compactMap { $0 }.joined(separator: ", ")
         return parts.isEmpty ? nil : parts.prefix(1).uppercased() + parts.dropFirst()
     }
