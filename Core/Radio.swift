@@ -58,14 +58,37 @@ enum Receiver: String, CaseIterable, Identifiable {
     static var connected: [Receiver] { allCases.filter(\.isConnected) }
     /// The one asked for if it's there, else whichever is.
     static func choose(_ wanted: Receiver?) -> Receiver? { let all = connected; return wanted.flatMap { all.contains($0) ? $0 : nil } ?? all.first }
+
+    /// Calls `look` on a thread of its own, as long as the program runs: at once when a receiver was plugged in or out, if
+    /// the system says so, and otherwise every two seconds.
+    static func watch(_ look: @escaping @Sendable () -> Void) {
+        Thread.detachNewThread {
+            while true {
+                #if RABBITSDR_LIBUSB
+                _ = receivers_wait(2_000)
+                #else
+                Thread.sleep(forTimeInterval: 2)
+                #endif
+                look()
+            }
+        }
+    }
 }
 
 enum RadioError: LocalizedError {
     case notFound, busy
+    /// Only on Linux and Windows: the system keeps it from this program.
+    case refused
     var errorDescription: String? {
         switch self {
         case .notFound: "No receiver found. Plug in an Airspy HF+ or an RTL-SDR, or try the demo."
         case .busy: "Another program is using the receiver. Quit it, and RabbitSDR starts by itself."
+        case .refused:
+            #if os(Windows)
+            "Windows has no suitable driver for the receiver yet. The page about receivers on Windows says how to get it."
+            #else
+            "You aren't allowed to use the receiver yet. Install RabbitSDR's udev rules, then plug the receiver in again."
+            #endif
         }
     }
 }
@@ -77,7 +100,12 @@ final class AirspySource: RadioSource {
     private var re: [Float] = [], im: [Float] = []
     private var alive = true
 
+    #if RABBITSDR_LIBUSB
+    /// libairspyhf would open the receiver for this each time, and it's asked every two seconds.
+    static var isConnected: Bool { airspy_is_plugged_in() == 1 }
+    #else
     static var isConnected: Bool { airspyhf_list_devices(nil, 0) > 0 }
+    #endif
 
     /// What the receiver can really hear. Outside this it reports success but stays where it was.
     static let coverage = [9_000.0...31_000_000.0, 60_000_000.0...260_000_000.0]
@@ -93,7 +121,11 @@ final class AirspySource: RadioSource {
 
     init() throws {
         guard Self.isConnected else { throw airspy_is_plugged_in() == 1 ? RadioError.busy : .notFound }
+        #if RABBITSDR_LIBUSB
+        guard open() else { throw airspy_is_refused() == 1 ? RadioError.refused : .busy }
+        #else
         guard open() else { throw RadioError.busy }
+        #endif
     }
 
     private func open() -> Bool {
