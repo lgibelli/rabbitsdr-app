@@ -43,6 +43,25 @@ final class ReceiverUSBTests: XCTestCase {
         XCTAssertTrue(ends(source))
         XCTAssertEqual(fake_alive(), before, "something wasn't given back")
     }
+    /// It must not go on listening at the old frequency, so it's opened afresh and tuned again.
+    func testAnAirspyThatDoesNotTuneStartsAfresh() throws {
+        fake_plug(FAKE_AIRSPY)
+        XCTAssertEqual(Receiver.connected, [.airspy])           // opens the lookout, which stays
+        let before = fake_alive(), source = try AirspySource()
+        source.tune(7e6)
+        XCTAssertNotNil(source.read())
+        fake_control_fails(FAKE_AIRSPY, 1, -9)                  // LIBUSB_ERROR_PIPE: the second try does it
+        source.tune(100e6)
+        XCTAssertEqual(fake_airspy_khz(), 100_005)
+        fake_control_fails(FAKE_AIRSPY, 2, -9)
+        source.tune(145.8e6)
+        XCTAssertEqual(fake_airspy_khz(), 100_005)
+        XCTAssertNotNil(source.read())
+        XCTAssertEqual(fake_airspy_khz(), 145_805)
+        source.close()
+        XCTAssertTrue(ends(source))
+        XCTAssertEqual(fake_alive(), before, "something wasn't given back")
+    }
     /// A loose plug shouldn't end anything, and it goes on where it was tuned to.
     func testBothComeBackAfterALoosePlug() throws {
         for (kind, receiver) in [(FAKE_RTL, Receiver.rtlsdr), (FAKE_AIRSPY, .airspy)] {
