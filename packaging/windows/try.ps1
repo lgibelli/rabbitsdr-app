@@ -23,7 +23,7 @@ Add-Type -Namespace Rabbit -Name Win -MemberDefinition @'
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string n);
 [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr w, uint m, IntPtr a, IntPtr b);
 '@
-$w = [Rabbit.Win]::FindWindow('RabbitSDR.Tray', $null)
+$w = [Rabbit.Win]::FindWindow('RabbitSDR.Tray', 'RabbitSDR')
 if ($w -eq [IntPtr]::Zero) { Said; Stop-Process $p; throw 'there is no icon beside the clock' }
 [void][Rabbit.Win]::PostMessage($w, 0x16, [IntPtr]1, [IntPtr]0)
 if (-not $p.WaitForExit(20000)) { Stop-Process $p; throw "it doesn't stop" }
