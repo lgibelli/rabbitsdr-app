@@ -84,7 +84,7 @@ enum RadioError: LocalizedError {
         case .busy: "Another program is using the receiver. Quit it, and RabbitSDR starts by itself."
         case .refused:
             #if os(Windows)
-            "Windows has no suitable driver for the receiver yet. The page about receivers on Windows says how to get it."
+            "Windows has no suitable driver for the receiver yet. How to get it is written at github.com/lgibelli/rabbitsdr-app, in docs/windows-usb.md."
             #else
             "You aren't allowed to use the receiver yet. Install RabbitSDR's udev rules, then plug the receiver in again."
             #endif
