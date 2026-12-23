@@ -20,6 +20,11 @@ if let d = options.data { Folders.data = URL(fileURLWithPath: d, isDirectory: tr
 }
 do { try Folders.make() } catch { give(up: "The folder \(Folders.data.path) can’t be made. \(error.localizedDescription)") }
 guard Files.isComplete else { give(up: "The files of the page are missing beside the program. Install it again.") }
+/// Before the model, which reads what is in the folder and tidies it. Kept as long as the program runs.
+let folderLock: FolderLock
+do { folderLock = try FolderLock(Folders.data) } catch FolderLock.Failure.taken {
+    give(up: "RabbitSDR is running already with the folder \(Folders.data.path). Open its page, or choose another folder for this one with --data.")
+} catch FolderLock.Failure.system(let why) { give(up: "The folder \(Folders.data.path) can’t be locked, and two programs in one folder would lose recordings. Choose another one with --data. \(why)") }
 
 let model = MainActor.assumeIsolated { AppModel(demo: options.demo) }
 let site: Site
