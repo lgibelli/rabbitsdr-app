@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- There is now a version for Linux and Windows in the source code, with the same decoders. It has no window: it shows its page in the browser. Nobody has tried it with a real receiver yet, so there is no download. The Mac app works as before.
+
 ## [0.2.0] - 2026-12-22
 
 SDRSpy is now called RabbitSDR, and it has learnt a lot since 0.1.0. What matters most:
