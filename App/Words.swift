@@ -98,7 +98,7 @@ extension AppModel {
     func title(of s: Signal) -> String {
         let name: String
         if isAirport(s) { name = "\(s.title), airport information" }
-        else if s.isDABStation { name = (s.station ?? "Name not read yet") + (s.playable ? "" : s.dabStation?.plus == false ? ", old DAB, can’t be played" : ", not known yet how it’s sent") }
+        else if s.isDABStation { name = (s.station ?? "Name not read yet") + (s.playable ? "" : s.dabStation?.plus == false ? ", old DAB, can’t be played" : s.dabStation?.plus == true ? ", DAB+, can’t be played here" : ", not known yet how it’s sent") }
         else if let t = s.station {
             if s.mode == .wfm { name = t }
             else if s.band == Detector.dabBand { name = "\(s.name): \(t)" }
