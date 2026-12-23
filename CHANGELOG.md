@@ -3,6 +3,9 @@
 ## Unreleased
 
 - There is now a version for Linux and Windows in the source code, with the same decoders. It has no window: it shows its page in the browser. Nobody has tried it with a real receiver yet, so there is no download. The Mac app works as before.
+- An Airspy that doesn't take a new frequency is noticed. The app went on as if it had tuned, and could write down what it heard under the wrong frequency. Now it tries again, and then opens the receiver afresh.
+- Messages shows its MeshCore part also when no receiver is plugged in and nothing was received yet. A MeshCore radio needs no receiver.
+- The voice filter can be switched and set while something plays without two parts of the app using its settings at the same moment.
 
 ## [0.2.0] - 2026-12-22
 

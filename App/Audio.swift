@@ -19,9 +19,15 @@ final class Speaker {
     private static let step = 240
     private struct Track { var samples: [Float]; var at = 0; var repeats: Bool; var ended = false }
 
+    /// Chosen on the main thread and asked for on others, so only under `lock`.
+    private var filters = false, level = VoiceFilter.Strength.most
+
     var volume: Float = 0.8 { didSet { engine.mainMixerNode.outputVolume = volume } }
-    var filtersVoice = false
-    var strength = VoiceFilter.Strength.most { didSet { queue.async { [self] in filter.strength = strength } } }
+    var filtersVoice: Bool { get { lock.withLock { filters } } set { lock.withLock { filters = newValue } } }
+    var strength: VoiceFilter.Strength {
+        get { lock.withLock { level } }
+        set { lock.withLock { level = newValue }; queue.async { [self] in filter.strength = newValue } }
+    }
     /// Of the recording that was started last.
     private(set) var outline: [Float] = [], seconds = 0.0, sound: [Float] = []
     static let rate = Rate.audio / 2
