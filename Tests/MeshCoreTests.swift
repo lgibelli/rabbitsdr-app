@@ -174,6 +174,7 @@ final class MeshCoreTests: XCTestCase {
 
     // MARK: Through a port
 
+    #if !os(Windows)        // it has no such terminals
     /// A pair of connected terminals stands in for the cable, so everything up to the port itself is the real thing.
     func testARadioAtASerialPortIsListenedTo() throws {
         var there: Int32 = 0, here: Int32 = 0, name = [CChar](repeating: 0, count: 128)
@@ -207,6 +208,7 @@ final class MeshCoreTests: XCTestCase {
         wait(for: [unplugged], timeout: 10)
         link.close()
     }
+    #endif
 
     func testAPortThatIsntThereSaysSo() {
         let failed = expectation(description: "failed")
