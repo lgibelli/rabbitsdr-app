@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>RabbitSDR</title>
+<link rel="icon" href="/rabbit.png">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/login.js"></script>
+</head>
+<body class="login">
+<form method="post" action="/login">
+  <img src="/rabbit.png" alt="" width="72" height="72">
+  <h1>RabbitSDR</h1>
+  <label for="password">The password the program showed when it started</label>
+  <input id="password" name="password" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" required autofocus>
+  <p id="why" role="alert" hidden></p>
+  <button class="button first" type="submit">Open</button>
+</form>
+</body>
+</html>

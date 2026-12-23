@@ -18,6 +18,26 @@ The Mac app is made from `project.yml`. For Linux and Windows there is a Swift p
 - **Plugged in and out:** `Receiver.watch { … }` calls back at once where libusb notices it, and every two seconds in any case. It calls on a thread of its own, so go to the main thread from there. `Receiver.connected` only reads a list and is cheap.
 - **Tests without a receiver:** `scripts/test-receivers.sh` tries the C code on a made-up libusb, also with the address and thread sanitizers. `RABBITSDR_LIBUSB=fake swift test -c release -Xswiftc -enable-testing --filter ReceiverUSBTests` does it with the core on top. Real receivers are never touched. Use a `--scratch-path` of its own for each value of `RABBITSDR_LIBUSB`.
 
+## Running it
+
+`rabbitsdr` prints where its page is and, where there is a desktop, opens it. `rabbitsdr --help` lists the options: `--demo`, `--port`, `--data`, `--open-to-network`, `--no-browser`, `--version`. Ctrl-C or SIGTERM ends it; what is being recorded is finished first.
+
+Everything it keeps is in `~/.local/share/rabbitsdr` on Linux (or `$XDG_DATA_HOME/rabbitsdr`) and in `%LOCALAPPDATA%\RabbitSDR` on Windows. On a Mac it starts only with `--data`, so that it never touches what the app keeps.
+
+## Who gets in
+
+- It listens on 127.0.0.1 alone. With `--open-to-network` everybody on the network can ask for the page, and has to type the password the program prints. The connection isn't encrypted, so that is for the network at home.
+- Every request has to come under a name this computer really has, and not from another web site. Whatever changes something is a POST with a token that only the page knows.
+- Files are found by their name in a list, recordings by their number. Nothing a browser sends becomes part of a path.
+- What comes from the air is text, never HTML: the page is built out of elements, and its policy forbids any script but its own files. The only thing it loads from elsewhere are OpenStreetMap's pictures, while a map is open.
+- Every request has limits: its size, how long it may take, and how many connections one computer may have.
+
+`Server/Tests` asks a running server all of this, with the demo and never with a real receiver.
+
+## The files of the page
+
+`Server/Web/` is plain HTML, CSS and JavaScript, without a build step: what is there is what the browser gets. `core.js` talks to the program, `ui.js` builds elements, `app.js` is the frame around the pages, and each group of pages has a file. The program sends its state whenever that changes, with a number for each kind of list; a page asks again for its list when that number has changed. The sound and the waterfall come as one long answer.
+
 ## What differs from the Mac app
 
 | | Mac | Linux and Windows |
@@ -30,6 +50,9 @@ The Mac app is made from `project.yml`. For Linux and Windows there is a Swift p
 | Signatures of MeshCore stations | CryptoKit | Ed25519 and SHA-2 of our own, only to check signatures and for the demo |
 | Serial ports | IOKit | `/sys` and `/dev/serial/by-id` on Linux, the registry on Windows |
 | Voices in the demo | macOS speaks | A small robot voice of our own |
+| Your place | A town, a locator or degrees | A locator or degrees |
+| Satellites | A globe | A flat view of the sky above you |
+| Only on the Mac for now | | Replaying the planes of a day, Find It, comparing clocks, Morse code that lights up as it plays, photos of planes, the amber and the glowing display |
 
 Each of these has one file in `Core/`: `SoundFile`, `SpeechJudge`, `PictureFile`, `Signatures`, `SerialPortElsewhere`, `DemoVoice`, `DemoPen`, `XZ`. The rest of the core doesn't know where it runs. What is ours is compiled on a Mac too, so that the tests can compare it with what macOS does.
 

@@ -100,16 +100,4 @@ extension Diary.Kind {
         case .picture: Category.image.color
         }
     }
-    /// What a click does.
-    var goal: String {
-        switch self {
-        case .thermometer, .tyre, .remote: "Show it with the other sensors"
-        case .plane, .ship: "Show it on the map"
-        case .message: "Show it with the other messages"
-        case .voice: "Play the recording"
-        case .morse, .station: "Show the signal, and play its recording if there is one"
-        case .beacon: "Show it on the map of beacons"
-        case .picture: "Show the pictures"
-        }
-    }
 }
