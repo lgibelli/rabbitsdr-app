@@ -148,9 +148,9 @@ Sensors of the Nexus, Rubicson, Prologue, GT-WT-02, inFactory, LaCrosse TX141 (a
 | --- | --- |
 | `App` | The SwiftUI interface and audio output |
 | `Core` | Sweeping, signal detection, demodulation, all decoders, chatter recording, the library, band plan |
-| `USB` | The USB functions libairspyhf needs, written on Apple's IOKit |
+| `USB` | How the receivers are reached: on a Mac over Apple's IOKit, on Linux and Windows over libusb |
 | `Data` | Lists that can change without a new version. The app comes with a copy, rabbitsdr.com has the newest |
-| `Vendor/airspyhf` | libairspyhf 1.6.8, built for Apple silicon, with its header and licence |
+| `Vendor/airspyhf` | libairspyhf 1.6.8, built for Apple silicon, with its header and licence, and its source for Linux and Windows |
 | `Vendor/ft8_lib` | The decoder of ft8_lib, for FT8 and FT4 |
 | `Vendor/js8core` | The dictionary of JS8, made from JS8Core's, with its licence |
 | `Vendor/dpdfnet` | The trained network of the noise filter, DPDFNet for 8 kHz sound |

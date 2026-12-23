@@ -285,11 +285,12 @@ final class RTLSource: RadioSource {
 
     init() throws {
         guard Self.isConnected else { throw RadioError.notFound }
-        guard open() else { throw RadioError.busy }
+        guard open() else { throw busy == 2 ? RadioError.refused : .busy }
     }
 
+    /// Why it couldn't be opened, see rtl_usb.h.
+    private var busy: Int32 = 0
     private func open() -> Bool {
-        var busy: Int32 = 0
         usb = rtl_usb_open(&busy)
         guard let usb else { return false }
         do {
