@@ -47,7 +47,7 @@ That set flatters it, so it was compared once more with the classifier of macOS 
 | 20 minutes of new noise | 1,560 of 1,560 | 20 of 20 |
 | New tones, Morse code, data, music and machines | 1,142 of 1,176 (97 %) | 80 of 84 |
 
-Of the 150 sounds with speech, ours found 131 and macOS 125. They miss different ones. The four others it took for speech were two buzzes that come and go, quick music and a pump; macOS was right about all of them. On what the demo sends the two agree nearly always, but the demo was part of the first set. `testAgreesWithTheMac` compares them there.
+Of the 150 sounds with speech, ours found 131 and macOS 125. They miss different ones. The four others it took for speech were two buzzes that come and go, quick music and a pump; macOS was right about all of them. On what the demo sends the two agree nearly always, but the demo was part of the first set. If the Mac speaks there instead of the robot, ours misses the line in AM about every second time, and now and then another. `testAgreesWithTheMac` compares them there.
 
 All of this is simulated. It has not been tried on what a real receiver hears.
 
