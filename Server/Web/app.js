@@ -1,7 +1,7 @@
 // The frame around the pages: what the receiver does, the sidebar, the keys for how it works, and the news from the program.
 
 import { h, show, ask, button, icon, toggle, menu, paint, say, empty } from './ui.js'
-import { app, act, get, who, hear, stop, listen, pick, closeDetail, release, askToRecord, info, tuneButton, mine, openSignal } from './core.js'
+import { app, act, get, who, hear, stop, listen, pick, closeDetail, release, askToRecord, info, tuneButton, mine, openSignal, letGo, nowPlays, begin } from './core.js'
 import { digits, meter, antenna } from './draw.js'
 import { clock, moment, length, now as time } from './words.js'
 import { detail, tuning } from './detail.js'
@@ -25,8 +25,8 @@ const pages = {
   unknown: simple('unknown', 'Not identified', 'Signals at places with no single use, so the app can’t say what they are. Many come from chargers and lamps in the house.', 'unknown'),
   everything: simple('everything', 'All signals', 'Everything the receiver has found, over the whole dial. Click one to hear it.', 'reach'),
 }
-/// What can be seen without a receiver, and before anything was received.
-const always = ['howItWorks', 'famous', 'library', 'recordings', 'settings', 'satellites', 'bookmarks']
+/// What can be seen without a receiver, and before anything was received. MeshCore, under Messages, has a radio of its own.
+const always = ['howItWorks', 'famous', 'library', 'recordings', 'settings', 'satellites', 'bookmarks', 'data']
 const el = id => document.getElementById(id)
 
 // MARK: Going from page to page
@@ -43,7 +43,7 @@ function route() {
   const p = pages[app.page]
   app.part = p.parts ? p.parts.includes(part) ? part : mine.get('part-' + app.page, p.parts[0]) : part ?? ''
   if (p.parts) mine.set('part-' + app.page, app.part)
-  if (before !== app.page + app.part) { content = null; app.most = undefined; release(); el('page').scrollTop = 0 }
+  if (before !== app.page + app.part) { content = null; begin(); release(); el('page').scrollTop = 0 }
   el('frame').classList.remove('pages')
   visit(); app.draw(); app.load(); advice()
 }
@@ -106,9 +106,10 @@ function listening(s) {
   const p = s.playing, mark = p && p.kind + (p.id ?? p.signal)
   if (mark !== last) {
     if (p && last && app.picked && sound.isOn()) app.picked.id !== p.signal || app.picked.recording !== (p.id ?? null) ? pick(p.signal, p.id ?? null) : null
-    if (!p) setTimeout(() => { if (!app.s.playing) sound.close() }, 1500)
     last = mark
   }
+  nowPlays(p)
+  if (!p) letGo()
 }
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) quietSince = setTimeout(() => { if (!sound.isOn()) { news.close(); news = null } }, 60000)
@@ -122,13 +123,15 @@ function drawFrame() { if (!app.s) return; drawTop(); drawSide(); drawStrip() }
 function drawPage() {
   const s = app.s, place = el('page')
   if (!s) return
-  const p = pages[app.page], silent = !s.running && !s.demo && s.jobs && !always.includes(app.page) && content && nothing(content)
+  const p = pages[app.page], silent = !s.running && !s.demo && s.jobs && !always.includes(app.page) && !app.query && content && nothing(content)
   place.className = p.full?.(app.part) ? 'full' : ''
   document.title = s.demo ? 'RabbitSDR Demo' : 'RabbitSDR'
   if (silent) return show(place, empty('tune', 'Plug in your Airspy HF+ or RTL-SDR', [s.why, 'It starts by itself and needs about two minutes to look at everything it can receive.'].filter(Boolean), h('div.buttons', button('Try the demo', { onclick: () => act('demo') }))))
   show(place, content ? p.view(content, app.part) : h('p.waiting', 'One moment…'))
 }
-const nothing = d => ![d.rows, d.list?.rows, d.sensors, d.sweeps, d.c?.rows, d.b?.rows?.filter(r => r.heard), d.m?.rows].some(r => r?.length) && !(app.page === 'today' && d.image)
+/// Whether no part of the page has anything, also those behind the other keys at its top.
+const nothing = d => ![d.rows, d.marked, d.list?.rows, d.list?.marked, d.sensors, d.cars, d.remotes, d.strangers, d.sweeps, d.b?.rows?.filter(r => r.heard), d.m?.rows].some(r => r?.length)
+  && !Object.values(d.c?.counts ?? d.counts ?? {}).some(Boolean) && !d.m?.signals && !(app.page === 'today' && d.image)
 function drawDetail() {
   const side = el('detail')
   side.hidden = !app.picked
@@ -145,7 +148,7 @@ function drawTop() {
     p && p.kind !== 'live' && app.picked?.id !== p.signal && button('Stop', { icon: 'stop', help: `Stop ${p.mhz}`, onclick: stop }),
     h('span.space'), s.running ? button(s.mode === 'paused' ? 'Resume' : 'Pause', { icon: s.mode === 'paused' ? 'play' : 'pause', only: true, kind: 'plain', help: s.mode === 'paused' ? 'Let the receiver go on' : 'Let the receiver rest', onclick: () => act('pause') }) : button('Start Receiver', { icon: 'play', only: true, kind: 'plain', help: 'Start the receiver', onclick: () => act('power') }),
     h('a.button.plain.only', { href: '#settings', title: 'Settings: where you are, recordings, sound, what goes online', 'aria-label': 'Settings' }, icon('settings')),
-    h('label.search', icon('search'), h('input', { type: 'search', placeholder: 'Name, band or frequency', 'aria-label': 'Search by name, band or frequency', value: app.query, oninput: e => { app.query = e.target.value.slice(0, 200); release(); clearTimeout(typing); typing = setTimeout(app.load, 200) } })))
+    h('label.search', icon('search'), h('input', { type: 'search', placeholder: 'Name, band or frequency', 'aria-label': 'Search by name, band or frequency', value: app.query, oninput: e => { app.query = e.target.value.slice(0, 200); release(); begin(); clearTimeout(typing); typing = setTimeout(app.load, 200) } })))
 }
 let typing
 

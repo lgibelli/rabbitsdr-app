@@ -80,7 +80,7 @@ let tray: [Target] = []
 
 // The app's own model, without its windows. What a Mac has and others don't is in Server/ under the same names.
 let model = ["AppModel", "ClockStrip", "MeshRadio", "Online", "PlaneLookup", "ReceiverMode", "Turning", "Words"].map { "App/\($0).swift" }
-let server = ["Actions", "Air", "Files", "Guard", "Here", "HTTP", "JSON", "Loudspeaker", "main", "Options", "Pages", "Site", "Sockets"].map { "Server/\($0).swift" }
+let server = ["Actions", "Air", "Files", "FolderLock", "Guard", "Here", "HTTP", "JSON", "Loudspeaker", "main", "Options", "Pages", "Site", "Sockets"].map { "Server/\($0).swift" }
 let rabbit = ["head", "earl1", "earl2", "earl3", "earr1", "earr2", "earr3"].map { "App/rabbit-\($0).png" }
 
 let package = Package(

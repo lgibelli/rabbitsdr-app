@@ -208,7 +208,12 @@ struct Reply {
             XCTAssertEqual(r?.status, 200); XCTAssertEqual(r?.object["ok"] as? Bool, false, wish); XCTAssertNotNil(r?.object["why"])
         }
         let days = model.keepDays
-        for (v, want) in [(-5, 1), (5_000, 90), (12, 12)] { _ = await act("{\"act\":\"keepDays\",\"value\":\(v)}"); XCTAssertEqual(model.keepDays, want) }
+        for (v, isFine) in [("12", true), ("0", false), ("-5", false), ("5000", false), ("2.5", false), ("91", false), ("null", false), ("90", true)] {
+            let was = model.keepDays, r = await act("{\"act\":\"keepDays\",\"value\":\(v)}")
+            XCTAssertEqual(r?.object["ok"] as? Bool, isFine, v); XCTAssertEqual(model.keepDays, isFine ? Int(v) : was, "What isn't a number of days changes nothing")
+        }
+        let none = await act("{\"act\":\"keepDays\"}")
+        XCTAssertEqual(none?.object["ok"] as? Bool, false); XCTAssertEqual(model.keepDays, 90)
         model.keepDays = days
         let r = await get("/data/messages?most=99999999999999999999&map=1&span=%22&band=\(String(repeating: "%F0%9F%90%B0", count: 200))")
         XCTAssertEqual(r?.status, 200)
@@ -304,6 +309,39 @@ struct Reply {
         XCTAssertEqual(elsewhere?.status, 403)
     }
 
+    func testOnlyTheSameIsTheSame() {
+        for n in [1, 5, 16, 32, 48] {
+            for _ in 0..<20_000 {
+                let a = Guard.secret(n), b = Guard.secret(n)
+                if Guard.same(a, b) != (a == b) { return XCTFail("\(a) and \(b)") }
+            }
+        }
+        // One letter at every place, changed to every other.
+        let word = Guard.secret(32), letters = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
+        XCTAssert(Guard.same(word, word)); XCTAssert(Guard.same("", "")); XCTAssertFalse(Guard.same(word, word + "x")); XCTAssertFalse(Guard.same(word, ""))
+        for i in 0..<32 { for l in letters { var c = Array(word); c[i] = l; XCTAssertEqual(Guard.same(word, String(c)), String(c) == word) } }
+        // Two differences that cancel each other out if they are only added up.
+        XCTAssertFalse(Guard.same("ab", "ba")); XCTAssertFalse(Guard.same("aabb", "bbaa")); XCTAssertFalse(Guard.same("aa", "bb"))
+    }
+
+    // MARK: One program in a folder
+
+    func testOneProgramInAFolder() throws {
+        let folder = Folders.data.appending(path: "locked")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var first: FolderLock? = try FolderLock(folder)
+        XCTAssertNotNil(first)
+        XCTAssertThrowsError(try FolderLock(folder, patience: 0.3)) { XCTAssertEqual($0 as? FolderLock.Failure, .taken) }
+        first = nil
+        // The file is still there, as after a program that was killed, and that is no reason to stay away.
+        XCTAssert(FileManager.default.fileExists(atPath: folder.appending(path: "lock").path))
+        let next = try FolderLock(folder, patience: 0), other = Folders.data.appending(path: "beside")
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        XCTAssertNoThrow(try FolderLock(other, patience: 0), "Another folder has its own")
+        withExtendedLifetime(next) {}
+        XCTAssertThrowsError(try FolderLock(Folders.data.appending(path: "not there"), patience: 0)) { XCTAssertNotEqual($0 as? FolderLock.Failure, .taken) }
+    }
+
     // MARK: Text from the air
 
     func testNamesFromTheAirStayText() async throws {
@@ -345,6 +383,111 @@ struct Reply {
         XCTAssertFalse(words.text.contains("this Mac")); XCTAssertFalse(words.text.contains("your Mac"))
     }
 
+    private func messages(_ q: String) async throws -> [String: Any] { let r = await get("/data/messages?\(q)"); return try XCTUnwrap(r?.object) }
+    private func kinds(_ m: [String: Any]) -> Set<String> { Set((m["rows"] as? [[String: Any]] ?? []).compactMap { $0["kind"] as? String }) }
+    private func ids(_ m: [String: Any]) -> [String] { (m["rows"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String } }
+
+    func testAKindOfMessages() async throws {
+        // As the pages of planes, ships and MeshCore ask for them.
+        for (n, kind) in [Message.Kind.acars, .navtex, .mesh, .ft8].enumerated() { model.mesh.received(Message(time: Date(), hz: 131_725_000, kind: kind, from: "TEST\(n)", text: "One of each \(n)", snr: 3), false) }
+        for kind in ["ACARS", "NAVTEX", "MeshCore"] {
+            let m = try await messages("kind=\(kind)&most=2000")
+            XCTAssertEqual(kinds(m), [kind]); XCTAssertEqual(m["count"] as? Int, model.messages.count { $0.kind.rawValue == kind })
+        }
+        let all = try await messages("most=2000"), wrong = try await messages("kind=acars")
+        XCTAssertGreaterThan(kinds(all).count, 3); XCTAssertEqual(ids(wrong), [], "A kind that doesn't exist isn't all of them")
+        // The page has to use the same names.
+        let page = await get("/traffic.js"), script = try XCTUnwrap(page?.text)
+        for kind in ["'ACARS'", "'NAVTEX'", "kind: 'MeshCore'"] { XCTAssert(script.contains(kind), kind) }
+        for kind in ["'acars' :", "'navtex',", "'mesh' : null"] { XCTAssertFalse(script.contains(kind), kind) }
+    }
+
+    func testMessagesOfOneStation() async throws {
+        for n in 0..<7 { model.mesh.received(Message(time: Date(timeIntervalSinceNow: Double(n) - 30), hz: 14_074_000, kind: .ft8, from: n < 4 ? "Q1AAA" : "Q1BBB", text: "Number \(n)", snr: 1), true) }
+        let all = try await messages("map=1&span=hour"), one = try await messages("map=1&span=hour&only=Q1AAA"), few = try await messages("span=hour&only=Q1AAA&most=3")
+        XCTAssertGreaterThanOrEqual(all["count"] as? Int ?? 0, 7)
+        XCTAssertEqual(one["count"] as? Int, 4); XCTAssertEqual(ids(one).count, 4)
+        XCTAssertEqual(few["count"] as? Int, 4); XCTAssertEqual(ids(few).count, 3)
+    }
+
+    func testLongListsComeInPieces() async throws {
+        let begin = Date(timeIntervalSinceNow: -40 * 86_400)
+        for n in 0..<4_500 { model.mesh.received(Message(time: begin.addingTimeInterval(Double(n)), hz: 7_074_000, kind: .js8, from: "Q\(n % 9)LONG", text: "Line \(n)"), n == 4_499) }
+        var all: [String] = [], from = "", rounds = 0
+        while rounds < 10 {
+            let m = try await messages("kind=JS8&most=99999\(from)"), part = ids(m)
+            XCTAssertEqual(m["count"] as? Int, model.messages.count { $0.kind == .js8 }); XCTAssertLessThanOrEqual(part.count, 2_000); XCTAssertEqual(m["before"] as? Int, max(0, all.count - 1))
+            // Each piece begins with the last line of the one before.
+            if let last = all.last { XCTAssertEqual(part.first, last) }
+            all += all.isEmpty ? part : Array(part.dropFirst())
+            if part.count < 2 { break }
+            from = "&from=\(part.last!)"; rounds += 1
+        }
+        XCTAssertEqual(all, model.messages.filter { $0.kind == .js8 }.map(\.id.uuidString), "Every message can be reached, and none comes twice")
+        let gone = try await messages("kind=JS8&most=5&from=\(UUID().uuidString)"), odd = try await messages("kind=JS8&most=-3&from=%27x")
+        XCTAssertEqual(ids(gone), Array(all.prefix(5)), "A line that is gone leads back to the newest"); XCTAssertEqual(ids(odd).count, 1)
+        for path in ["/data/diary?most=2", "/data/recordings?page=recordings&most=2"] { let r = await get(path); XCTAssertNotNil(r?.object["before"], path) }
+        let (rows, before) = Pages.piece((0..<10).map { _ in Message(time: begin, hz: 1, kind: .ft8, text: "") }, from: nil, most: 3)
+        XCTAssertEqual(rows.count, 3); XCTAssertEqual(before.data, Data("0".utf8))
+    }
+
+    func testARowAfterChoosingToRecord() async throws {
+        let cb = try XCTUnwrap(Subject.cb.turnable), was = model.plan
+        defer { model.plan = was }
+        // On already, because choosing to record switches voices on: it must not go off again.
+        model.turn(cb, on: true)
+        _ = await act("{\"act\":\"row\",\"id\":\"cb\",\"all\":true}"); XCTAssertEqual(model.state(cb), .on)
+        model.turn(cb, on: false); XCTAssertEqual(model.state(cb), .off)
+        _ = await act("{\"act\":\"row\",\"id\":\"cb\",\"all\":true}"); XCTAssertEqual(model.state(cb), .on)
+        // Without the choice it is a switch.
+        _ = await act("{\"act\":\"row\",\"id\":\"cb\"}"); XCTAssertEqual(model.state(cb), .off)
+    }
+
+    /// The pieces of sound and the cuts that came, one letter each, and how many bytes of sound.
+    private func pieces(_ l: Air.Listener, until limit: Double, _ over: () -> Bool = { false }) async -> (kinds: String, sound: Int) {
+        var all = Data(), kinds = "", sound = 0
+        let end = Date(timeIntervalSinceNow: limit)
+        while Date() < end, !over() { all += l.next(within: 0.02) ?? Data(); try? await Task.sleep(for: .milliseconds(10)) }
+        all += l.next(within: 0.05) ?? Data()
+        while all.count >= 4 { let b = [UInt8](all.prefix(4)), n = Int(b[1]) << 16 | Int(b[2]) << 8 | Int(b[3]); let kind = Character(UnicodeScalar(b[0])); if "sc".contains(kind) { kinds.append(kind) }; if kind == "s" { sound += n }; all = Data(all.dropFirst(4 + n)) }
+        return (kinds, sound)
+    }
+    func testTheEndOfARecordingIsHeard() async throws {
+        let speaker = Speaker(), sound = Speaker.Sound(samples: [Float](repeating: 0.1, count: 24_000), outline: []), l = Air.shared.join()
+        defer { Air.shared.leave(l) }
+        var ended = false
+        // The model stops it, or starts the next one, as soon as it is over.
+        speaker.finished = { ended = true; speaker.stop() }
+        speaker.play(sound, repeats: false)
+        let whole = await pieces(l, until: 5) { ended }
+        XCTAssert(ended); XCTAssertEqual(whole.sound, 96_000, "One second"); XCTAssertEqual(whole.kinds.filter { $0 == "c" }, "c", "Only before it, never at its end")
+        XCTAssertEqual(whole.kinds.first, "c")
+        speaker.finished = { ended = true; speaker.play(sound, repeats: false) }
+        ended = false; speaker.play(sound, repeats: false)
+        let two = await pieces(l, until: 5) { ended }
+        XCTAssertEqual(two.kinds.filter { $0 == "c" }, "c", "The next one follows without a cut")
+        // Stopping it, or going to another place in it, is heard at once.
+        speaker.finished = {}
+        speaker.progress = 0.5
+        let there = await pieces(l, until: 0.1)
+        XCTAssert(there.kinds.contains("c"))
+        speaker.stop()
+        let after = await pieces(l, until: 0.1)
+        XCTAssertEqual(after.kinds.last, "c")
+    }
+    func testTheFilterChangesWhileItPlays() async throws {
+        let speaker = Speaker(), l = Air.shared.join()
+        defer { Air.shared.leave(l); speaker.stop() }
+        speaker.play(.init(samples: (0..<48_000).map { sin(Float($0) / 9) / 4 }, outline: []), repeats: true)
+        for n in 0..<200 {
+            speaker.filtersVoice = n % 2 == 0; speaker.strength = VoiceFilter.Strength.allCases[n % VoiceFilter.Strength.allCases.count]
+            XCTAssertEqual(speaker.filtersVoice, n % 2 == 0)
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let some = await pieces(l, until: 0.1)
+        XCTAssertGreaterThan(some.sound, 0)
+    }
+
     func testASignalAndItsSound() async throws {
         let found = await until(120) { model.signals.contains { $0.playable && $0.mode == .wfm } }
         XCTAssert(found, "The demo finds a station within two minutes")
@@ -383,6 +526,25 @@ struct Reply {
         XCTAssertEqual(model.focus, .ships)
         for n in 0..<500 { v.left("x\(n)") }
         v.tidy(at: Date(timeIntervalSinceNow: 6)); XCTAssertNil(model.focus)
+        // After a break the page is connected again before the old connection is given up.
+        v.arrived("z"); v.visit("z", .ships); v.arrived("z"); v.left("z")
+        v.tidy(at: Date(timeIntervalSinceNow: 6)); XCTAssertEqual(model.focus, .ships)
+        v.left("z"); v.tidy(at: Date(timeIntervalSinceNow: 6)); XCTAssertNil(model.focus)
+    }
+
+    func testAConnectionThatComesBack() async throws {
+        let port = site.port
+        func news(_ seconds: Double) async -> Data { await Self.raw(Data("GET /events?who=again HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\n\r\n".utf8), port, seconds: seconds) }
+        async let old = news(2)
+        try await Task.sleep(for: .milliseconds(500))
+        _ = await act("{\"act\":\"visit\",\"page\":\"again\",\"id\":\"planes\"}"); XCTAssertEqual(model.focus, .planes)
+        async let new = news(12)
+        _ = await old
+        try await Task.sleep(for: .seconds(8))
+        XCTAssertEqual(model.focus, .planes, "The page is still open")
+        _ = await new
+        let gone = await until(30) { model.focus == nil }
+        XCTAssert(gone, "Now it is closed")
     }
 
     func testNewsComeByThemselves() async throws {

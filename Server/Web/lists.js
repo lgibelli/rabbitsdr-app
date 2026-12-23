@@ -115,5 +115,3 @@ export function byDay(rows, row, time = r => r.start) {
   for (const r of rows) { const k = dayKey(time(r)); if (out.at(-1)?.k !== k) out.push({ k, rows: [] }); out.at(-1).rows.push(r) }
   return out.map(d => h('div.rows', { key: 'day' + d.k }, h('h2', dayTitle(d.k)), d.rows.map(row)))
 }
-/// The rest of a long list comes when asked for.
-export const more = (shown, all) => all > shown ? h('div.more', button(`Show ${Math.min(300, all - shown)} More of ${all}`, { onclick: () => { app.most = (app.most ?? 300) + 300; app.load() } })) : null

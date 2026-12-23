@@ -16,7 +16,9 @@ async function load() { const id = opened, t = await get('telegram', { id }); if
 function show(id) { player?.pause(); player = null; if (opened === id) { opened = null; app.draw() } else { opened = id; telegram = null; app.draw(); load() } }
 
 export const sensors = {
-  job: () => 'sensors', topics: ['sensors'], load: () => get('sensors'),
+  job: () => 'sensors', topics: ['sensors'],
+  // The opened message is asked for again each time, because it changes with the reading.
+  load: async () => { const d = await get('sensors'), id = opened; if (id) { const t = await get('telegram', { id }); if (id === opened) telegram = t }; return d },
   view: d => [heading('Sensors and remotes', 'Wireless thermometers, weather sensors, the pressure sensors in car tyres and the remote controls of gates and garages send short messages, mostly at 433.92 MHz. The app also listens at 868.3 MHz, used in Europe, and 315 MHz, used in America and Japan.', 'thermometer'),
     receiverBar('sensors'), d.airspy && converter(d),
     !d.sensors.length && !d.cars.length && !d.remotes.length && !d.strangers.length ? empty('sensors', d.listening ? 'Waiting for a transmission' : 'Nothing heard yet', 'Most thermometers send every 30 to 60 seconds. Some tyres send every minute or two, others only while the car moves. Remotes send only while somebody presses a button.')
