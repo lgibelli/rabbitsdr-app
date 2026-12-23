@@ -51,7 +51,7 @@ final class AppleJudge: NSObject, SpeechJudge, SNResultsObserving {
 /// much of each there is, and a small network weighs them.
 final class OwnJudge: SpeechJudge {
     private static let rate = 8_000.0, size = 512, step = 80, window = 400
-    /// Frames of 10 ms in a stretch of 1.5 s.
+    /// Frames of 10 ms in a stretch of 1.5 s. The last one reaches 40 ms further, so an answer comes that much later.
     private static let frames = 150
     /// What is looked at of the spectrum: 250 to 3,250 Hz, in points 15.6 Hz apart.
     private static let low = 16, count = 192
