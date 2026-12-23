@@ -25,8 +25,8 @@ const pages = {
   unknown: simple('unknown', 'Not identified', 'Signals at places with no single use, so the app can’t say what they are. Many come from chargers and lamps in the house.', 'unknown'),
   everything: simple('everything', 'All signals', 'Everything the receiver has found, over the whole dial. Click one to hear it.', 'reach'),
 }
-/// What can be seen without a receiver, and before anything was received.
-const always = ['howItWorks', 'famous', 'library', 'recordings', 'settings', 'satellites', 'bookmarks']
+/// What can be seen without a receiver, and before anything was received. MeshCore, under Messages, has a radio of its own.
+const always = ['howItWorks', 'famous', 'library', 'recordings', 'settings', 'satellites', 'bookmarks', 'data']
 const el = id => document.getElementById(id)
 
 // MARK: Going from page to page
@@ -123,13 +123,15 @@ function drawFrame() { if (!app.s) return; drawTop(); drawSide(); drawStrip() }
 function drawPage() {
   const s = app.s, place = el('page')
   if (!s) return
-  const p = pages[app.page], silent = !s.running && !s.demo && s.jobs && !always.includes(app.page) && content && nothing(content)
+  const p = pages[app.page], silent = !s.running && !s.demo && s.jobs && !always.includes(app.page) && !app.query && content && nothing(content)
   place.className = p.full?.(app.part) ? 'full' : ''
   document.title = s.demo ? 'RabbitSDR Demo' : 'RabbitSDR'
   if (silent) return show(place, empty('tune', 'Plug in your Airspy HF+ or RTL-SDR', [s.why, 'It starts by itself and needs about two minutes to look at everything it can receive.'].filter(Boolean), h('div.buttons', button('Try the demo', { onclick: () => act('demo') }))))
   show(place, content ? p.view(content, app.part) : h('p.waiting', 'One moment…'))
 }
-const nothing = d => ![d.rows, d.list?.rows, d.sensors, d.sweeps, d.c?.rows, d.b?.rows?.filter(r => r.heard), d.m?.rows].some(r => r?.length) && !(app.page === 'today' && d.image)
+/// Whether no part of the page has anything, also those behind the other keys at its top.
+const nothing = d => ![d.rows, d.marked, d.list?.rows, d.list?.marked, d.sensors, d.cars, d.remotes, d.strangers, d.sweeps, d.b?.rows?.filter(r => r.heard), d.m?.rows].some(r => r?.length)
+  && !Object.values(d.c?.counts ?? d.counts ?? {}).some(Boolean) && !d.m?.signals && !(app.page === 'today' && d.image)
 function drawDetail() {
   const side = el('detail')
   side.hidden = !app.picked

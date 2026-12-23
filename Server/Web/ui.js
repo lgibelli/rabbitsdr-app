@@ -13,13 +13,15 @@ export function h(tag, props, ...kids) {
   if (classes.length) el.className = classes.join(' ')
   el._on = {}
   for (const [k, v] of Object.entries(props)) {
+    // A box without its tick has to be said too, or `morph` leaves the tick of before.
+    if (k === 'checked') { el.checked = !!v; el._value = true; continue }
     if (v == null || v === false) continue
     if (k === 'class') el.className = [el.className, v].filter(Boolean).join(' ')
     else if (k === 'style') for (const [n, x] of Object.entries(v)) n.startsWith('--') ? el.style.setProperty(n, x) : el.style[n] = x
     else if (k.startsWith('on')) { el._on[k] = v; el[k] = v }
     else if (k === 'key') el._key = String(v)
     else if (k === 'draw' || k === 'made' || k === 'update' || k === 'gone') el['_' + k] = v
-    else if (k === 'value' || k === 'checked') { el[k] = v; el._value = true }
+    else if (k === 'value') { el[k] = v; el._value = true }
     else if (k === 'href') { const safe = link(v); if (safe) el.setAttribute('href', safe) }
     else el.setAttribute(k, v === true ? '' : v)
   }

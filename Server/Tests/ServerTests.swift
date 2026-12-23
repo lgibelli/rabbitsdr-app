@@ -309,6 +309,21 @@ struct Reply {
         XCTAssertEqual(elsewhere?.status, 403)
     }
 
+    func testOnlyTheSameIsTheSame() {
+        for n in [1, 5, 16, 32, 48] {
+            for _ in 0..<20_000 {
+                let a = Guard.secret(n), b = Guard.secret(n)
+                if Guard.same(a, b) != (a == b) { return XCTFail("\(a) and \(b)") }
+            }
+        }
+        // One letter at every place, changed to every other.
+        let word = Guard.secret(32), letters = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
+        XCTAssert(Guard.same(word, word)); XCTAssert(Guard.same("", "")); XCTAssertFalse(Guard.same(word, word + "x")); XCTAssertFalse(Guard.same(word, ""))
+        for i in 0..<32 { for l in letters { var c = Array(word); c[i] = l; XCTAssertEqual(Guard.same(word, String(c)), String(c) == word) } }
+        // Two differences that cancel each other out if they are only added up.
+        XCTAssertFalse(Guard.same("ab", "ba")); XCTAssertFalse(Guard.same("aabb", "bbaa")); XCTAssertFalse(Guard.same("aa", "bb"))
+    }
+
     // MARK: One program in a folder
 
     func testOneProgramInAFolder() throws {
@@ -416,6 +431,18 @@ struct Reply {
         XCTAssertEqual(rows.count, 3); XCTAssertEqual(before.data, Data("0".utf8))
     }
 
+    func testARowAfterChoosingToRecord() async throws {
+        let cb = try XCTUnwrap(Subject.cb.turnable), was = model.plan
+        defer { model.plan = was }
+        // On already, because choosing to record switches voices on: it must not go off again.
+        model.turn(cb, on: true)
+        _ = await act("{\"act\":\"row\",\"id\":\"cb\",\"all\":true}"); XCTAssertEqual(model.state(cb), .on)
+        model.turn(cb, on: false); XCTAssertEqual(model.state(cb), .off)
+        _ = await act("{\"act\":\"row\",\"id\":\"cb\",\"all\":true}"); XCTAssertEqual(model.state(cb), .on)
+        // Without the choice it is a switch.
+        _ = await act("{\"act\":\"row\",\"id\":\"cb\"}"); XCTAssertEqual(model.state(cb), .off)
+    }
+
     /// The pieces of sound and the cuts that came, one letter each, and how many bytes of sound.
     private func pieces(_ l: Air.Listener, until limit: Double, _ over: () -> Bool = { false }) async -> (kinds: String, sound: Int) {
         var all = Data(), kinds = "", sound = 0
@@ -499,6 +526,25 @@ struct Reply {
         XCTAssertEqual(model.focus, .ships)
         for n in 0..<500 { v.left("x\(n)") }
         v.tidy(at: Date(timeIntervalSinceNow: 6)); XCTAssertNil(model.focus)
+        // After a break the page is connected again before the old connection is given up.
+        v.arrived("z"); v.visit("z", .ships); v.arrived("z"); v.left("z")
+        v.tidy(at: Date(timeIntervalSinceNow: 6)); XCTAssertEqual(model.focus, .ships)
+        v.left("z"); v.tidy(at: Date(timeIntervalSinceNow: 6)); XCTAssertNil(model.focus)
+    }
+
+    func testAConnectionThatComesBack() async throws {
+        let port = site.port
+        func news(_ seconds: Double) async -> Data { await Self.raw(Data("GET /events?who=again HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\n\r\n".utf8), port, seconds: seconds) }
+        async let old = news(2)
+        try await Task.sleep(for: .milliseconds(500))
+        _ = await act("{\"act\":\"visit\",\"page\":\"again\",\"id\":\"planes\"}"); XCTAssertEqual(model.focus, .planes)
+        async let new = news(12)
+        _ = await old
+        try await Task.sleep(for: .seconds(8))
+        XCTAssertEqual(model.focus, .planes, "The page is still open")
+        _ = await new
+        let gone = await until(30) { model.focus == nil }
+        XCTAssert(gone, "Now it is closed")
     }
 
     func testNewsComeByThemselves() async throws {
