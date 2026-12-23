@@ -302,7 +302,6 @@ struct Reply {
         XCTAssertEqual(inside?.status, 200)
         let elsewhere = await ask("POST /login", form.merging(["Origin": "http://evil.example"]) { $1 }, body: "password=\(password)", port: port)
         XCTAssertEqual(elsewhere?.status, 403)
-        if let hold = ProcessInfo.processInfo.environment["RABBIT_HOLD"].flatMap(Double.init) { print("HOLD \(port) \(password)"); fflush(stdout); try await Task.sleep(for: .seconds(hold)) }
     }
 
     // MARK: Text from the air
