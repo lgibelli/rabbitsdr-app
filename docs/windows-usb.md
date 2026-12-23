@@ -28,7 +28,7 @@ From then on, programs for watching television no longer find the receiver. To g
 
 ## For whoever builds it
 
-Unpack [libusb's release for Windows](https://github.com/libusb/libusb/releases) and set `LIBUSB_DIR` to that folder. `Package.swift` looks for `include\libusb.h` or `include\libusb-1.0\libusb.h`, and for `libusb-1.0.lib` in `VS2022\MS64\dll` and similar folders, or in `lib`. Put the `libusb-1.0.dll` from beside that `.lib` next to `rabbitsdr.exe`. libusb is under the LGPL 2.1, so its `COPYING` goes with the DLL, and the DLL stays a file of its own that anybody can replace. Since version 1.0.30 libusb notices on Windows when something is plugged in. With older ones RabbitSDR looks every two seconds.
+Unpack [libusb's release for Windows](https://github.com/libusb/libusb/releases) and set `LIBUSB_DIR` to that folder. `Package.swift` looks for `include\libusb.h` or `include\libusb-1.0\libusb.h`, and for `libusb-1.0.lib` in `VS2022\MS64\dll` and similar folders, or in `lib`. Put the `libusb-1.0.dll` from beside that `.lib` next to `rabbitsdr.exe`. libusb is under the LGPL 2.1, so its `COPYING` goes with the DLL, and the DLL stays a file of its own that anybody can replace. The usual libusb for Windows doesn't say when something is plugged in, so RabbitSDR looks every two seconds. Version 1.0.30 has folders with `hotplug` in their names, whose library does; nobody has tried it with RabbitSDR.
 
 ## Not verified
 

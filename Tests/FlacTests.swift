@@ -107,7 +107,8 @@ final class FlacTests: XCTestCase {
         var out: [Int16] = []
         let b = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: 65_536))
         while true {
-            do { try f.read(into: b) } catch { break }      // the end
+            // The end is an error to macOS if the file doesn't say how long it is.
+            do { try f.read(into: b) } catch { if f.length > out.count { throw error }; break }
             guard b.frameLength > 0 else { break }
             out += UnsafeBufferPointer(start: b.int16ChannelData![0], count: Int(b.frameLength))
         }
