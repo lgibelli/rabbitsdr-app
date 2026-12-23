@@ -29,7 +29,8 @@ static int control(libusb_device_handle *h, uint8_t type, uint8_t request, uint1
 
 static int control(libusb_device_handle *h, uint8_t type, uint8_t request, uint16_t value, uint16_t index, unsigned char *data, uint16_t length, unsigned int timeout) {
     if (request == AIRSPYHF_GET_SAMPLERATE_ARCHITECTURES && length > index) length = index;
-    int r = libusb_control_transfer(h, type, request, value, index, data, length, timeout);
+    // The library waits for ever, and a receiver that no longer answers would then keep the program from starting.
+    int r = libusb_control_transfer(h, type, request, value, index, data, length, timeout ? timeout : 2000);
     bool sends = (type & LIBUSB_ENDPOINT_IN) == 0;
     return r < 0 && sends && length > 0 ? 0 : r;        // nothing moved
 }

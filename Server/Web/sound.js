@@ -7,6 +7,8 @@ export const water = { lines: [], centre: 0 }
 export let onLine = { do: () => {} }
 /// Whether this browser plays along. Another one may have started it.
 export const isOn = () => reading != null && context?.state === 'running'
+/// Whether the program sends its sound here, heard or not.
+export const isOpen = () => reading != null
 
 export function setVolume(v) { volume = v; if (gain) gain.gain.setTargetAtTime(v, context.currentTime, 0.02) }
 
