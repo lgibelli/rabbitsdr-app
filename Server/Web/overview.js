@@ -1,7 +1,7 @@
 // Now, Today, and the pages to read: famous signals and how it works.
 
 import { h, button, icon, empty, menu, explanation, ask, say } from './ui.js'
-import { app, act, get, hear, heading, listen, pick, copy, tuneButton, mine, tune } from './core.js'
+import { app, act, get, hear, heading, listen, pick, copy, tuneButton, mine, tune, piece, more, newest } from './core.js'
 import { byDay } from './lists.js'
 import { moment, ago, clock, exactly, longDay, isToday, begins, number, plural, wholeTime } from './words.js'
 import { way } from './draw.js'
@@ -13,10 +13,10 @@ const looks = { thermometer: ['sensors', 'sensors'], tyre: ['car', 'sensors'], r
 
 export const now = {
   topics: ['diary'],
-  load: () => get('diary', { q: app.query, most: app.most ?? 300 }),
+  load: () => get('diary', { q: app.query, ...piece(300) }),
   view: d => [heading('Now', 'What your antenna picks up, as it happens. Click a line to see more.', 'plan'),
     d.count === 0 ? empty('now', app.query ? 'Nothing found' : 'Nothing to tell yet', app.query ? `No line here has “${app.query}”.` : app.s.running ? 'The first lines appear within a minute or two.' : 'Start the receiver to see what is on the air.')
-      : [byDay(d.rows, line, e => e.time), d.count > d.rows.length && h('div.more', button('Show Earlier Lines', { onclick: () => { app.most = (app.most ?? 300) + 500; app.load() } }))]],
+      : [newest(d), byDay(d.rows, line, e => e.time), more(d)]],
 }
 function line(e) {
   const [pic, c] = looks[e.kind] ?? ['question', 'other']

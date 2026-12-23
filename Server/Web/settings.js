@@ -1,6 +1,6 @@
 // Settings, with what each choice means written under it.
 
-import { h, button, choose, toggle, icon, ask, segments } from './ui.js'
+import { h, button, choose, toggle, segments, say } from './ui.js'
 import { app, act, get, heading, mine } from './core.js'
 import { size, moment, listed, plural } from './words.js'
 import * as sound from './sound.js'
@@ -19,7 +19,7 @@ export const settings = { topics: ['settings', 'recordings'], load: () => get('s
   section('Conversations', 'Off, nothing of a conversation is kept: not the patrol’s recordings, not the last minute of a signal where people talk, not what you listen to live. Broadcasts, beacons, messages and pictures are kept either way. Check the law where you are.',
     row('Record conversations', toggle('Record conversations', d.records, v => act('records', { on: v })))),
   section('Keeping', `Recordings saved to the library are never deleted automatically. FT8, FT4, JS8, WSPR, PSK31, RTTY, Olivia, MFSK, THOR, DominoEX, FSQ, MT63, Throb, packet radio, ACARS, teletype and MeshCore are kept as text for ${d.messageDays} days, because they take almost no room. The lines in the diary, also those about planes and ships, are deleted after the same time as the recordings. Cars are never saved.`,
-    row('Delete recordings after', h('span', h('input', { type: 'number', min: 1, max: 90, value: d.keepDays, title: 'A new number counts once it has stayed for ten seconds.', 'aria-label': 'Days', onchange: e => act('keepDays', { value: Number(e.target.value) }) }), d.keepDays === 1 ? ' day' : ' days')),
+    row('Delete recordings after', h('span', h('input', { type: 'number', min: 1, max: 90, value: d.keepDays, title: 'A new number counts once it has stayed for ten seconds.', 'aria-label': 'Days', onchange: e => keepDays(e.target, d.keepDays) }), d.keepDays === 1 ? ' day' : ' days')),
     h('div.choice', h('span', 'Library'), h('span', size(d.library))), h('div.choice', h('span', 'Other recordings'), h('span', size(d.other))), h('div.choice', h('span', 'Library folder'), h('span.select.path', d.folder))),
   section('Sound', 'Automatic cleans up voices and leaves music, Morse code and data alone. Recordings are stored unfiltered, so you can change this at any time. With some noise left, voices sound more natural. What you change beside a signal, such as its volume or filter, is remembered for that frequency.',
     row('Noise filter', choose('Noise filter', d.filter, d.filters.map(f => [f, f]), v => act('filter', { text: v }))), h('div.choice', h('span', 'Noise to take away'), segments('Noise to take away', d.strength, d.strengths.map(f => [f, f]), v => act('strength', { text: v }))),
@@ -32,6 +32,11 @@ export const settings = { topics: ['settings', 'recordings'], load: () => get('s
     row('Get fresh lists once a day', toggle('Get fresh lists once a day', d.lists, v => act('lists', { on: v })))),
   section('This browser', null, h('div.choice', h('span', 'Look'), segments('Look', mine.get('look', ''), [['', 'Like the system'], ['light', 'Light'], ['dark', 'Dark']], v => { mine.set('look', v); look(); app.draw() }))),
   h('p.quiet', `RabbitSDR ${d.version}. `, h('a', { href: 'https://rabbitsdr.com', target: '_blank', rel: 'noopener' }, 'rabbitsdr.com')))] }
+/// Fewer days delete recordings, so a field that was emptied or holds nonsense goes back to what it was.
+async function keepDays(field, before) {
+  const v = Number(field.value)
+  if (!field.value.trim() || !Number.isInteger(v) || v < 1 || v > 90) { field.value = before; say('Recordings can be kept for 1 to 90 days.') } else if (await act('keepDays', { value: v }) == null) field.value = before
+}
 function place(d) {
   const use = 'For the times when satellites pass, and for how far planes, ships and stations are from you.'
   return d.placeIs === 'known' ? `${use} It stays on the computer the receiver is connected to.` : d.placeIs === 'unknown' ? 'This is no place the program knows. Type a locator such as JO62QN, or latitude and longitude such as 52.5, 13.4.'

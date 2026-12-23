@@ -104,7 +104,7 @@ final class Site: @unchecked Sendable {
     }
 
     private func data(_ name: String, _ q: [String: String]) -> JSON? {
-        let query = String((q["q"] ?? "").prefix(200)), most = min(3_000, max(1, Int(q["most"] ?? "") ?? 300)), distance = Distance(q["distance"]), page = q["page"] ?? ""
+        let query = String((q["q"] ?? "").prefix(200)), most = Int(q["most"] ?? "") ?? 300, from = q["from"].flatMap(UUID.init), distance = Distance(q["distance"]), page = q["page"] ?? ""
         // What takes longer is only collected on the main thread, and worked out here.
         let work: (() -> JSON)? = onMain {
             let p = Pages(model: model)
@@ -117,12 +117,12 @@ final class Site: @unchecked Sendable {
                 let r = q["recording"].flatMap(UUID.init).flatMap { id in model.recordings.first { $0.id == id } }
                 guard let s = p.find(q["id"]) else { return now(["gone": true]) }
                 return now(p.detail(s, r))
-            case "recordings": return now(p.recordings(page, query: query, distance: distance, most: most))
+            case "recordings": return now(p.recordings(page, query: query, distance: distance, from: from, most: most))
             case "frequencies": return now(p.frequencies(query: query, distance: distance))
             case "images": return now(p.images())
             case "messages": return p.messages(q)
             case "mesh": return now(p.mesh())
-            case "diary": return now(p.diary(query: query, most: most))
+            case "diary": return now(p.diary(query: query, from: from, most: most))
             case "planes": return now(p.crafts(.planes))
             case "ships": return now(p.crafts(.ships))
             case "sky": return p.sky()

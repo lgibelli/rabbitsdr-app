@@ -2,6 +2,7 @@
 
 import * as sound from './sound.js'
 import { h, ask, say, explain, icon, button } from './ui.js'
+import { plural } from './words.js'
 
 const token = document.querySelector('meta[name=rabbit-token]').content
 /// This page among others that may be open.
@@ -39,9 +40,17 @@ export async function act(name, more = {}) {
 // MARK: Listening
 
 /// Everything that makes a sound begins here, with the click that asked for it.
+let asking = 0, letting = null
 export async function hear(name, more) {
-  await sound.open()
-  return act(name, more)
+  asking++
+  clearTimeout(letting); letting = null
+  try { await sound.open(); return await act(name, more) } finally { asking--; letGo() }
+}
+/// Gives the sound back in a moment, unless something plays by then, is being opened, or waits for an answer. Otherwise this page
+/// would play what somebody starts in another browser, and the program would think that somebody listens.
+export function letGo() {
+  if (asking || !sound.isOpen()) return
+  letting ??= setTimeout(() => { letting = null; const s = app.s; if (!s.playing && !s.opening && !s.asksLive) sound.close() }, 1500)
 }
 const here = () => ({ page: app.page, query: app.query, distance: app.distance ?? null })
 export async function openSignal(x) {
@@ -57,11 +66,16 @@ function followLive() { setTimeout(() => { const p = app.s.playing; if (p?.kind 
 export async function playRecording(r, all = false) {
   hold()
   if (app.s.playing?.id === r.id && !all) return act('stop')
-  if (await hear('play', { id: r.id, all, ...here() }) != null) setTimeout(() => { const p = app.s.playing; if (p) pick(p.signal, r.id) }, 300)
+  awaited = r.id
+  if (await hear('play', { id: r.id, all, ...here() }) == null) awaited = null
 }
-export const stop = () => act('stop')
+/// A long recording takes a moment to open. The column shows it once it plays.
+let awaited = null
+export function nowPlays(p) { if (awaited && p?.id === awaited) pick(p.signal, p.id) }
+export function stop() { awaited = null; return act('stop') }
 
 export function pick(id, recording = null) {
+  awaited = null
   app.picked = id ? { id, recording } : null
   app.detail = null
   app.draw(); app.loadDetail()
@@ -102,6 +116,21 @@ export function heading(title, text, key, ...controls) {
 export function parts(all) {
   return h('div.segments', { role: 'group', 'aria-label': 'Show' }, all.map(([key, words, n]) => h('a', { href: `#${app.page}/${key}`, 'aria-current': app.part === key ? 'page' : null }, n ? `${words} ${n}` : words)))
 }
+/// Long lists come in pieces. One has at most so many lines, then the next begins with the last line of this one.
+const LONGEST = 2000
+export const piece = first => ({ most: app.most ?? first, from: app.from })
+export function begin() { app.most = app.from = undefined }
+export function more(d, first = 300, step = 300) {
+  const left = d.count - d.before - d.rows.length
+  return left > 0 && h('div.more', button(`Show ${Math.min(step, left)} More of ${d.count}`, { onclick: () => {
+    release()
+    if ((app.most ?? first) + step <= LONGEST) app.most = (app.most ?? first) + step
+    else { begin(); app.from = d.rows.at(-1).id; document.getElementById('page').scrollTop = 0 }
+    app.load()
+  } }))
+}
+/// Stands above a piece that isn't the first.
+export const newest = d => d.before > 0 && h('div.more', button('Back to the Newest', { help: `${plural(d.before, 'line', 'lines')} above these`, onclick: () => { release(); begin(); app.load() } }))
 /// Whether the receiver comes to this page, and how to change that.
 export function receiverBar(job) {
   const s = app.s, j = s.jobs[job], focus = s.focus
