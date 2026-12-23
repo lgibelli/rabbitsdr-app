@@ -82,9 +82,10 @@ struct ContentView: View {
         // What was kept can be seen without a receiver.
         case .bookmarks where !model.bookmarks.all.isEmpty: BookmarksPage()
         case .subject(.images) where !model.images.isEmpty: SubjectPage(subject: .images)
-        case .subject(.data) where !model.messages.isEmpty: SubjectPage(subject: .data)
+        // MeshCore has a radio of its own. What the page says about the rest is up to it.
+        case .subject(.data): SubjectPage(subject: .data)
         case .subject(.satellites): SubjectPage(subject: .satellites)
-        case _ where !model.running && model.signals.isEmpty: welcome
+        case _ where !model.running && model.signals.isEmpty: Welcome()
         case .now: NowPage()
         case .subject(let s): SubjectPage(subject: s)
         case .bookmarks: BookmarksPage()
@@ -105,8 +106,12 @@ struct ContentView: View {
         HStack { Image(systemName: "info.circle"); Text(text); Spacer(); Button(button, action: action) }
             .padding(.horizontal, 16).padding(.vertical, 8).background(.yellow.opacity(0.25))
     }
+}
 
-    private var welcome: some View {
+/// Before anything was received, on pages that need a receiver for it.
+struct Welcome: View {
+    @Environment(AppModel.self) private var model
+    var body: some View {
         ContentUnavailableView {
             Label("Plug in your Airspy HF+ or RTL-SDR", systemImage: "antenna.radiowaves.left.and.right")
         } description: {
