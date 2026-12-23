@@ -75,9 +75,13 @@ struct Globe: Equatable {
         guard let m = s.wholeMatch(of: /(-?\d{1,2}(?:\.\d+)?)°?\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)°?/), let y = Double(m.1), let x = Double(m.2), abs(y) <= 90, abs(x) <= 180 else { return nil }
         latitude = y; longitude = x
     }
-    /// The city a time zone is named after. macOS has a list of where they are.
-    init?(zone: String, list: String? = try? String(contentsOfFile: "/usr/share/zoneinfo/zone.tab", encoding: .utf8)) {
-        guard let line = list?.split(separator: "\n").map({ $0.split(separator: "\t") }).first(where: { $0.count > 2 && $0[2] == zone }),
+    /// Where the cities are that time zones are named after. macOS and most Linux systems have the list, for others it comes with the program.
+    private static var zones: String? {
+        [URL(fileURLWithPath: "/usr/share/zoneinfo/zone.tab"), BuiltIn.url("zone", "tab")].lazy.compactMap { $0.flatMap { try? String(contentsOf: $0, encoding: .utf8) } }.first
+    }
+    /// The city a time zone is named after.
+    init?(zone: String, list: String? = Globe.zones) {
+        guard let line = list?.split(whereSeparator: \.isNewline).map({ $0.split(separator: "\t") }).first(where: { $0.count > 2 && $0[2] == zone }),
               let m = line[1].wholeMatch(of: /([+-])(\d\d)(\d\d)(\d\d)?([+-])(\d{3})(\d\d)(\d\d)?/) else { return nil }
         func degrees(_ sign: Substring, _ d: Substring, _ m: Substring, _ s: Substring?) -> Double { (sign == "-" ? -1 : 1) * (Double(d)! + Double(m)! / 60 + (s.flatMap { Double($0) } ?? 0) / 3_600) }
         latitude = degrees(m.1, m.2, m.3, m.4); longitude = degrees(m.5, m.6, m.7, m.8)

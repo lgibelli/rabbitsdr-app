@@ -37,7 +37,10 @@ final class DominoTests: TypingCase {
             let f = format(name), number = RSID.names.first { $0.value == name }!.key, s = Domino.sound(fox, hz: 1_500, f, rate: rate), x = RSID.sound(number, hz: 1_500, rate: rate) + s
             XCTAssertEqual(read(noisy(silence(1) + x + silence(22), 0, like: s)).map(\.text), [fox], name)
         }
-        XCTAssertEqual(read(silence(1) + Domino.sound(fox, hz: 1_500, format("THOR 8"), rate: rate) + silence(14)).map(\.text), [])
+        // Not without any noise, which no antenna has: then what spills over from so clean a sound to other frequencies is all there is,
+        // and the last digits of the processor decide whether it's taken for a weak station.
+        let clean = Domino.sound(fox, hz: 1_500, format("THOR 8"), rate: rate)
+        XCTAssertEqual(read(noisy(silence(1) + clean + silence(14), 40, like: clean)).map(\.text), [])
     }
     /// The other one answers a little beside, as it happens on the air, and both are shown while they write.
     func testAConversation() {
