@@ -68,7 +68,18 @@ It takes a scratch path of its own, because the two kinds of build don't mix. In
 
 ## Telling speech from other sounds
 
-`OwnJudge` in `Core/SpeechJudge.swift` measures pitch, loudness and shape in stretches of 1.5 seconds, and a small network of twelve nodes weighs them. It was fitted to voices of macOS in some 30 languages and to made-up noise, tones, data and music, all sent through a simulated radio. It never saw what the classifier of macOS says. On sound it wasn't fitted to, the two agreed in 99 of 100 stretches; for speech alone, much of it weak, in 95. It takes selective calling and a buzz that comes and goes for speech more easily than macOS does. `testAgreesWithTheMac` compares the two on everything the demo sends.
+`OwnJudge` in `Core/SpeechJudge.swift` measures pitch, loudness and shape in stretches of 1.5 seconds, and a small network of twelve nodes weighs them. It was fitted to the app's own robot voice in many variations and to made-up noise, tones, data and music, all sent through a simulated radio, and never saw what macOS says.
+
+Compared with the classifier of macOS, on 331 sounds as they come out of the receiver:
+
+| | Same answer in stretches of 1.5 s | Same verdict on whether somebody talks |
+| --- | --- | --- |
+| 40 lines in 20 languages by the Mac's voices, in FM, AM and SSB, two in five weak or fading | 85 % | 191 of 200 |
+| Everything the demo sends | 99.8 % | 31 of 31 |
+| 20 minutes of noise | 100 % | 20 of 20 |
+| Tones, Morse code, data, music and machines | 99 % | 79 of 80 |
+
+Where they differ, it misses voices that are weak in AM, and a few of the Mac's oldest ones, which sound mechanical. `testAgreesWithTheMac` compares the two on what the demo sends.
 
 ## Rules
 
