@@ -12,6 +12,14 @@ More at [rabbitsdr.com](https://rabbitsdr.com). RabbitSDR is an independent proj
 
 **[RabbitSDR.dmg](https://github.com/lgibelli/rabbitsdr-app/releases/latest/download/RabbitSDR.dmg)** is the latest release, signed and notarised by Apple. It needs a Mac with Apple silicon and macOS 27. What the [changelog](CHANGELOG.md) lists as unreleased isn’t in it yet. Until December 2026 and version 0.1.0, the app was called SDRSpy.
 
+## Linux and Windows
+
+There is a version for Linux and Windows too, but no download yet. It has the same decoders, lists and explanations, and shows them on a page in your browser. So it can also run on a small computer beside the antenna, without a screen, and you open the page on a telephone.
+
+What is known about it so far: it is built and tested by GitHub on Ubuntu, on PCs and ARM computers, and on Windows, and its packages are installed and opened there, on Ubuntu 22.04 and 24.04 and Debian 12 and 13. **Nobody has tried it with a real receiver yet**, only with made-up ones. A few things are missing: the sound of DAB+ stations, writing down what people say, the replay of planes and the globe. Windows needs [a driver for the receiver](docs/windows-usb.md) first.
+
+How it is made, how to start it, who can open its page and what differs from the Mac is in [docs/OTHER-SYSTEMS.md](docs/OTHER-SYSTEMS.md).
+
 ## What it does
 
 - **Scans automatically.** It starts when you plug in the receiver, and you never have to tune. With an Airspy HF+ it sweeps the whole range, 9 kHz to 31 MHz and 60 to 260 MHz, in about two minutes, then keeps looking for new signals. The list shows those with something to hear or read; the rest is one click away.
