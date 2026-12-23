@@ -44,9 +44,8 @@ function route() {
   app.part = p.parts ? p.parts.includes(part) ? part : mine.get('part-' + app.page, p.parts[0]) : part ?? ''
   if (p.parts) mine.set('part-' + app.page, app.part)
   if (before !== app.page + app.part) { content = null; app.most = undefined; release(); el('page').scrollTop = 0 }
-  el('frame').classList.remove('menu')
+  el('frame').classList.remove('pages')
   visit(); app.draw(); app.load(); advice()
-  document.querySelector('#side [aria-current]')?.scrollIntoView({ block: 'nearest' })
 }
 /// Some pages keep the receiver for what they show. The program is told who looks at which.
 function visit(always) { const job = pages[app.page].job?.(app.part) ?? null; if (job !== visited || always) { visited = job; act('visit', { page: who, id: job }) } }
@@ -140,7 +139,7 @@ function drawDetail() {
 const modes = { off: ['Off', 'stop'], paused: ['Paused', 'pause'], scanning: ['Scanning', 'tune'], live: ['Live', 'live'] }
 function drawTop() {
   const s = app.s, [word, pic] = modes[s.mode], p = s.playing
-  show(el('top'), button('Pages', { icon: 'menu', only: true, kind: 'plain menu-button', onclick: () => el('frame').classList.toggle('menu') }), rabbit(s.mood, s.dial),
+  show(el('top'), button('Pages', { icon: 'menu', only: true, kind: 'plain menu-button', onclick: () => el('frame').classList.toggle('pages') }), rabbit(s.mood, s.dial),
     h('div.status', { title: s.detail }, h('span.mode', { class: s.mode }, icon(pic), word), h('span.dial-digits', digits(s.dial, 15), h('small', p?.kind === 'live' ? `MHz ${p.way}` : 'MHz')), meter(s.meter), h('span.doing', s.detail)),
     p && !sound.isOn() && button('Hear It Here', { icon: 'live', kind: 'first', help: 'Something plays, but not in this browser yet', onclick: () => sound.open().then(app.draw) }),
     p && p.kind !== 'live' && app.picked?.id !== p.signal && button('Stop', { icon: 'stop', help: `Stop ${p.mhz}`, onclick: stop }),
@@ -152,7 +151,7 @@ let typing
 
 const colors = { sensors: 'sensors', localRadio: 'radio', masts: 'masts', cb: 'cb', aircraft: 'aircraft', ships: 'ships', satellites: 'satellite', worldRadio: 'radio', beacons: 'beacon', people: 'ham', data: 'digital', images: 'image', unknown: 'other', everything: 'accent' }
 let foldable = mine.get('antenna', 'open') === 'open', advised = null
-async function advice() { if (!app.s) return; try { advised = await get('antenna', { page: app.page }); drawSide() } catch {} }
+async function advice() { if (!app.s) return; try { advised = await get('antenna', { page: app.page }); drawSide(); document.querySelector('#side [aria-current]')?.scrollIntoView({ block: 'nearest' }) } catch {} }
 function drawSide() {
   const s = app.s, link = (page, title, pic, badge) => h('a.page', { href: '#' + page, 'aria-current': app.page === page ? 'page' : null }, icon(pic), h('span.name', title), badge ? h('span.badge.new', badge) : null)
   const all = s.of > 0 && s.on === s.of
@@ -198,7 +197,7 @@ function scanning(s) {
   const paused = s.mode === 'paused', began = s.turns[0]?.from ?? time(), whole = Math.max(1, time() - began)
   return h('div.scanning', button(s.receiver, { icon: 'tune', kind: 'plain drop', help: 'Which receiver to use when both are plugged in, or stop it', onclick: e => menu(e.currentTarget, [...[['', 'Any Receiver'], ...s.receivers.map(r => [r, r])].map(([v, w]) => ({ words: (s.preferred === v ? '✓ ' : '') + w, go: () => act('receiver', { text: v }) })), '-', { words: 'Stop Receiver', go: () => act('power') }]) }),
     s.turns.length > 0 && h('div.turns', { role: 'img', 'aria-label': 'How the last minutes were shared: ' + shares(s.turns) }, h('div', s.turns.map(t => h('i', { title: `${t.name ?? (s.running ? 'Listening live, or paused' : 'Off')}, ${length(t.seconds)}, from ${moment(t.from)}`, style: { flexGrow: Math.max(0.01, t.seconds), background: t.job ? `var(--${jobColor[t.job]})` : 'var(--line)' } }))), h('p', h('span', whole > 570 ? 'ten minutes ago' : `${length(whole)} ago`), h('span', 'now'))),
-    h('p.words', paused ? 'Paused. Resume lets the receiver go on from where it was.' : s.focus ? [`It stays with ${s.jobs[s.focus].noun}. The others wait. `, button('Take Turns', { onclick: () => act('turns') })] : 'It takes turns between what is lit in the sidebar.'), info('plan'))
+    h('p.words', { class: paused || s.focus ? 'waits' : '' }, paused ? 'Paused. Resume lets the receiver go on from where it was.' : s.focus ? [`It stays with ${s.jobs[s.focus].noun}. The others wait. `, button('Take Turns', { onclick: () => act('turns') })] : 'It takes turns between what is lit in the sidebar.'), info('plan'))
 }
 function shares(turns) { const all = {}; for (const t of turns) if (t.name) all[t.name] = (all[t.name] ?? 0) + t.seconds; return Object.entries(all).sort((a, b) => b[1] - a[1]).map(([n, t]) => `${n} ${length(t)}`).join(', ') }
 function chips(s) {
@@ -243,6 +242,8 @@ function questions(s) {
 // MARK: Beginning
 
 addEventListener('hashchange', route)
+/// On a small screen the sidebar goes away with a click beside it.
+el('middle').addEventListener('click', () => el('frame').classList.remove('pages'))
 addEventListener('resize', () => { clearTimeout(typing); typing = setTimeout(app.draw, 100) })
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => app.draw())
 addEventListener('keydown', e => {

@@ -12,7 +12,8 @@ final class Guard: @unchecked Sendable {
     private let pass: String
     private let names: Set<String>
     private let lock = NSLock()
-    private var wrong = 0, closedUntil = Date.distantPast
+    /// Who typed something wrong how often, and until when they have to wait.
+    private var wrong: [String: (count: Int, until: Date)] = [:]
 
     init(port: Int, isOpen: Bool, folder: URL) {
         self.port = port; self.isOpen = isOpen
@@ -78,15 +79,19 @@ final class Guard: @unchecked Sendable {
     func login(_ r: Request) -> Response {
         guard isOpen, let password else { return Response(status: 303, headers: [("Location", "/")]) }
         guard r.method == "POST" else { return .text("Only by the form", 405) }
-        // After some wrong ones, everybody waits. It has 80 bits, so nobody gets in by trying.
-        if lock.withLock({ Date() < closedUntil }) { return Response(status: 303, headers: [("Location", "/login.html?wait")]) }
+        // After some wrong ones that computer waits. The password has 80 bits, so nobody gets in by trying.
+        if lock.withLock({ wrong[r.peer].map { Date() < $0.until } ?? false }) { return Response(status: 303, headers: [("Location", "/login.html?wait")]) }
         let typed = String(decoding: r.body, as: UTF8.self).split(separator: "&").first { $0.hasPrefix("password=") }.flatMap { Request.decoded($0.dropFirst(9).replacingOccurrences(of: "+", with: " ")) } ?? ""
         let letters = { (s: String) in s.lowercased().filter { $0.isLetter || $0.isNumber } }
         guard Self.same(letters(typed), letters(password)) else {
-            lock.withLock { wrong += 1; if wrong >= 5 { closedUntil = Date(timeIntervalSinceNow: 10); wrong = 0 } }
+            lock.withLock {
+                if wrong.count > 1_000 { wrong = [:] }
+                let n = (wrong[r.peer]?.count ?? 0) + 1
+                wrong[r.peer] = n >= 5 ? (0, Date(timeIntervalSinceNow: 10)) : (n, .distantPast)
+            }
             return Response(status: 303, headers: [("Location", "/login.html?wrong")])
         }
-        lock.withLock { wrong = 0 }
+        lock.withLock { wrong[r.peer] = nil }
         return Response(status: 303, headers: [("Location", "/"), ("Set-Cookie", "rabbitsdr=\(pass); Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000"), ("Cache-Control", "no-store")])
     }
 }
