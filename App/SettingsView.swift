@@ -162,6 +162,7 @@ private struct OnlineSettings: View {
             Section {
                 Text("What the receiver picks up stays on this Mac. The app goes online for the map pictures from OpenStreetMap while a map is open, for what is switched on below, and to find your town in Apple’s maps when you press Find under General. Links open in your browser only when you click them.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Link("Privacy Policy", destination: SplashCard.privacy)
             }
             Section {
                 Toggle("Look up the planes you open", isOn: $model.looksUpPlanes)
@@ -174,7 +175,7 @@ private struct OnlineSettings: View {
                 Text("The orbits of satellites change from day to day, and other lists now and then: which satellites work, where the beacons for aircraft are, and when famous stations are on the air. The app gets them from rabbitsdr.com, or the orbits from celestrak.org if that doesn’t answer. It sends nothing about you or what you receive. New beacons count from the next start on.")
             }
         }
-        .settingsPane(height: 470)
+        .settingsPane(height: 505)
     }
 }
 
