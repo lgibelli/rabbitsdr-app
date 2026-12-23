@@ -93,7 +93,7 @@ extension Job {
             "playing": playing(), "level": m.playing == .live ? ["snr": .number(Double(m.level.snr.rounded())), "open": .bool(m.level.open)] : .null,
             "canGoLive": .bool(m.canGoBackLive), "marks": JSON(marks) { ["name": .text($0.name ?? $0.title), "mhz": .text(megahertz($0.hz)), "hz": .number($0.hz)] }, "spot": JSON(spot), "scansMarks": .bool(m.scansMarks), "onlyMarks": .bool(m.plan.onlyMarks), "allMarks": .number(Double(m.bookmarks.all.count)),
             "records": .bool(m.recordsConversations), "asksToRecord": .bool(!m.isDemo && m.recordingChoice == nil),
-            "asksLive": m.asksLive.map { ["mhz": .text(megahertz($0.hz))] } ?? .null, "backToScanning": JSON(m.backToScanning), "longLive": .text(m.longLive.rawValue), "staysToday": .bool(m.staysLiveToday),
+            "asksLive": m.asksLive.map { ["mhz": .text(megahertz($0.hz))] } ?? .null, "opening": .bool(m.isOpening), "backToScanning": JSON(m.backToScanning), "longLive": .text(m.longLive.rawValue), "staysToday": .bool(m.staysLiveToday),
             "days": .number(Double(m.keepDays)), "error": JSON(m.storageError),
         ]
     }

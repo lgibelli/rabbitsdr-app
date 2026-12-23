@@ -39,9 +39,17 @@ export async function act(name, more = {}) {
 // MARK: Listening
 
 /// Everything that makes a sound begins here, with the click that asked for it.
+let asking = 0, letting = null
 export async function hear(name, more) {
-  await sound.open()
-  return act(name, more)
+  asking++
+  clearTimeout(letting); letting = null
+  try { await sound.open(); return await act(name, more) } finally { asking--; letGo() }
+}
+/// Gives the sound back in a moment, unless something plays by then, is being opened, or waits for an answer. Otherwise this page
+/// would play what somebody starts in another browser, and the program would think that somebody listens.
+export function letGo() {
+  if (asking || !sound.isOpen()) return
+  letting ??= setTimeout(() => { letting = null; const s = app.s; if (!s.playing && !s.opening && !s.asksLive) sound.close() }, 1500)
 }
 const here = () => ({ page: app.page, query: app.query, distance: app.distance ?? null })
 export async function openSignal(x) {
@@ -57,11 +65,16 @@ function followLive() { setTimeout(() => { const p = app.s.playing; if (p?.kind 
 export async function playRecording(r, all = false) {
   hold()
   if (app.s.playing?.id === r.id && !all) return act('stop')
-  if (await hear('play', { id: r.id, all, ...here() }) != null) setTimeout(() => { const p = app.s.playing; if (p) pick(p.signal, r.id) }, 300)
+  awaited = r.id
+  if (await hear('play', { id: r.id, all, ...here() }) == null) awaited = null
 }
-export const stop = () => act('stop')
+/// A long recording takes a moment to open. The column shows it once it plays.
+let awaited = null
+export function nowPlays(p) { if (awaited && p?.id === awaited) pick(p.signal, p.id) }
+export function stop() { awaited = null; return act('stop') }
 
 export function pick(id, recording = null) {
+  awaited = null
   app.picked = id ? { id, recording } : null
   app.detail = null
   app.draw(); app.loadDetail()

@@ -1,7 +1,7 @@
 // The frame around the pages: what the receiver does, the sidebar, the keys for how it works, and the news from the program.
 
 import { h, show, ask, button, icon, toggle, menu, paint, say, empty } from './ui.js'
-import { app, act, get, who, hear, stop, listen, pick, closeDetail, release, askToRecord, info, tuneButton, mine, openSignal } from './core.js'
+import { app, act, get, who, hear, stop, listen, pick, closeDetail, release, askToRecord, info, tuneButton, mine, openSignal, letGo, nowPlays } from './core.js'
 import { digits, meter, antenna } from './draw.js'
 import { clock, moment, length, now as time } from './words.js'
 import { detail, tuning } from './detail.js'
@@ -106,9 +106,10 @@ function listening(s) {
   const p = s.playing, mark = p && p.kind + (p.id ?? p.signal)
   if (mark !== last) {
     if (p && last && app.picked && sound.isOn()) app.picked.id !== p.signal || app.picked.recording !== (p.id ?? null) ? pick(p.signal, p.id ?? null) : null
-    if (!p) setTimeout(() => { if (!app.s.playing) sound.close() }, 1500)
     last = mark
   }
+  nowPlays(p)
+  if (!p) letGo()
 }
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) quietSince = setTimeout(() => { if (!sound.isOn()) { news.close(); news = null } }, 60000)
