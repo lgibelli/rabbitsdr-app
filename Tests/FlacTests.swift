@@ -71,8 +71,9 @@ final class FlacTests: XCTestCase {
         XCTAssertEqual(try system(url), s.samples)
         #endif
         // Ended in the middle of a block, that one is lost.
-        try Data(contentsOf: url).dropLast(100).write(to: url)
-        XCTAssertEqual(try Flac.read(url).samples, Array(x[..<(50_000 / 4_096 * 4_096 - 4_096)]))
+        let shorter = folder.appending(path: "shorter.flac")        // Windows wouldn't let go of the one that is still being written
+        try Data(contentsOf: url).dropLast(100).write(to: shorter)
+        XCTAssertEqual(try Flac.read(shorter).samples, Array(x[..<(50_000 / 4_096 * 4_096 - 4_096)]))
         withExtendedLifetime(w) {}
     }
     func testDamageIsNoticed() throws {

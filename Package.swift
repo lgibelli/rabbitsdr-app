@@ -85,7 +85,7 @@ let package = Package(
                       "Vendor/ft8_lib", "Vendor/airspyhf", "Vendor/README.md", "Vendor/dpdfnet/LICENSE", "Vendor/js8core/LICENSE", "Vendor/js8core/README.md",
                       "App/AppIcon.icon", "App/Credits.html", "App/PrivacyInfo.xcprivacy", "Server/Tests"],
             sources: ["Core"] + model + server,
-            resources: (["Server/Web", "Vendor/dpdfnet/dpdfnet8_8khz.onnx", "Vendor/ourairports/navaids.tsv", "Vendor/js8core/jsc-words.lzma", "Data/satellites.json", "Data/famous.json"] + rabbit).map { .copy($0) },
+            resources: (["Server/Web", "Vendor/dpdfnet/dpdfnet8_8khz.onnx", "Vendor/ourairports/navaids.tsv", "Vendor/tzdb/zone.tab", "Vendor/js8core/jsc-words.lzma", "Data/satellites.json", "Data/famous.json"] + rabbit).map { .copy($0) },
             swiftSettings: choices),
         // The app's own tests. They don't name the module, because in Xcode they are compiled together with the core.
         .testTarget(name: "CoreTests", dependencies: ["rabbitsdr", "CReceivers"] + mathsNeeded, path: "Tests",
