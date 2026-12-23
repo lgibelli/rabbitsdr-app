@@ -157,8 +157,9 @@ struct Reply {
         let server = try WebServer(port: 0, everywhere: false) { _ in Response(type: "audio/wav", body: .file(url)) }
         server.start()
         defer { server.stop() }
-        for (range, status, want) in [("bytes=0-9", 206, Data(all[0..<10])), ("bytes=990-", 206, Data(all[990...])), ("bytes=-5", 206, Data(all[995...])), ("bytes=5-5000", 206, Data(all[5...])), ("bytes=1000-", 416, Data()), ("bytes=0-1,5-6", 200, all), ("bytes=9-3", 200, all), ("bytes=-0", 416, Data()),
-                                      ("lines=1-2", 200, all), ("bytes=99999999999999999999-", 200, all)] {
+        let cases: [(String, Int, Data)] = [("bytes=0-9", 206, Data(all[0..<10])), ("bytes=990-", 206, Data(all[990...])), ("bytes=-5", 206, Data(all[995...])), ("bytes=5-5000", 206, Data(all[5...])), ("bytes=1000-", 416, Data()), ("bytes=0-1,5-6", 200, all), ("bytes=9-3", 200, all), ("bytes=-0", 416, Data()),
+                                            ("lines=1-2", 200, all), ("bytes=99999999999999999999-", 200, all)]
+        for (range, status, want) in cases {
             let r = await ask("GET /", ["Range": range], port: server.port)
             XCTAssertEqual(r?.status, status, range); XCTAssertEqual(r?.body, want, range)
         }
@@ -169,20 +170,24 @@ struct Reply {
     // MARK: Whatever is no request
 
     func testBrokenRequests() async throws {
-        let host = "Host: 127.0.0.1:\(site.port)\r\n"
-        let broken: [(String, Data, [Int])] = [
-            ("no request", Data("hello\r\n\r\n".utf8), [400]), ("an old one", Data("GET /\r\n\r\n".utf8), [400]), ("another version", Data("GET / HTTP/2.0\r\n\(host)\r\n".utf8), [400]), ("two blanks", Data("GET  / HTTP/1.1\r\n\(host)\r\n".utf8), [400]),
-            ("a whole address", Data("GET http://evil.example/ HTTP/1.1\r\n\(host)\r\n".utf8), [400]), ("other methods", Data("DELETE / HTTP/1.1\r\n\(host)\r\n".utf8), [501]), ("no method", Data("<script> / HTTP/1.1\r\n\(host)\r\n".utf8), [400]),
-            ("no colon", Data("GET / HTTP/1.1\r\n\(host)nothing\r\n\r\n".utf8), [400]), ("a blank in a name", Data("GET / HTTP/1.1\r\n\(host)a b: c\r\n\r\n".utf8), [400]), ("a folded line", Data("GET / HTTP/1.1\r\n\(host)a: b\r\n c\r\n\r\n".utf8), [400]),
-            ("only line feeds", Data("GET / HTTP/1.1\n\(host)\r\n\r\n".utf8), [400]), ("a zero", Data("GET / HTTP/1.1\r\n\(host)a: b\0c\r\n\r\n".utf8), [400]), ("no text", Data("GET / HTTP/1.1\r\n\(host)a: ".utf8) + Data([0xFF, 0xFE]) + Data("\r\n\r\n".utf8), [400]),
-            ("chunks", Data("POST /do HTTP/1.1\r\n\(host)Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n".utf8), [400]), ("two lengths", Data("POST /do HTTP/1.1\r\n\(host)Content-Length: 1\r\nContent-Length: 2\r\n\r\nab".utf8), [400]),
-            ("a negative length", Data("POST /do HTTP/1.1\r\n\(host)Content-Length: -1\r\n\r\n".utf8), [400]), ("no length", Data("POST /do HTTP/1.1\r\n\(host)Content-Length: x\r\n\r\n".utf8), [400]), ("a huge body", Data("POST /do HTTP/1.1\r\n\(host)Content-Length: 99999999999999999999\r\n\r\n".utf8), [413]),
-            ("a large body", Data("POST /do HTTP/1.1\r\n\(host)Content-Length: 70000\r\n\r\n".utf8) + Data(count: 70_000), [413]), ("a long address", Data("GET /\(String(repeating: "a", count: 5_000)) HTTP/1.1\r\n\(host)\r\n".utf8), [431]),
-            ("a long head", Data("GET / HTTP/1.1\r\n\(host)a: \(String(repeating: "b", count: 20_000))\r\n\r\n".utf8), [431]), ("an endless head", Data("GET / HTTP/1.1\r\n\(host)a: ".utf8) + Data(repeating: 98, count: 300_000), [431]), ("many lines", Data("GET / HTTP/1.1\r\n\(host)\((0..<100).map { "a\($0): b\r\n" }.joined())\r\n".utf8), [431]),
-        ]
+        let host = "Host: 127.0.0.1:\(site.port)\r\n", many = (0..<100).map { "a\($0): b\r\n" }.joined()
+        func plain(_ s: String) -> Data { Data(s.utf8) }
+        var broken: [(String, Data, Int)] = [("no request", plain("hello\r\n\r\n"), 400), ("an old one", plain("GET /\r\n\r\n"), 400)]
+        for (what, first, status) in [("another version", "GET / HTTP/2.0", 400), ("two blanks", "GET  / HTTP/1.1", 400), ("a whole address", "GET http://evil.example/ HTTP/1.1", 400), ("other methods", "DELETE / HTTP/1.1", 501), ("no method", "<script> / HTTP/1.1", 400),
+                                      ("a long address", "GET /" + String(repeating: "a", count: 5_000) + " HTTP/1.1", 431)] as [(String, String, Int)] { broken.append((what, plain(first + "\r\n" + host + "\r\n"), status)) }
+        for (what, line, status) in [("no colon", "nothing", 400), ("a blank in a name", "a b: c", 400), ("a folded line", "a: b\r\n c", 400), ("a zero", "a: b\0c", 400), ("a long head", "a: " + String(repeating: "b", count: 20_000), 431), ("many lines", many, 431)] as [(String, String, Int)] {
+            broken.append((what, plain("GET / HTTP/1.1\r\n" + host + line + "\r\n\r\n"), status))
+        }
+        for (what, line, status) in [("chunks", "Transfer-Encoding: chunked", 400), ("two lengths", "Content-Length: 1\r\nContent-Length: 2", 400), ("a negative length", "Content-Length: -1", 400), ("no length", "Content-Length: x", 400), ("a huge body", "Content-Length: 99999999999999999999", 413)] as [(String, String, Int)] {
+            broken.append((what, plain("POST /do HTTP/1.1\r\n" + host + line + "\r\n\r\nab"), status))
+        }
+        broken.append(("only line feeds", plain("GET / HTTP/1.1\n" + host + "\r\n\r\n"), 400))
+        broken.append(("no text", plain("GET / HTTP/1.1\r\n" + host + "a: ") + Data([0xFF, 0xFE]) + plain("\r\n\r\n"), 400))
+        broken.append(("a large body", plain("POST /do HTTP/1.1\r\n" + host + "Content-Length: 70000\r\n\r\n") + Data(count: 70_000), 413))
+        broken.append(("an endless head", plain("GET / HTTP/1.1\r\n" + host + "a: ") + Data(repeating: 98, count: 300_000), 431))
         for (what, d, want) in broken {
             let r = Reply(await Self.raw(d, site.port))
-            XCTAssert(want.contains(r?.status ?? 0), "\(what) gave \(r?.status ?? 0)")
+            XCTAssertEqual(r?.status, want, what)
         }
         // Nonsense of every kind, always the same one.
         var seed: UInt64 = 7
@@ -393,14 +398,14 @@ struct Reply {
     }
 
     func testSettingsStayAfterAStart() throws {
-        let d = UserDefaults.standard
+        let d = rabbitsdr.UserDefaults.standard
         d.set(["a", "b"], forKey: "test-list"); d.set(2.5, forKey: "test-number"); d.set(true, forKey: "test-on"); d.flush()
         let kept = try XCTUnwrap(PropertyListSerialization.propertyList(from: Data(contentsOf: Folders.data.appending(path: "settings.plist")), format: nil) as? [String: Any])
         XCTAssertEqual(kept["test-list"] as? [String], ["a", "b"]); XCTAssertEqual(kept["test-number"] as? Double, 2.5); XCTAssertEqual(kept["test-on"] as? Bool, true)
     }
 
     func testAPictureForTheBrowser() {
-        let p = Picture(mode: "Test", width: 3, height: 2, rgb: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]), d = Site.bitmap(p)
+        let p = Picture(mode: "Test", width: 3, height: 2, rgb: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18], progress: 1), d = Site.bitmap(p)
         XCTAssertEqual(d.count, 54 + 2 * 12); XCTAssertEqual(Array(d[0..<2]), Array("BM".utf8)); XCTAssertEqual(Array(d[54..<57]), [3, 2, 1], "Blue first, the upper line first")
     }
 }
