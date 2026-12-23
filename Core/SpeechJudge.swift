@@ -186,7 +186,8 @@ final class OwnJudge: SpeechJudge {
     }
     // Fitted to the voice of the app's own robot, `RobotVoice`, high and low, fast and slow, clear and mumbling, with words of several
     // languages and with words that don't exist, and to made-up noise, tones, Morse code, data and music. All of it went through FM, AM
-    // and single sideband with noise and fading. Nobody's recordings are in it, and nothing that macOS said.
+    // and single sideband with noise and fading. Nobody's recordings are in it. Of some twenty such
+    // fits this one took the fewest other sounds for speech, and agreed with macOS about as well as the best.
     private static let usual: [Float] = [1.61, 0.605, 0.456, 0.0785, 6.49, 1.89, 1.08, 2.11, 1.53, 0.327, 4.84, 0.198, 2.86]
     private static let spread: [Float] = [0.478, 0.185, 0.261, 0.0351, 7.49, 2.42, 1.19, 1.67, 0.486, 0.266, 4, 0.344, 2.93]
     private static let nodes: [[Float]] = [
