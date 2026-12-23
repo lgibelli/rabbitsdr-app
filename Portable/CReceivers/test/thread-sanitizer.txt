@@ -1,0 +1,6 @@
+# libairspyhf shares a few `volatile` numbers between its threads without a lock. That is its author's choice, and we don't
+# change its files. Our own functions around it aren't in this list.
+race:airspyhf_libusb_transfer_callback
+race:transfer_threadproc
+race:consumer_threadproc
+race:kill_io_threads
