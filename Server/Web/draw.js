@@ -146,7 +146,7 @@ const beamAt = () => (Date.now() / 6000 % 1) * 360
 /// The beacon in the middle with its antenna turning, and where the receiver is as seen from there.
 export function compass(degrees) {
   return moving('canvas.compass', { 'aria-hidden': 'true', title: 'The green shape is how strong the beacon is in each direction. It turns with the antenna. The grey ring is the north signal, which leaves in all directions each time the beam passes north.' }, (g, w, t) => {
-    const beam = still() ? degrees : beamAt(), cx = w / 2, cy = t / 2, r = Math.min(w, t) / 2 - 18, green = color('beacon'), rad = Math.PI / 180
+    const beam = still() ? degrees : beamAt(), cx = w / 2, cy = t / 2, r = Math.min(w, t) / 2 - 22, green = color('beacon'), rad = Math.PI / 180
     const at = (d, k) => [cx + Math.sin(d * rad) * r * k, cy - Math.cos(d * rad) * r * k], circle = ([x, y], r) => { g.beginPath(); g.arc(x, y, r, 0, 7) }, line = (a, b) => { g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke() }
     const strength = d => (1 + 0.45 * Math.cos((d - beam) * rad)) / 1.45
     g.strokeStyle = quiet(); g.lineWidth = 1.5; circle([cx, cy], r); g.stroke()
