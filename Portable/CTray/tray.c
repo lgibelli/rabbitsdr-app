@@ -6,6 +6,10 @@
 #include "CTray.h"
 #include <windows.h>
 #include <shellapi.h>
+#include <fcntl.h>
+#include <io.h>
+#include <share.h>
+#include <sys/stat.h>
 #include <stdlib.h>
 #include <wchar.h>
 
@@ -135,10 +139,27 @@ int tray_is_second(void) {
     return 1;
 }
 
-void tray_open(const char *address) {
-    wchar_t a[512];
-    wide(address, a, ARRAYSIZE(a));
-    if (a[0]) ShellExecuteW(NULL, L"open", a, NULL, NULL, SW_SHOWNORMAL);
+int tray_voice(const char *log) {
+    static int found;
+    if (found) return found;
+    int to = -1;
+    if (GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) != FILE_TYPE_UNKNOWN) return found = 1;
+    if (AttachConsole(ATTACH_PARENT_PROCESS)) {
+        if (_wsopen_s(&to, L"CONOUT$", _O_WRONLY | _O_BINARY, _SH_DENYNO, 0) == 0) found = 1;
+    } else if (log) {
+        wchar_t path[1024], before[1024];
+        wide(log, path, ARRAYSIZE(path));
+        wide(log, before, ARRAYSIZE(before));
+        wchar_t *end = wcsrchr(before, L'.');
+        if (end && wcscpy_s(end, ARRAYSIZE(before) - (size_t)(end - before), L"-before.log") == 0) MoveFileExW(path, before, MOVEFILE_REPLACE_EXISTING);
+        if (_wsopen_s(&to, path, _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY, _SH_DENYWR, _S_IREAD | _S_IWRITE) == 0) found = 2;
+    }
+    if (to < 0) return found = 0;
+    _dup2(to, 1); _dup2(to, 2);
+    if (to > 2) _close(to);
+    SetStdHandle(STD_OUTPUT_HANDLE, (HANDLE)_get_osfhandle(1));
+    SetStdHandle(STD_ERROR_HANDLE, (HANDLE)_get_osfhandle(2));
+    return found;
 }
 
 void tray_warn(const char *text) {
