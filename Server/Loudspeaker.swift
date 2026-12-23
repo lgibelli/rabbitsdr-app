@@ -1,4 +1,4 @@
-#if canImport(AVFoundation)
+#if canImport(AVFoundation) && !PORTABLE
 import AVFoundation
 #endif
 import Foundation
@@ -44,7 +44,7 @@ final class Speaker: @unchecked Sendable {
     struct Sound { let samples: [Float], outline: [Float] }
     /// Nil if the file can't be played. Half an hour takes about a second, so that shouldn't happen on the main thread.
     static func read(_ url: URL) -> Sound? {
-        guard let all = SoundFile.read(url) else { return nil }
+        guard let all = SoundReader.read(url) else { return nil }
         let n = all.count / step * step
         guard n > 0 else { return nil }
         let samples = Array(all[..<n])
@@ -124,14 +124,15 @@ final class Speaker: @unchecked Sendable {
 }
 
 /// Reads what the app recorded, at 24,000 samples a second.
-enum SoundFile {
+enum SoundReader {
     static func read(_ url: URL) -> [Float]? {
-        #if canImport(AVFoundation)
+        #if canImport(AVFoundation) && !PORTABLE
         guard let file = try? AVAudioFile(forReading: url), file.length > 0, let b = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
               (try? file.read(into: b)) != nil, let p = b.floatChannelData?[0], file.processingFormat.sampleRate == Speaker.rate else { return nil }
         return Array(UnsafeBufferPointer(start: p, count: Int(b.frameLength)))
         #else
-        return FLAC.read(url)
+        guard let s = try? Flac.read(url), Double(s.rate) == Speaker.rate else { return nil }
+        return s.samples.map { Float($0) / 32_768 }
         #endif
     }
 }
