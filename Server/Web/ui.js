@@ -189,7 +189,7 @@ export function menu(at, items) {
   document.body.append(m)
   const box = at.getBoundingClientRect?.() ?? { left: at.clientX, right: at.clientX, top: at.clientY, bottom: at.clientY }, size = m.getBoundingClientRect()
   m.style.left = Math.max(6, Math.min(innerWidth - size.width - 6, box.right - (at.getBoundingClientRect ? size.width : 0))) + 'px'
-  m.style.top = Math.max(6, box.bottom + size.height + 6 > innerHeight ? box.top - size.height - 4 : box.bottom + 4) + 'px'
+  m.style.top = Math.max(6, Math.min(innerHeight - size.height - 6, box.bottom + size.height + 6 > innerHeight ? box.top - size.height - 4 : box.bottom + 4)) + 'px'
   addEventListener('pointerdown', away, true)
   m.querySelector('button, a')?.focus()
 }

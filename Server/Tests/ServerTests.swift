@@ -286,6 +286,25 @@ struct Reply {
         XCTAssertNotNil(door.login(request("POST", "/login", body: "password=\(password)", peer: "192.168.1.10")).headers.first { $0.0 == "Set-Cookie" })
     }
 
+    func testThePasswordOverAConnection() async throws {
+        let folder = Folders.data.appending(path: "asked")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let site = try Site(model: model, port: 0, isOpen: true, folder: folder, listensEverywhere: false), port = site.port
+        site.start()
+        defer { site.stop() }
+        let first = await ask("GET /", port: port), page = await ask("GET /login.html", port: port), data = await ask("GET /data/state", port: port)
+        XCTAssertEqual(first?.status, 303); XCTAssertEqual(first?.headers["location"], "/login.html"); XCTAssertEqual(page?.status, 200); XCTAssertEqual(data?.status, 401); XCTAssertFalse(data?.text.contains("{") ?? true)
+        let form: [String: String?] = ["Content-Type": "application/x-www-form-urlencoded", "Origin": "http://127.0.0.1:\(port)"], password = try XCTUnwrap(site.door.password)
+        let wrong = await ask("POST /login", form, body: "password=x", port: port), right = await ask("POST /login", form, body: "password=\(password)", port: port)
+        XCTAssertEqual(wrong?.headers["location"], "/login.html?wrong"); XCTAssertNil(wrong?.headers["set-cookie"])
+        XCTAssertEqual(right?.headers["location"], "/")
+        let cookie = String(try XCTUnwrap(right?.headers["set-cookie"]).prefix { $0 != ";" }), inside = await ask("GET /data/state", ["Cookie": cookie], port: port)
+        XCTAssertEqual(inside?.status, 200)
+        let elsewhere = await ask("POST /login", form.merging(["Origin": "http://evil.example"]) { $1 }, body: "password=\(password)", port: port)
+        XCTAssertEqual(elsewhere?.status, 403)
+        if let hold = ProcessInfo.processInfo.environment["RABBIT_HOLD"].flatMap(Double.init) { print("HOLD \(port) \(password)"); fflush(stdout); try await Task.sleep(for: .seconds(hold)) }
+    }
+
     // MARK: Text from the air
 
     func testNamesFromTheAirStayText() async throws {
