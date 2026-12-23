@@ -8,7 +8,7 @@ import Observation
 // Some have the names of Apple's types, so that the model needs no change.
 
 /// The same as in project.yml. A test compares the two.
-let appVersion = "0.2.0"
+let appVersion = "0.2.1"
 
 /// Where the program keeps what it hears, and where the demo keeps what it makes up. Set before the model is made.
 enum Folders {
