@@ -1,21 +1,28 @@
 import Accelerate
-import AVFoundation
-import SoundAnalysis
+import Foundation
 
-/// Tells whether somebody is talking, with the sound classifier built into macOS.
-final class SpeechDetector: NSObject, SNResultsObserving {
+/// Tells whether somebody is talking: on a Mac with the sound classifier built into macOS, elsewhere with a measurement of our own.
+final class SpeechDetector {
     private let queue = DispatchQueue(label: "speech", qos: .utility)
     private let lock = NSLock()
-    private var analyzer: SNAudioStreamAnalyzer?
-    private var position: AVAudioFramePosition = 0
+    private let expert: SpeechJudge
+    private var position: Int64 = 0
     private var waiting: [Float] = []
     private var best: Float = 0, spoken = 0, judged = 0, lastSpoken = 0
     /// Stretches of 1.5 s, one begins every 0.75 s: where in the sound, in seconds, and whether somebody spoke.
     private var stretches: [(at: Double, speech: Bool)] = [], talked = false
-    /// Silence that was added only for judging, as positions in what the analyser got. Only used on the queue.
+    /// Silence that was added only for judging, as positions in what the judge got. Only used on the queue.
     private var pads: [Range<Int64>] = []
-    private static let format = AVAudioFormat(standardFormatWithSampleRate: LoopStore.rate, channels: 1)!
     static let enough: Float = 0.5
+
+    static func usualJudge() -> SpeechJudge {
+        #if canImport(SoundAnalysis) && !PORTABLE
+        AppleJudge()
+        #else
+        OwnJudge()
+        #endif
+    }
+    init(_ judge: SpeechJudge = SpeechDetector.usualJudge()) { expert = judge }
 
     /// Highest certainty so far, how many stretches held speech, and how many were judged.
     var result: (best: Float, spoken: Int, judged: Int) { lock.withLock { (best, spoken, judged) } }
@@ -36,20 +43,9 @@ final class SpeechDetector: NSObject, SNResultsObserving {
     }
     private func judge(_ part: [Float], isPad: Bool = false) {
         queue.async { [self] in
-            if isPad { pads.append(Int64(position)..<Int64(position) + Int64(part.count)) }
-            if analyzer == nil {
-                let a = SNAudioStreamAnalyzer(format: Self.format)
-                guard let request = try? SNClassifySoundRequest(classifierIdentifier: .version1) else { return }
-                request.windowDuration = CMTime(seconds: 1.5, preferredTimescale: 24_000)
-                request.overlapFactor = 0.5
-                try? a.add(request, withObserver: self)
-                analyzer = a
-            }
-            let b = AVAudioPCMBuffer(pcmFormat: Self.format, frameCapacity: AVAudioFrameCount(part.count))!
-            b.frameLength = AVAudioFrameCount(part.count)
-            part.withUnsafeBufferPointer { b.floatChannelData![0].update(from: $0.baseAddress!, count: part.count) }
-            analyzer?.analyze(b, atAudioFramePosition: position)
-            position += AVAudioFramePosition(part.count)
+            if isPad { pads.append(position..<position + Int64(part.count)) }
+            position += Int64(part.count)
+            expert.hear(part) { [weak self] in self?.take($0, $1) }
         }
     }
     /// A short call may not fill a stretch; silence after it lets it be judged all the same.
@@ -59,9 +55,8 @@ final class SpeechDetector: NSObject, SNResultsObserving {
     }
     func wait() { queue.sync {} }
 
-    func request(_ request: SNRequest, didProduce result: SNResult) {
-        let c = Float((result as? SNClassificationResult)?.classification(forIdentifier: "speech")?.confidence ?? 0)
-        let begin = Int64(((result as? SNClassificationResult)?.timeRange.start.seconds ?? 0) * LoopStore.rate), middle = begin + Int64(0.75 * LoopStore.rate)
+    private func take(_ begin: Int64, _ c: Float) {
+        let middle = begin + Int64(0.75 * LoopStore.rate)
         let added = pads.reduce(Int64(0)) { $0 + max(0, min(begin, $1.upperBound) - $1.lowerBound) }, isPad = pads.contains { $0.contains(middle) }
         lock.withLock {
             judged += 1; best = max(best, c)
