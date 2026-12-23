@@ -18,6 +18,26 @@ The Mac app is made from `project.yml`. For Linux and Windows there is a Swift p
 | Writing down what people say | macOS | Not at first |
 | Telling speech from other sounds | macOS | A simpler measurement of our own |
 | Sound of DAB+ stations | the decoder of macOS | Not at first: AAC needs a decoder the system brings along |
+| Pictures | ImageIO | A PNG writer of our own |
+| Signatures of MeshCore stations | CryptoKit | Ed25519 and SHA-2 of our own, only to check signatures and for the demo |
+| Serial ports | IOKit | `/sys` and `/dev/serial/by-id` on Linux, the registry on Windows |
+| Voices in the demo | macOS speaks | A small robot voice of our own |
+
+Each of these has one file in `Core/`: `SoundFile`, `SpeechJudge`, `PictureFile`, `Signatures`, `SerialPortElsewhere`, `DemoVoice`, `DemoPen`, `XZ`. The rest of the core doesn't know where it runs. What is ours is compiled on a Mac too, so that the tests can compare it with what macOS does.
+
+## Trying it on a Mac
+
+With `RABBITSDR_PORTABLE=1` the package leaves out Apple's frameworks and uses what Linux and Windows get:
+
+```
+RABBITSDR_PORTABLE=1 swift test -c release -Xswiftc -enable-testing --scratch-path .build/portable
+```
+
+It takes a scratch path of its own, because the two kinds of build don't mix. In the code this is the condition `PORTABLE`, as in `#if canImport(AVFoundation) && !PORTABLE`. It doesn't show what is missing in Foundation on Linux and Windows; only a build there does.
+
+## Telling speech from other sounds
+
+`OwnJudge` in `Core/SpeechJudge.swift` measures pitch, loudness and shape in stretches of 1.5 seconds, and a small network of twelve nodes weighs them. It was fitted to voices of macOS in some 30 languages and to made-up noise, tones, data and music, all sent through a simulated radio. It never saw what the classifier of macOS says. On sound it wasn't fitted to, the two agreed in 99 of 100 stretches; for speech alone, much of it weak, in 95. It takes selective calling and a buzz that comes and goes for speech more easily than macOS does. `testAgreesWithTheMac` compares the two on everything the demo sends.
 
 ## Rules
 
