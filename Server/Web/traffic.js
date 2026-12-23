@@ -1,7 +1,7 @@
 // Planes, ships, and what computers send each other: on a map, and as a list.
 
 import { h, button, icon, empty, choose, menu } from './ui.js'
-import { app, act, get, heading, parts, receiverBar, mine, info } from './core.js'
+import { app, act, get, heading, parts, receiverBar, mine, begin, piece, more, newest } from './core.js'
 import { signalsPage } from './lists.js'
 import { worldMap, card, legend, links } from './map.js'
 import { weather } from './detail.js'
@@ -43,7 +43,7 @@ const text = {
 const crafts = (page, kind, job) => ({
   parts: page === 'aircraft' ? ['map', 'talking', 'texts', 'beacons'] : ['map', 'talking', 'texts'], full: part => part !== 'talking', job: part => part === 'map' ? job : null,
   topics: ['crafts', 'signals', 'messages', 'beacons', 'dial', 'recordings'],
-  load: async part => ({ c: await get(kind), d: part === 'talking' ? await talking[page].load() : part === 'texts' ? await get('messages', { kind: page === 'aircraft' ? 'acars' : 'navtex', most: app.most }) : part === 'beacons' ? await beaconPage.load() : null }),
+  load: async part => ({ c: await get(kind), d: part === 'talking' ? await talking[page].load() : part === 'texts' ? await get('messages', { kind: page === 'aircraft' ? 'ACARS' : 'NAVTEX', ...piece(200) }) : part === 'beacons' ? await beaconPage.load() : null }),
   view: ({ c, d }, part) => {
     const n = c.counts, [words, key] = text[page][part]
     return [heading(page === 'aircraft' ? 'Aircraft' : 'Ships', words, key, parts(page === 'aircraft' ? [['map', 'On the Map', n.map], ['talking', 'Talking', n.talking], ['texts', 'Text Messages', n.texts], ['beacons', 'Beacons', n.beacons]] : [['map', 'On the Map', n.map], ['talking', 'Talking', n.talking], ['texts', 'Safety Messages', n.warnings]])),
@@ -105,11 +105,11 @@ export function messageTable(d, [title, detail], pick) {
   const m = d.rows.find(m => m.id === opened)
   if (!d.rows.length) return empty('data', title, detail)
   const lookup = (m, at) => menu(at, m.calls.flatMap(c => c.links.map(l => ({ words: l.name === 'QRZ.com' ? `Look Up ${c.call} on QRZ.com` : `Where ${c.call} Is Heard, on PSK Reporter`, url: l.url }))))
-  return h('div.messages', table('messages', [
+  return h('div.messages', newest(d), table('messages', [
       { title: 'Time', show: m => stamp(m.time) }, { title: 'Mode', show: m => m.kind }, { title: 'Frequency', number: true, spare: true, show: m => m.mhz }, { title: 'Message', wide: true, show: m => h('b', m.line), help: m => m.text }, { title: 'What it means', wide: true, show: m => h('span.quiet', m.meaning), help: m => m.meaning },
       { title: 'Strength', number: true, spare: true, show: m => m.snr == null ? '' : `${m.snr} dB` }, { title: '', show: m => m.calls && button('Look up', { icon: 'search', only: true, kind: 'plain', help: 'Look up the call signs', onclick: e => { e.stopPropagation(); lookup(m, e.currentTarget) } }) }],
     d.rows, { chosen: opened, choose: m => { opened = opened === m.id ? null : m.id; if (opened) pick?.(m); app.draw() } }),
-    d.count > d.rows.length && h('div.more', button(`Show More of ${d.count}`, { onclick: () => { app.most = (app.most ?? 200) + 300; app.load() } })),
+    more(d, 200),
     m && (m.weather || m.long) && h('div.opened', { key: m.id }, m.weather ? m.weather.map(weather) : h('pre', m.text)))
 }
 
@@ -120,8 +120,8 @@ export const data = {
   parts: ['messages', 'mesh', 'signals'], full: part => part !== 'signals', job: part => part === 'mesh' ? null : 'messages', topics: ['messages', 'signals', 'dial', 'mesh', 'recordings'],
   load: async part => {
     const span = mine.get('span', 'day'), station = only ? chosen.messages : null
-    const m = await get('messages', part === 'messages' ? { map: 1, span, band, only: station, most: app.most } : { kind: part === 'mesh' ? 'mesh' : null, most: part === 'mesh' ? app.most : 1 })
-    if (band && m.bands && !m.bands.includes(band)) band = ''
+    const m = await get('messages', part === 'messages' ? { map: 1, span, band, only: station, ...piece(200) } : part === 'mesh' ? { kind: 'MeshCore', ...piece(200) } : { most: 1 })
+    if (band && m.bands && !m.bands.includes(band)) { band = ''; begin() }
     return { m, more: part === 'mesh' ? await get('mesh') : part === 'signals' ? await dataSignals.load() : null }
   },
   view: ({ m, more }, part) => [heading('Messages and data', part === 'mesh' ? 'Small radios that pass each other’s messages on, from pocket to roof to hill. A MeshCore radio of your own listens to them.' : 'Radio amateurs on FT8, JS8, WSPR, PSK31, RTTY, Olivia, MFSK, THOR, DominoEX, FSQ, MT63, Throb and packet radio, the German weather service, and navies that write to their submarines.', part === 'mesh' ? 'meshCore' : 'ft8',
@@ -130,23 +130,23 @@ export const data = {
 }
 function traffic(d) {
   const span = mine.get('span', 'day'), showsMap = mine.get('map', 'yes') === 'yes', stations = new Map(d.stations.map(s => [s.call, s])), one = stations.get(chosen.messages), now = Date.now() / 1000, rough = d.stations.filter(s => s.country).length, n = d.stations.length
-  const pick = id => { if (chosen.messages !== id) { only = false; if (id) unplaced = [] } chosen.messages = id; app.draw(); if (only === false) app.load() }
+  const pick = id => { if (chosen.messages !== id) { if (only) begin(); only = false; if (id) unplaced = [] } chosen.messages = id; app.draw(); if (only === false) app.load() }
   const summary = n === 0 ? d.unplaced === 0 ? d.whole ? 'No stations in this time' : 'No stations yet' : `${plural(d.unplaced, 'station', 'stations')}, none of them said where it is`
     : `${plural(n, 'station', 'stations')} on the map, ${plural(d.lineCount, 'exchange', 'exchanges')}${rough === 0 ? '' : rough === n ? ', only their countries known' : `, ${rough} only by country`}${d.unplaced ? `. ${d.unplaced} more didn’t say where they are.` : ''}`
   const fly = list => document.querySelector('.map')?._map?.fly(list)
   // What has just come flies over the map once.
   const newest = d.rows[0]?.id
-  if (showsMap && flown && newest !== flown) { const ids = []; for (const m of d.rows) { if (m.id === flown || ids.length >= 40) break; if (now - m.time < 60) ids.push(m.id) } const late = d.flights.filter(f => ids.includes(f.id)); if (late.length) setTimeout(() => fly(late), 100) }
-  flown = newest
+  if (showsMap && flown && newest !== flown && !d.before) { const ids = []; for (const m of d.rows) { if (m.id === flown || ids.length >= 40) break; if (now - m.time < 60) ids.push(m.id) } const late = d.flights.filter(f => ids.includes(f.id)); if (late.length) setTimeout(() => fly(late), 100) }
+  if (!d.before) flown = newest
   const list = !d.rows.length && d.whole ? olderOnly(d, span) : messageTable(d, ['Nothing read yet', 'FT8 stations take turns of 15 seconds, FT4 stations of 7.5, WSPR stations of two minutes. What they send appears here once it is complete.'], m => {
     // A click on a message shows its station on the map, or says why it isn't there.
     if (!m.calls) return
     const calls = m.calls.map(c => c.call), there = calls.find(c => stations.has(c))
     if (there) { unplaced = []; if (there !== chosen.messages) pick(there) } else { chosen.messages = null; unplaced = calls; unplacedFT8 = ['FT8', 'FT4'].includes(m.kind) }
   })
-  const bar = h('div.line', h('div.counts', h('span', summary)), h('div.controls', choose('Band', band, [['', 'All bands'], ...d.bands.map(b => [b, b])], v => { band = v; chosen.messages = null; unplaced = []; app.load() }), choose('Time', span, spans, v => { mine.set('span', v); app.load() }),
+  const bar = h('div.line', h('div.counts', h('span', summary)), h('div.controls', choose('Band', band, [['', 'All bands'], ...d.bands.map(b => [b, b])], v => { band = v; chosen.messages = null; unplaced = []; begin(); app.load() }), choose('Time', span, spans, v => { mine.set('span', v); begin(); app.load() }),
     button('Replay', { icon: 'play', disabled: !showsMap || !n, help: 'Show the last messages once more, flying from station to station', onclick: () => fly(d.flights) }), button('Map', { 'aria-pressed': String(showsMap), onclick: () => { mine.set('map', showsMap ? 'no' : 'yes'); app.draw() } })))
-  const only_ = only && chosen.messages && h('div.bar', h('p', `Only the messages to and from ${chosen.messages}`), h('div.controls', button('Show All', { onclick: () => { only = false; app.load() } })))
+  const only_ = only && chosen.messages && h('div.bar', h('p', `Only the messages to and from ${chosen.messages}`), h('div.controls', button('Show All', { onclick: () => { only = false; begin(); app.load() } })))
   if (!showsMap) return [bar, only_, list]
   const group = one && new Set([one.call, ...one.contacts ?? []])
   return [bar, only_, split(worldMap({
@@ -159,13 +159,13 @@ function traffic(d) {
 let flown = null
 function olderOnly(d, span) {
   const wide = spans.find(([k]) => k === 'all' || d.latest > Date.now() / 1000 - { quarter: 900, hour: 3600, day: 86400, week: 604800 }[k]) ?? spans[4], name = spans.find(s => s[0] === span)[1].toLowerCase()
-  return empty('data', `Nothing ${band ? 'here ' : ''}in the ${name}`, d.whole === 1 ? `There is one older message, from ${clock(d.latest)}.` : `There are ${d.whole} older messages, the latest from ${clock(d.latest)}.`, button(wide[0] === 'all' ? 'Show Everything' : `Show the ${wide[1]}`, { onclick: () => { band = ''; mine.set('span', wide[0]); app.load() } }))
+  return empty('data', `Nothing ${band ? 'here ' : ''}in the ${name}`, d.whole === 1 ? `There is one older message, from ${clock(d.latest)}.` : `There are ${d.whole} older messages, the latest from ${clock(d.latest)}.`, button(wide[0] === 'all' ? 'Show Everything' : `Show the ${wide[1]}`, { onclick: () => { band = ''; mine.set('span', wide[0]); begin(); app.load() } }))
 }
 function stationCard(s, all, close) {
   const partners = [...s.contacts ?? []].sort((a, b) => all.has(b) - all.has(a)), lost = partners.filter(p => !all.has(p)).length
   return card(s.call, close, h('p', s.square ? `Somewhere in locator square ${s.square}` : s.country ? `Somewhere in ${s.country}: it sent no locator, but its call sign tells the country.` : `${s.y.toFixed(3)}°, ${s.x.toFixed(3)}°`),
     h('p', s.heard ? `Heard ${ago(s.heard)}${s.mhz ? ` on ${s.mhz} MHz` : ''}${s.snr != null ? `, ${s.snr} dB` : ''}` : 'Not heard here, only called by others'), links(s.links),
-    !only && button('Only Its Messages', { help: `Keep the list to the messages to and from ${s.call}`, onclick: () => { only = true; app.load() } }),
+    !only && button('Only Its Messages', { help: `Keep the list to the messages to and from ${s.call}`, onclick: () => { only = true; begin(); app.load() } }),
     partners.length > 0 && h('p', `In contact with ${partners.slice(0, 6).join(', ')}${partners.length > 6 ? ` and ${partners.length - 6} more` : ''}${lost ? `. ${lost} of them didn’t say where they are.` : ''}`))
 }
 
@@ -176,7 +176,7 @@ function mesh(d, m) {
   const pick = id => { chosen.mesh = id; app.draw() }, connect = q => button(`Connect ${q.name}`, { help: q.path, onclick: () => act('mesh', { id: q.path }) })
   const words = { none: 'No MeshCore radio is connected.', away: `${name} isn’t plugged in. The app listens to it again as soon as it is.`, connecting: `Asking ${name} what it knows…`, silent: `${name} doesn’t answer. Is it a MeshCore radio with the firmware called USB companion? With the one for Bluetooth it doesn’t talk over the cable.`, failed: `${name} can’t be listened to. ${d.why} The app tries again every ten seconds.`,
     listening: d.radio ? `${d.radio.name ? `“${d.radio.name}”` : name} listens at ${d.radio.mhz}, ${d.radio.khz} kHz wide, spreading factor ${d.radio.spreading}. ${last}` : 'Listening.' }[d.state]
-  const bar = h('div.bar', { class: d.state === 'listening' ? 'on' : '' }, h('i.lamp'), h('p', words), h('div.controls', d.chosen ? button('Disconnect', { help: 'Stop listening to this radio. What was heard stays.', onclick: () => act('meshOff') }) : (all.length || m.rows.length) && d.devices?.map(connect)))
+  const bar = h('div.bar', { class: d.state === 'listening' ? 'on' : '' }, h('i.lamp'), h('p', words), h('div.controls', d.chosen ? button('Disconnect', { help: 'Stop listening to this radio. What was heard stays.', onclick: () => act('meshOff') }) : all.length + m.rows.length > 0 && d.devices?.map(connect)))
   if (!all.length && !m.rows.length) return [bar, d.state === 'listening' ? empty('masts', 'Nothing heard yet', 'Repeaters announce themselves once or twice a day, or even less often, and people’s radios only when their owner wants, so the map fills slowly. If nothing comes at all, compare the radio’s settings with those others use where you are: frequency, width and spreading factor all have to match.')
     : d.state !== 'none' ? empty('cable', d.state === 'connecting' ? 'One moment' : 'Waiting for the radio') : empty('data', 'MeshCore needs a radio of its own', ['These networks use LoRa, which your receiver can’t read. A small MeshCore radio on USB can, and the app shows what it hears, beside everything else. It needs the firmware called USB companion.', 'The app only listens: it never sends, and it leaves the radio’s settings alone. Messages that wait in the radio move here, so another program won’t get them any more.', !d.devices?.length && 'No radio is plugged in at the moment.'].filter(Boolean), d.devices?.map(connect))]
   return [bar, split([worldMap({ places: placed.map(s => ({ id: s.id, y: s.y, x: s.x, filled: fresh(s), rank: s.heard ?? 0, label: s.title })), chosen: one?.id, choose: pick, closest: 110, all: 'Show All Stations',

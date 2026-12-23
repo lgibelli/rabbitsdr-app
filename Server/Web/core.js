@@ -2,6 +2,7 @@
 
 import * as sound from './sound.js'
 import { h, ask, say, explain, icon, button } from './ui.js'
+import { plural } from './words.js'
 
 const token = document.querySelector('meta[name=rabbit-token]').content
 /// This page among others that may be open.
@@ -115,6 +116,21 @@ export function heading(title, text, key, ...controls) {
 export function parts(all) {
   return h('div.segments', { role: 'group', 'aria-label': 'Show' }, all.map(([key, words, n]) => h('a', { href: `#${app.page}/${key}`, 'aria-current': app.part === key ? 'page' : null }, n ? `${words} ${n}` : words)))
 }
+/// Long lists come in pieces. One has at most so many lines, then the next begins with the last line of this one.
+const LONGEST = 2000
+export const piece = first => ({ most: app.most ?? first, from: app.from })
+export function begin() { app.most = app.from = undefined }
+export function more(d, first = 300, step = 300) {
+  const left = d.count - d.before - d.rows.length
+  return left > 0 && h('div.more', button(`Show ${Math.min(step, left)} More of ${d.count}`, { onclick: () => {
+    release()
+    if ((app.most ?? first) + step <= LONGEST) app.most = (app.most ?? first) + step
+    else { begin(); app.from = d.rows.at(-1).id; document.getElementById('page').scrollTop = 0 }
+    app.load()
+  } }))
+}
+/// Stands above a piece that isn't the first.
+export const newest = d => d.before > 0 && h('div.more', button('Back to the Newest', { help: `${plural(d.before, 'line', 'lines')} above these`, onclick: () => { release(); begin(); app.load() } }))
 /// Whether the receiver comes to this page, and how to change that.
 export function receiverBar(job) {
   const s = app.s, j = s.jobs[job], focus = s.focus
