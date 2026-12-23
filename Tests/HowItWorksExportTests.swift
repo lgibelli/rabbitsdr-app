@@ -4,6 +4,7 @@ import XCTest
 /// step: when a text changes, the test writes the file anew and fails once, so that the new one gets committed and copied
 /// to the website.
 final class HowItWorksExportTests: XCTestCase {
+    #if os(macOS) && !PORTABLE      // the website has the Mac's texts, and elsewhere a few of them differ
     func testTheWebsiteCopyIsCurrent() throws {
         let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("docs/how-it-works.json")
         let data = try Self.export()
@@ -11,6 +12,7 @@ final class HowItWorksExportTests: XCTestCase {
         try data.write(to: file)
         XCTFail("docs/how-it-works.json was out of date and has been written anew. Commit it, and copy it to the website.")
     }
+    #endif
 
     func testEveryTopicHasItsOwnAddress() {
         let all = HowItWorks.groups.flatMap(\.all).map { Self.slug($0.name) }
