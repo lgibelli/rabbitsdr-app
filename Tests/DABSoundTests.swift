@@ -1,5 +1,7 @@
-import AudioToolbox
 import XCTest
+#if canImport(AudioToolbox) && !PORTABLE
+import AudioToolbox
+#endif
 
 /// DAB+ sound through the Mac's own decoder. Real DAB+ can't be made here, because the Mac doesn't encode AAC in blocks
 /// of 960. So the Mac's encoder makes the usual kind, and it is handed over as if it came from DAB+: a tone must then come
@@ -13,6 +15,7 @@ final class DABSoundTests: XCTestCase {
         XCTAssertEqual(DABSound.config(.init(0x40 | 0x10)), [0x11, 0x90])     // plain AAC, 48 kHz, stereo
     }
 
+    #if canImport(AudioToolbox) && !PORTABLE        // only macOS has a decoder for this
     func testPlaysPlainAACSixteenFifteenthsFaster() throws {
         try check(header: 0x40, format: kAudioFormatMPEG4AAC, samplesPerPacket: 1_024)
     }
@@ -20,6 +23,7 @@ final class DABSoundTests: XCTestCase {
     func testPlaysAACWithItsTrebleRebuilt() throws {
         try check(header: 0x40 | 0x20, format: kAudioFormatMPEG4AAC_HE, samplesPerPacket: 2_048)
     }
+    #endif
 
     func testRowsAreTheStationsOfABlockThatWasRead() {
         let now = Date()
@@ -46,6 +50,7 @@ final class DABSoundTests: XCTestCase {
         XCTAssertEqual(e.stations.map(\.nowPlaying), ["New song", "B's song"])
     }
 
+    #if canImport(AudioToolbox) && !PORTABLE
     // MARK: Helpers
 
     private func check(header: UInt8, format: AudioFormatID, samplesPerPacket: Int) throws {
@@ -108,4 +113,5 @@ final class DABSoundTests: XCTestCase {
         }
         return packets
     }
+    #endif
 }

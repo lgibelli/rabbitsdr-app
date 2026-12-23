@@ -276,7 +276,7 @@ enum APRS {
             if let f = value("t", 3) { parts.append(String(format: "%.0f °C", (f - 32) / 1.8)) }
             if let h = value("h", 2) { parts.append("\(Int(h == 0 ? 100 : h)) % humidity") }
             if let b = value("b", 5) { parts.append(String(format: "%.0f hPa", b / 10)) }
-            if let w = text.range(of: "^[0-9]{3}/[0-9]{3}", options: .regularExpression).map({ text[$0].split(separator: "/") }), let v = Double(w[1]) { parts.append(String(format: "wind %.0f km/h from %@°", v * 1.609, String(Int(w[0]) ?? 0))) }
+            if let w = text.range(of: "^[0-9]{3}/[0-9]{3}", options: .regularExpression).map({ text[$0].split(separator: "/") }), let v = Double(w[1]) { parts.append(String(format: "wind %.0f km/h from %d°", v * 1.609, Int(w[0]) ?? 0)) }
             else if let from = value("c", 3), let v = value("s", 3) { parts.append(String(format: "wind %.0f km/h from %.0f°", v * 1.609, from)) }
             if !parts.isEmpty { return "Weather: " + parts.joined(separator: ", ") }
         } else if let m = text.range(of: "^[0-9]{3}/[0-9]{3}", options: .regularExpression) {

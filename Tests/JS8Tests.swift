@@ -97,7 +97,7 @@ final class JS8Tests: XCTestCase {
         func command(_ c: Int?) -> String { c == 31 ? "  " : c.flatMap { JS8Tables.commands[$0] } ?? "" }
         func report(_ c: Int?, _ n: Int?) -> String {
             guard let n else { return "" }
-            return "|" + (JS8Tables.reports.contains(c ?? -1) ? String(format: "%@%02d", n < 0 ? "-" : "+", abs(n)) : String(n))
+            return "|" + (JS8Tables.reports.contains(c ?? -1) ? (n < 0 ? "-" : "+") + String(format: "%02d", abs(n)) : String(n))
         }
         for line in read.split(separator: "\n") {
             let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)

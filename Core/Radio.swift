@@ -1,5 +1,4 @@
-import AVFoundation
-import CoreText
+import Foundation
 
 /// Delivers samples at `Rate.radio` around a chosen frequency.
 protocol RadioSource: AnyObject {
@@ -210,7 +209,7 @@ final class DemoSource: RadioSource {
         .init(hz: 113_400_000, mode: .am, level: -60, tone: 1_020, text: "DMO       ", data: .beacon(bearing: 63)),
         .init(hz: 124_350_000, mode: .am, level: -70, tone: 700, every: 25, lasts: 8, speech: "This is a demonstration. Nobody is flying anywhere, and this tower does not exist."),
         .init(hz: 131_725_000, mode: .am, level: -62, tone: 0, data: .acars),
-        .init(hz: 145_650_000, mode: .nfm, level: -66, tone: 600, every: 18, lasts: 12, text: "Q0DEMO", speech: "Hello from the demo repeater. This conversation is made up by your Mac, over.", low: 88.5, rest: 120),
+        .init(hz: 145_650_000, mode: .nfm, level: -66, tone: 600, every: 18, lasts: 12, text: "Q0DEMO", speech: "Hello from the demo repeater. This conversation is made up by your \(ThisComputer.name), over.", low: 88.5, rest: 120),
         .init(hz: 156_800_000, mode: .nfm, level: -64, tone: 600, every: 31, lasts: 8, speech: "All ships, all ships. This is only a demonstration. There is no sea behind this message."),
         .init(hz: 145_725_000, mode: .nfm, level: -74, tone: 500),
         // A repeater that never says its name, and is known by how each turn ends. Two digital ones.
@@ -595,20 +594,14 @@ final class DemoMap {
             }
         }
         dots.withUnsafeMutableBytes { raw in
-            guard let c = CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return }
-            func write(_ text: String, _ size: Double, _ x: Double, _ y: Double) {
-                let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.init(kCTFontAttributeName as String): CTFontCreateWithName("Helvetica-Bold" as CFString, size, nil), .init(kCTForegroundColorAttributeName as String): CGColor(gray: 0, alpha: 1)]))
-                let box = CTLineGetBoundsWithOptions(line, [])
-                c.setFillColor(gray: 1, alpha: 1); c.fill(CGRect(x: x - 8, y: Double(h) - y - 8, width: box.width + 16, height: size + 8))
-                c.textPosition = CGPoint(x: x, y: Double(h) - y); CTLineDraw(line, c)
-            }
-            for p in centres { write(p.p > 0 ? "H" : "L", 70, p.x - 24, p.y + 10); write("\(Int(pressure(p.x, p.y).rounded()))", 30, p.x - 32, p.y + 52) }
-            write("DEMO WEATHER SERVICE", 34, 100, 84)
-            write("THE WEATHER OF NOWHERE, AND HOW IT WILL PROBABLY STAY", 26, 100, 124)
-            write("PLEASE DO NOT SAIL BY THIS MAP", 26, 1_240, 750)
+            guard let c = DemoPen(raw, width: w, height: h) else { return }
+            for p in centres { c.write(p.p > 0 ? "H" : "L", 70, p.x - 24, p.y + 10); c.write("\(Int(pressure(p.x, p.y).rounded()))", 30, p.x - 32, p.y + 52) }
+            c.write("DEMO WEATHER SERVICE", 34, 100, 84)
+            c.write("THE WEATHER OF NOWHERE, AND HOW IT WILL PROBABLY STAY", 26, 100, 124)
+            c.write("PLEASE DO NOT SAIL BY THIS MAP", 26, 1_240, 750)
             // The margin is white, as on real maps, where the pulses at the beginning are.
-            c.setFillColor(gray: 1, alpha: 1); c.fill(CGRect(x: 0, y: 0, width: 68, height: h)); c.fill(CGRect(x: 0, y: h - 16, width: w, height: 16)); c.fill(CGRect(x: 0, y: 0, width: w, height: 8))
-            c.setStrokeColor(gray: 0, alpha: 1); c.setLineWidth(5); c.stroke(CGRect(x: 70, y: 10, width: w - 74, height: h - 26))
+            c.erase(x: 0, y: 0, 68, h); c.erase(x: 0, y: 0, w, 16); c.erase(x: 0, y: h - 8, w, 8)
+            c.frame(x: 70, y: 16, w - 74, h - 26, line: 5)
         }
         ink = dots
     }
@@ -659,57 +652,5 @@ final class DemoWeather {
         case 65: return mix(16, 104, 220)
         default: return mix(168, 196, 52)        // heat: clouds are cold
         }
-    }
-}
-
-/// Lines for the demo, spoken by the Mac itself.
-final class DemoVoice: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendable {
-    static let shared = DemoVoice()
-    static let rate = 24_000.0
-    private let synthesizer = AVSpeechSynthesizer(), lock = NSLock()
-    private var sounds: [String: [Float]] = [:], asked = Set<String>()
-    /// These belong to the main thread. macOS 27.3 speaks only one of several sentences asked for at once, and gives a single
-    /// sample for each of the others. So they are spoken one after the other, and one that failed gets another try.
-    private var waiting: [String] = [], now: (text: String, sound: [Float])?, tries: [String: Int] = [:]
-
-    /// Empty until the voice is ready, which takes a moment the first time.
-    func sound(_ text: String) -> [Float] {
-        lock.lock()
-        defer { lock.unlock() }
-        if let s = sounds[text] { return s }
-        if asked.insert(text).inserted { DispatchQueue.main.async { self.waiting.append(text); self.speakNext() } }
-        return []
-    }
-
-    private func speakNext() {
-        guard now == nil, !waiting.isEmpty else { return }
-        let text = waiting.removeFirst(), words = AVSpeechUtterance(string: text)
-        now = (text, [])
-        words.voice = AVSpeechSynthesisVoice(language: "en-GB") ?? AVSpeechSynthesisVoice(language: "en-US")
-        synthesizer.delegate = self
-        synthesizer.write(words) { [weak self] buffer in
-            guard let self, let b = buffer as? AVAudioPCMBuffer else { return }
-            let n = Int(b.frameLength), step = b.format.sampleRate / Self.rate, m = Int(Double(n) / step)
-            func at(_ i: Int) -> Float { b.floatChannelData.map { $0[0][min(i, n - 1)] } ?? b.int16ChannelData.map { Float($0[0][min(i, n - 1)]) / 32_768 } ?? 0 }
-            let part = (0..<m).map { let x = Double($0) * step, i = Int(x); return at(i) + Float(x - Double(i)) * (at(i + 1) - at(i)) }
-            DispatchQueue.main.async { if n == 0 { self.ended(text) } else if self.now?.text == text { self.now!.sound += part } }
-        }
-    }
-    /// An empty piece used to mark the end. macOS 27.3 doesn't send it any more, and only says that it has finished.
-    func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish words: AVSpeechUtterance) {
-        let text = words.speechString
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self.ended(text) }
-    }
-    private func ended(_ text: String) {
-        guard let done = now, done.text == text else { return }
-        now = nil
-        if Double(done.sound.count) > Self.rate / 2 {
-            let top = done.sound.reduce(Float(0.01)) { max($0, abs($1)) }
-            lock.withLock { sounds[text] = done.sound.map { $0 / top * 0.9 } }
-        } else {
-            tries[text, default: 0] += 1
-            if tries[text]! < 3 { waiting.append(text) }
-        }
-        speakNext()
     }
 }
