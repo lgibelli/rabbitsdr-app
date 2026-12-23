@@ -24,6 +24,8 @@ The Mac app is made from `project.yml`. For Linux and Windows there is a Swift p
 
 Everything it keeps is in `~/.local/share/rabbitsdr` on Linux (or `$XDG_DATA_HOME/rabbitsdr`) and in `%LOCALAPPDATA%\RabbitSDR` on Windows. On a Mac it starts only with `--data`, so that it never touches what the app keeps.
 
+One program at a time uses a folder: it holds a lock on the file `lock` in it, and a second one says so and ends. The system lets go of the lock however the program ends, so a file that is left behind is no obstacle.
+
 ## Who gets in
 
 - It listens on 127.0.0.1 alone. With `--open-to-network` everybody on the network can ask for the page, and has to type the password the program prints. The connection isn't encrypted, so that is for the network at home.
