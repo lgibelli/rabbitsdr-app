@@ -47,7 +47,12 @@ if let p = site.door.password {
     say("From other computers and telephones on your network: http://\(ProcessInfo.processInfo.hostName):\(site.port)/")
     say("The password: \(p)")
 }
-say("It keeps what it hears in \(Folders.data.path). Ctrl-C ends it.")
+#if os(Windows)
+let kept = Folders.data.path.replacingOccurrences(of: "/", with: "\\")
+#else
+let kept = Folders.data.path
+#endif
+say("It keeps what it hears in \(kept). Ctrl-C ends it.")
 if options.opensBrowser { Browser.open(address) }
 
 /// Finishes what is being recorded, writes down what isn't saved yet, and ends.
@@ -62,7 +67,7 @@ if options.opensBrowser { Browser.open(address) }
 }
 #if os(Windows)
 _ = tray_start("RabbitSDR", address, { DispatchQueue.main.async { MainActor.assumeIsolated { finish() } } })
-Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in MainActor.assumeIsolated { tray_says("RabbitSDR\n\(model.status)") } }
+Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in MainActor.assumeIsolated { tray_says("RabbitSDR\n\(model.status.prefix(100))") } }
 SetConsoleCtrlHandler({ _ in
     DispatchQueue.main.async { MainActor.assumeIsolated { finish() } }
     Sleep(10_000)       // Windows ends the program as soon as this returns
