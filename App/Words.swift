@@ -82,8 +82,9 @@ extension Pass {
 func moment(_ d: Date) -> String { d.formatted(.dateTime.hour().minute()) }
 
 extension AppModel {
+    var antennaAdvice: AntennaAdvice { antennaAdvice(for: subject) }
     /// For the page open; for a page of everything, a middle for all that is switched on.
-    var antennaAdvice: AntennaAdvice {
+    func antennaAdvice(for subject: Subject?) -> AntennaAdvice {
         if let s = subject, var a = Antenna.advice(for: s) {
             if s == .satellites || s == .images, let p = nextPass {
                 a.why += p.rises <= Date() ? " A pass is on now." : " Next pass at \(moment(p.rises)), \(p.satellite)."
@@ -91,5 +92,44 @@ extension AppModel {
             return a
         }
         return Antenna.compromise(for: Subject.allCases.filter { s in s.turnable.map { state($0) == .on } ?? false })
+    }
+
+    /// What a list says about a signal, below its frequency.
+    func title(of s: Signal) -> String {
+        let name: String
+        if isAirport(s) { name = "\(s.title), airport information" }
+        else if s.isDABStation { name = (s.station ?? "Name not read yet") + (s.playable ? "" : s.dabStation?.plus == false ? ", old DAB, can’t be played" : ", not known yet how it’s sent") }
+        else if let t = s.station {
+            if s.mode == .wfm { name = t }
+            else if s.band == Detector.dabBand { name = "\(s.name): \(t)" }
+            else if s.name.components(separatedBy: ", ").contains(t) { name = s.name }
+            else { name = "\(s.name), identifies as \(t)" + (s.isLost ? ", place unknown" : "") }
+        }
+        else if s.own == true { name = s.title }
+        else if s.bare { name = "\(s.title): carrier only, probably interference" }
+        else if s.band == Detector.dabBand { name = "\(s.title), digital radio" + (receiver == .rtlsdr ? "" : ", too wide for this receiver") }
+        else if !s.playable { name = "\(s.title), too wide for this receiver to play" }
+        else { name = s.mode == .wfm ? s.name : "\(s.title), \(s.modeTitle)" }
+        return (bookmarks.at(s)?.name.map { "\($0), " } ?? "") + name
+    }
+    /// Everything it is called, on one line, for the column about it.
+    func name(of s: Signal, in r: Recording?) -> String {
+        let first = r?.note ?? bookmarks.at(s)?.name ?? s.station ?? s.title
+        var parts = [first]
+        for p in [s.title, s.band, s.modeTitle] where !p.isEmpty && !parts.contains(where: { $0.contains(p) }) { parts.append(p) }
+        return parts.joined(separator: " · ")
+    }
+}
+
+extension Signal {
+    /// It says its name, but nobody knows where it stands.
+    var isLost: Bool { category == .beacon && mode == .am && station.map { AircraftBeacons.shared.find($0, hz: hz).isEmpty } == true }
+    /// How its waves came here.
+    var way: String {
+        switch Distance.of(hz) {
+        case .close: "From close by. Transmitters this small end after a hundred metres or so."
+        case .sight: "Waves this short travel straight, so it came in line of sight."
+        case .horizon: "Waves this long reach beyond the horizon."
+        }
     }
 }
