@@ -1,4 +1,5 @@
 import Foundation
+#if canImport(IOKit) && !PORTABLE
 import IOKit.ps
 
 /// The power adapter of a Mac with little to do can make noise from 70 to 180 MHz, probably because it works in bursts at
@@ -30,3 +31,10 @@ final class BusyCore {
 
     static var pluggedIn: Bool { IOPSGetProvidingPowerSourceType(nil)?.takeUnretainedValue() as String? == kIOPMACPowerKey }
 }
+#else
+/// Only the adapters of Macs are known to do that, so elsewhere no core is kept busy.
+final class BusyCore {
+    var on: Bool { get { false } set {} }
+    static var pluggedIn: Bool { false }
+}
+#endif

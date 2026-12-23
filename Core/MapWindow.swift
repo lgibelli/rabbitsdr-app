@@ -1,4 +1,3 @@
-import CoreGraphics
 import Foundation
 
 /// The part of the world a map shows. Web maps make the world a square: x and y run from 0 to 1, starting at the date line and at 85° north.

@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AppKit)
+import AppKit
+#endif
 
 final class RecordingTests: XCTestCase {
     private var folder = URL.temporaryDirectory
@@ -39,7 +42,7 @@ final class RecordingTests: XCTestCase {
         let r = recording(60)
         store.add(r, samples: sound)
         store.wait()
-        let recordings = folder.appending(path: "Recordings"), young = recordings.appending(path: "\(UUID().uuidString).m4a"), old = recordings.appending(path: "\(UUID().uuidString).m4a")
+        let recordings = folder.appending(path: "Recordings"), young = recordings.appending(path: "\(UUID().uuidString).\(SoundFile.ending)"), old = recordings.appending(path: "\(UUID().uuidString).\(SoundFile.ending)")
         for f in [young, old] { try Data([1, 2, 3]).write(to: f) }
         try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-3 * 86_400)], ofItemAtPath: old.path)
         store.tidy()
@@ -196,7 +199,9 @@ final class RecordingTests: XCTestCase {
         for f in all { for p in f.places { XCTAssertTrue(AirspySource.covers(p.hz), "\(f.name) \(p.hz)") } }
         XCTAssertEqual(all.count, 16); XCTAssertEqual(vatican.slots.count, 33)
         XCTAssertEqual(all.first { $0.name == "Weather satellites" }?.places.map(\.hz).sorted(), BandPlan.weatherSatellites.sorted())
+        #if canImport(AppKit)       // the symbols are Apple's
         for f in all { XCTAssertNotNil(NSImage(systemSymbolName: f.symbol, accessibilityDescription: nil), f.symbol) }
+        #endif
     }
     func testNewsAreShownUntilTheyAreOver() {
         let saq = Famous.list(FreshList.famous.builtIn!)!.first { $0.name == "SAQ Grimeton" }!, end = ISO8601DateFormatter().date(from: "2026-12-24T10:00:00Z")!
@@ -248,6 +253,7 @@ final class TranscriptTests: XCTestCase {
         // Polish comes with dictation.
         XCTAssertEqual(Transcriber.usual(["pl-PL"], installed: [], offered: offered + ["pl_PL"]), ["en_US", "pl_PL"])
     }
+    #if canImport(Speech) && !PORTABLE      // elsewhere nothing is written down, so there is nothing to doubt
     func testDoubtfulWordsAreLeftOut() {
         let good = "good evening everybody, the weather is very nice here tonight"
         XCTAssertTrue(Transcriber.accepts(good, confidence: 0.6, in: "en_US", jargon: false))
@@ -291,6 +297,7 @@ final class TranscriptTests: XCTestCase {
         XCTAssertEqual(first.language, "it_IT")
         XCTAssertEqual(first.text, italian)
     }
+    #endif
     func testShipsAreShips() {
         XCTAssertEqual(Transcriber.mend("Bullshit, bullshit. This is a test.", band: "Marine VHF"), "All ships, all ships. This is a test.")
         XCTAssertEqual(Transcriber.mend("Bullshit.", band: "2 m ham band"), "Bullshit.")
