@@ -12,7 +12,12 @@ RabbitSDR includes libraries, a neural network and data made by others:
   8. The World Magnetic Model 2025 of NOAA and the British Geological Survey,
      https://www.ncei.noaa.gov/products/world-magnetic-model
 
-They are covered by the notices below, not by the licence of RabbitSDR.
+On Linux and Windows, RabbitSDR also calls libusb-1.0, https://libusb.info, which is no part of it. It is under the GNU
+Lesser General Public License 2.1 or later. Linux brings it along. On Windows it is the file libusb-1.0.dll beside the
+program, unchanged, which can be replaced by another version. Its licence is the file COPYING that comes with it, and its
+source is at https://github.com/libusb/libusb. The Mac app doesn't use it.
+
+The libraries and data in the list are covered by the notices below, not by the licence of RabbitSDR.
 
 ========================================================================
 1. libairspyhf
@@ -55,6 +60,9 @@ Copyright (c) 2013-2017, Ian Gilmour <ian@sdrsharp.com>
 Copyright (c) 2013-2017, Benjamin Vernoux <bvernoux@airspy.com>
 Copyright (c) 2013, Michael Ossmann <mike@ossmann.com>
 Copyright (c) 2012, Jared Boone <jared@sharebrained.com>
+For its part that balances the two halves of the signal (iqbalancer.c):
+Copyright (c) 2016-2018, Youssef Touil <youssef@airspy.com>
+Copyright (c) 2018, Leif Asbrink <leif@sm5bsz.com>
 
 All rights reserved.
 
