@@ -82,11 +82,15 @@ final class CoreTests: XCTestCase {
     }
     private lazy var firstSeed = ProcessInfo.processInfo.environment["SEED"].flatMap(UInt64.init) ?? .random(in: 1...999_999_999)
     private lazy var seed = firstSeed
+    #if canImport(ObjectiveC)
     override func record(_ issue: XCTIssue) {
         var issue = issue
         issue.compactDescription += " (seed \(firstSeed))"
         super.record(issue)
     }
+    #else       // XCTest is simpler elsewhere
+    override func tearDown() { if testRun?.hasSucceeded == false { print("Seed", firstSeed) }; super.tearDown() }
+    #endif
     /// Morse code at 24 kHz with noise; `snr` in dB within 2,500 Hz. `strength` can change over time.
     private func sending(_ text: String, wpm: Double, tone: Double = 700, snr: Double, uneven: Double = 0, strength: (Double) -> Double = { _ in 1 }) -> [Float] {
         // Other noise each time finds what nobody thought of, and the seed allows to repeat it: TEST_RUNNER_SEED=… xcodebuild test
@@ -629,7 +633,11 @@ final class CoreTests: XCTestCase {
         }
         wait(for: [done], timeout: 20)
         XCTAssertEqual(lengths, [45, 60])
+        #if canImport(AVFoundation) && !PORTABLE
         XCTAssertGreaterThan(try Data(contentsOf: store.audio("x")).count, 5_000)
+        #else       // FLAC writes a level that never changes in fewer bytes than that, but loses nothing
+        XCTAssertEqual(try Flac.read(store.audio("x")).samples, [Int16](repeating: 1_000, count: Int(LoopStore.rate * 60)))
+        #endif
         // A visit to a beacon in which its name came through is kept by itself.
         let alone = expectation(description: "alone")
         store.append([Int16](repeating: 1_000, count: Int(LoopStore.rate * 20)), to: "x", fresh: true) { XCTAssertEqual($0, 20); alone.fulfill() }
