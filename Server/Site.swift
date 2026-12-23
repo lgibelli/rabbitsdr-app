@@ -11,13 +11,14 @@ final class Site: @unchecked Sendable {
     /// Nobody has listened since then, though something plays.
     private var alone: Date?
 
-    @MainActor init(model: AppModel, port: Int, isOpen: Bool, folder: URL) throws {
+    /// `listensEverywhere` is for the tests, which try the password without opening anything.
+    @MainActor init(model: AppModel, port: Int, isOpen: Bool, folder: URL, listensEverywhere: Bool = true) throws {
         self.model = model
         visitors = Visitors(model)
         // The port may have been left to the system, and the guard has to know it.
         var ask: (Request) -> Response = { _ in .text("One moment", 503) }
         let lock = NSLock()
-        let server = try WebServer(port: port, everywhere: isOpen) { r in lock.withLock { ask }(r) }
+        let server = try WebServer(port: port, everywhere: isOpen && listensEverywhere) { r in lock.withLock { ask }(r) }
         door = Guard(port: server.port, isOpen: isOpen, folder: folder)
         self.server = server
         lock.withLock { ask = { [weak self] in self?.answer($0) ?? .text("Closed", 503) } }
