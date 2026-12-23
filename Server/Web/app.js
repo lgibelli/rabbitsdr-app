@@ -1,7 +1,7 @@
 // The frame around the pages: what the receiver does, the sidebar, the keys for how it works, and the news from the program.
 
 import { h, show, ask, button, icon, toggle, menu, paint, say, empty } from './ui.js'
-import { app, act, get, who, hear, stop, listen, pick, closeDetail, release, askToRecord, info, tuneButton, mine, openSignal, letGo, nowPlays } from './core.js'
+import { app, act, get, who, hear, stop, listen, pick, closeDetail, release, askToRecord, info, tuneButton, mine, openSignal, letGo, nowPlays, begin } from './core.js'
 import { digits, meter, antenna } from './draw.js'
 import { clock, moment, length, now as time } from './words.js'
 import { detail, tuning } from './detail.js'
@@ -43,7 +43,7 @@ function route() {
   const p = pages[app.page]
   app.part = p.parts ? p.parts.includes(part) ? part : mine.get('part-' + app.page, p.parts[0]) : part ?? ''
   if (p.parts) mine.set('part-' + app.page, app.part)
-  if (before !== app.page + app.part) { content = null; app.most = undefined; release(); el('page').scrollTop = 0 }
+  if (before !== app.page + app.part) { content = null; begin(); release(); el('page').scrollTop = 0 }
   el('frame').classList.remove('pages')
   visit(); app.draw(); app.load(); advice()
 }
@@ -146,7 +146,7 @@ function drawTop() {
     p && p.kind !== 'live' && app.picked?.id !== p.signal && button('Stop', { icon: 'stop', help: `Stop ${p.mhz}`, onclick: stop }),
     h('span.space'), s.running ? button(s.mode === 'paused' ? 'Resume' : 'Pause', { icon: s.mode === 'paused' ? 'play' : 'pause', only: true, kind: 'plain', help: s.mode === 'paused' ? 'Let the receiver go on' : 'Let the receiver rest', onclick: () => act('pause') }) : button('Start Receiver', { icon: 'play', only: true, kind: 'plain', help: 'Start the receiver', onclick: () => act('power') }),
     h('a.button.plain.only', { href: '#settings', title: 'Settings: where you are, recordings, sound, what goes online', 'aria-label': 'Settings' }, icon('settings')),
-    h('label.search', icon('search'), h('input', { type: 'search', placeholder: 'Name, band or frequency', 'aria-label': 'Search by name, band or frequency', value: app.query, oninput: e => { app.query = e.target.value.slice(0, 200); release(); clearTimeout(typing); typing = setTimeout(app.load, 200) } })))
+    h('label.search', icon('search'), h('input', { type: 'search', placeholder: 'Name, band or frequency', 'aria-label': 'Search by name, band or frequency', value: app.query, oninput: e => { app.query = e.target.value.slice(0, 200); release(); begin(); clearTimeout(typing); typing = setTimeout(app.load, 200) } })))
 }
 let typing
 

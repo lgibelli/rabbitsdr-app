@@ -368,6 +368,54 @@ struct Reply {
         XCTAssertFalse(words.text.contains("this Mac")); XCTAssertFalse(words.text.contains("your Mac"))
     }
 
+    private func messages(_ q: String) async throws -> [String: Any] { let r = await get("/data/messages?\(q)"); return try XCTUnwrap(r?.object) }
+    private func kinds(_ m: [String: Any]) -> Set<String> { Set((m["rows"] as? [[String: Any]] ?? []).compactMap { $0["kind"] as? String }) }
+    private func ids(_ m: [String: Any]) -> [String] { (m["rows"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String } }
+
+    func testAKindOfMessages() async throws {
+        // As the pages of planes, ships and MeshCore ask for them.
+        for (n, kind) in [Message.Kind.acars, .navtex, .mesh, .ft8].enumerated() { model.mesh.received(Message(time: Date(), hz: 131_725_000, kind: kind, from: "TEST\(n)", text: "One of each \(n)", snr: 3), false) }
+        for kind in ["ACARS", "NAVTEX", "MeshCore"] {
+            let m = try await messages("kind=\(kind)&most=2000")
+            XCTAssertEqual(kinds(m), [kind]); XCTAssertEqual(m["count"] as? Int, model.messages.count { $0.kind.rawValue == kind })
+        }
+        let all = try await messages("most=2000"), wrong = try await messages("kind=acars")
+        XCTAssertGreaterThan(kinds(all).count, 3); XCTAssertEqual(ids(wrong), [], "A kind that doesn't exist isn't all of them")
+        // The page has to use the same names.
+        let page = await get("/traffic.js"), script = try XCTUnwrap(page?.text)
+        for kind in ["'ACARS'", "'NAVTEX'", "kind: 'MeshCore'"] { XCTAssert(script.contains(kind), kind) }
+        for kind in ["'acars' :", "'navtex',", "'mesh' : null"] { XCTAssertFalse(script.contains(kind), kind) }
+    }
+
+    func testMessagesOfOneStation() async throws {
+        for n in 0..<7 { model.mesh.received(Message(time: Date(timeIntervalSinceNow: Double(n) - 30), hz: 14_074_000, kind: .ft8, from: n < 4 ? "Q1AAA" : "Q1BBB", text: "Number \(n)", snr: 1), true) }
+        let all = try await messages("map=1&span=hour"), one = try await messages("map=1&span=hour&only=Q1AAA"), few = try await messages("span=hour&only=Q1AAA&most=3")
+        XCTAssertGreaterThanOrEqual(all["count"] as? Int ?? 0, 7)
+        XCTAssertEqual(one["count"] as? Int, 4); XCTAssertEqual(ids(one).count, 4)
+        XCTAssertEqual(few["count"] as? Int, 4); XCTAssertEqual(ids(few).count, 3)
+    }
+
+    func testLongListsComeInPieces() async throws {
+        let begin = Date(timeIntervalSinceNow: -40 * 86_400)
+        for n in 0..<4_500 { model.mesh.received(Message(time: begin.addingTimeInterval(Double(n)), hz: 7_074_000, kind: .js8, from: "Q\(n % 9)LONG", text: "Line \(n)"), n == 4_499) }
+        var all: [String] = [], from = "", rounds = 0
+        while rounds < 10 {
+            let m = try await messages("kind=JS8&most=99999\(from)"), part = ids(m)
+            XCTAssertEqual(m["count"] as? Int, model.messages.count { $0.kind == .js8 }); XCTAssertLessThanOrEqual(part.count, 2_000); XCTAssertEqual(m["before"] as? Int, max(0, all.count - 1))
+            // Each piece begins with the last line of the one before.
+            if let last = all.last { XCTAssertEqual(part.first, last) }
+            all += all.isEmpty ? part : Array(part.dropFirst())
+            if part.count < 2 { break }
+            from = "&from=\(part.last!)"; rounds += 1
+        }
+        XCTAssertEqual(all, model.messages.filter { $0.kind == .js8 }.map(\.id.uuidString), "Every message can be reached, and none comes twice")
+        let gone = try await messages("kind=JS8&most=5&from=\(UUID().uuidString)"), odd = try await messages("kind=JS8&most=-3&from=%27x")
+        XCTAssertEqual(ids(gone), Array(all.prefix(5)), "A line that is gone leads back to the newest"); XCTAssertEqual(ids(odd).count, 1)
+        for path in ["/data/diary?most=2", "/data/recordings?page=recordings&most=2"] { let r = await get(path); XCTAssertNotNil(r?.object["before"], path) }
+        let (rows, before) = Pages.piece((0..<10).map { _ in Message(time: begin, hz: 1, kind: .ft8, text: "") }, from: nil, most: 3)
+        XCTAssertEqual(rows.count, 3); XCTAssertEqual(before.data, Data("0".utf8))
+    }
+
     /// The pieces of sound and the cuts that came, one letter each, and how many bytes of sound.
     private func pieces(_ l: Air.Listener, until limit: Double, _ over: () -> Bool = { false }) async -> (kinds: String, sound: Int) {
         var all = Data(), kinds = "", sound = 0
