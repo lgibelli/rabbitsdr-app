@@ -18,6 +18,37 @@ The Mac app is made from `project.yml`. For Linux and Windows there is a Swift p
 | Writing down what people say | macOS | Not at first |
 | Telling speech from other sounds | macOS | A simpler measurement of our own |
 | Sound of DAB+ stations | the decoder of macOS | Not at first: AAC needs a decoder the system brings along |
+| Pictures | ImageIO | A PNG writer of our own |
+| Signatures of MeshCore stations | CryptoKit | Ed25519 and SHA-2 of our own, only to check signatures and for the demo |
+| Serial ports | IOKit | `/sys` and `/dev/serial/by-id` on Linux, the registry on Windows |
+| Voices in the demo | macOS speaks | A small robot voice of our own |
+
+Each of these has one file in `Core/`: `SoundFile`, `SpeechJudge`, `PictureFile`, `Signatures`, `SerialPortElsewhere`, `DemoVoice`, `DemoPen`, `XZ`. The rest of the core doesn't know where it runs. What is ours is compiled on a Mac too, so that the tests can compare it with what macOS does.
+
+## Trying it on a Mac
+
+With `RABBITSDR_PORTABLE=1` the package leaves out Apple's frameworks and uses what Linux and Windows get:
+
+```
+RABBITSDR_PORTABLE=1 swift test -c release -Xswiftc -enable-testing --scratch-path .build/portable
+```
+
+It takes a scratch path of its own, because the two kinds of build don't mix. In the code this is the condition `PORTABLE`, as in `#if canImport(AVFoundation) && !PORTABLE`. It doesn't show what is missing in Foundation on Linux and Windows; only a build there does.
+
+## Telling speech from other sounds
+
+`OwnJudge` in `Core/SpeechJudge.swift` measures pitch, loudness and shape in stretches of 1.5 seconds, and a small network of twelve nodes weighs them. It was fitted to the app's own robot voice in many variations and to made-up noise, tones, data and music, all sent through a simulated radio, and never saw what macOS says.
+
+Compared with the classifier of macOS, on 331 sounds as they come out of the receiver:
+
+| | Same answer in stretches of 1.5 s | Same verdict on whether somebody talks |
+| --- | --- | --- |
+| 40 lines in 20 languages by the Mac's voices, in FM, AM and SSB, two in five weak or fading | 85 % | 191 of 200 |
+| Everything the demo sends | 99.8 % | 31 of 31 |
+| 20 minutes of noise | 100 % | 20 of 20 |
+| Tones, Morse code, data, music and machines | 99 % | 79 of 80 |
+
+Where they differ, it misses voices that are weak in AM, and a few of the Mac's oldest ones, which sound mechanical. `testAgreesWithTheMac` compares the two on what the demo sends.
 
 ## Rules
 
