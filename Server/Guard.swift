@@ -41,7 +41,7 @@ final class Guard: @unchecked Sendable {
     static func same(_ a: String, _ b: String) -> Bool {
         let x = Array(a.utf8), y = Array(b.utf8)
         guard x.count == y.count else { return false }
-        return zip(x, y).reduce(UInt8(0)) { $0 | $1.0 ^ $1.1 } == 0
+        return zip(x, y).reduce(UInt8(0)) { $0 | ($1.0 ^ $1.1) } == 0       // without the brackets Swift takes the first two first
     }
 
     /// A page on the internet can give its own name the address of this computer, and the browser would then let it in. But
