@@ -16,6 +16,8 @@ typedef double  double4 __attribute__((ext_vector_type(4)));
 typedef int32_t int4    __attribute__((ext_vector_type(4)));
 typedef int64_t long4   __attribute__((ext_vector_type(4)));
 
+// How such vectors are handed from function to function doesn't matter, because these functions are never really called.
+#pragma clang diagnostic ignored "-Wpsabi"
 #define INLINE static inline __attribute__((always_inline))
 
 // memcpy because the addresses need not be multiples of 16.

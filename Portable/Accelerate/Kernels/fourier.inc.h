@@ -39,7 +39,7 @@ NAMED(pk_plan) *NAMED(pk_plan_make)(size_t n, int real) {
     plan->n = n;
     size_t numbers = 0;
     for (size_t left = n; left > 1;) {
-        const int radix = left % 4 == 0 ? 4 : left % 2 == 0 ? 2 : left % 3 == 0 ? 3 : left % 5 == 0 ? 5 : 0;
+        const int radix = left == 8 ? 8 : left % 4 == 0 ? 4 : left % 2 == 0 ? 2 : left % 3 == 0 ? 3 : left % 5 == 0 ? 5 : 0;
         if (!radix || plan->count == 24) { free(plan); return NULL; }
         plan->passes[plan->count++] = (NAMED(pass)){ radix, left, NULL };
         left /= (size_t)radix;
@@ -127,6 +127,29 @@ static void NAMED(by_four)(size_t n, size_t s, const T *w, const T *xr, const T 
     }
 }
 
+/// Only as the last pass, so nothing has to be turned any more: eight numbers at a time, each `s` apart.
+static void NAMED(last_by_eight)(size_t s, const T *xr, const T *xi, T *yr, T *yi) {
+    const T h = (T)0.70710678118654752440;
+    // Four numbers a, b, c, d, and where their transform goes.
+    #define OF_FOUR(R, PUT, a, b, c, d, y0, y1, y2, y3) { \
+        const R sr = a##r + c##r, si = a##i + c##i, tr = a##r - c##r, ti = a##i - c##i, ur = b##r + d##r, ui = b##i + d##i, vr = b##i - d##i, vi = d##r - b##r; \
+        PUT(yr + (y0) * s + q, sr + ur); PUT(yi + (y0) * s + q, si + ui); PUT(yr + (y1) * s + q, tr + vr); PUT(yi + (y1) * s + q, ti + vi); \
+        PUT(yr + (y2) * s + q, sr - ur); PUT(yi + (y2) * s + q, si - ui); PUT(yr + (y3) * s + q, tr - vr); PUT(yi + (y3) * s + q, ti - vi); }
+    #define HALVES(R, GET, a, e, k) \
+        const R a##0r = GET(xr + (k) * s + q), a##0i = GET(xi + (k) * s + q), a##1r = GET(xr + ((k) + 4) * s + q), a##1i = GET(xi + ((k) + 4) * s + q); \
+        const R a##r = a##0r + a##1r, a##i = a##0i + a##1i, e##0r = a##0r - a##1r, e##0i = a##0i - a##1i;
+    #define EIGHT(R, GET, PUT) { \
+        HALVES(R, GET, a, e, 0) HALVES(R, GET, b, f, 1) HALVES(R, GET, c, g, 2) HALVES(R, GET, d, l, 3) \
+        const R er = e0r, ei = e0i, fr = h * (f0r + f0i), fi = h * (f0i - f0r), gr = g0i, gi = -g0r, lr = h * (l0i - l0r), li = -h * (l0r + l0i); \
+        OF_FOUR(R, PUT, a, b, c, d, 0, 2, 4, 6) OF_FOUR(R, PUT, e, f, g, l, 1, 3, 5, 7) }
+    size_t q = 0;
+    for (; q + 4 <= s; q += 4) EIGHT(V, LOAD, STORE)
+    for (; q < s; q++) EIGHT(T, GET_ONE, PUT_ONE)
+    #undef EIGHT
+    #undef HALVES
+    #undef OF_FOUR
+}
+
 static void NAMED(by_two)(size_t n, size_t s, const T *w, const T *xr, const T *xi, T *yr, T *yi) {
     const size_t m = n / 2, d = m * s;
     for (size_t p = 0; p < m; p++, xr += s, xi += s, yr += 2 * s, yi += 2 * s) {
@@ -201,6 +224,7 @@ void NAMED(pk_transform)(const NAMED(pk_plan) *plan, const T *re, const T *im, T
         T *yr = there ? room : to_re, *yi = there ? room + n : to_im;
         switch (pass->radix) {
             case 4: if (s == 1) NAMED(first_by_four)(pass->n, pass->turns, xr, xi, yr, yi); else NAMED(by_four)(pass->n, s, pass->turns, xr, xi, yr, yi); break;
+            case 8: NAMED(last_by_eight)(s, xr, xi, yr, yi); break;
             case 2: NAMED(by_two)(pass->n, s, pass->turns, xr, xi, yr, yi); break;
             case 3: NAMED(by_three)(pass->n, s, pass->turns, xr, xi, yr, yi); break;
             case 5: NAMED(by_five)(pass->n, s, pass->turns, xr, xi, yr, yi); break;
