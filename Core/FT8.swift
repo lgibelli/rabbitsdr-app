@@ -144,7 +144,9 @@ private enum CallNames {
             let shift: UInt32 = type == FTX_CALLSIGN_HASH_10_BITS ? 12 : type == FTX_CALLSIGN_HASH_12_BITS ? 10 : 0
             let name = CallNames.lock.withLock { CallNames.names[shift]?[hash] }
             guard let name, let out else { return false }
-            strlcpy(out, name, 12)
+            let letters = name.utf8.prefix(11)          // there is room for 12, and the last is a zero
+            for (i, b) in letters.enumerated() { out[i] = CChar(bitPattern: b) }
+            out[letters.count] = 0
             return true
         },
         save_hash: { name, hash in
