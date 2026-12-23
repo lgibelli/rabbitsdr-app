@@ -2,7 +2,7 @@ name: Linux
 
 on:
   push:
-    branches: [linux]
+    branches: [main, linux]
 
 permissions:
   contents: read
@@ -12,27 +12,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  parts:
-    name: Parts, ${{ matrix.machine }}
-    strategy: { matrix: { machine: [PC, ARM] } }
+  receivers:
+    name: Receivers, ${{ matrix.machine }}
+    strategy: { fail-fast: false, matrix: { machine: [PC, ARM] } }
     runs-on: ${{ matrix.machine == 'ARM' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     container: swift:6.4.4-noble
     timeout-minutes: 40
+    # Nobody plugs a receiver into GitHub's machines, so these answer as receivers would.
+    env: { RABBITSDR_LIBUSB: fake }
     defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v7
-      - run: apt-get update -qq && apt-get install -y -qq libusb-1.0-0-dev pkg-config > /dev/null
-      - name: Maths
-        run: swift build -c release --target Accelerate 2>&1 | tail -60 || true
-      - name: Receivers
-        run: swift build -c release --target CReceivers 2>&1 | tail -60 || true
-      - name: Receivers with a made-up libusb
-        run: scripts/test-receivers.sh 2>&1 | tail -60 || true
-      - name: The core
-        run: swift build -c release 2>&1 | grep -E 'error:' | sed 's|.*/rabbitsdr-app/rabbitsdr-app/||' | sort -u | head -200 || true
+      - name: Libraries
+        run: apt-get update -qq && apt-get install -y -qq libusb-1.0-0-dev pkg-config > /dev/null
+      - name: The C code, with the sanitizers for memory and threads
+        run: scripts/test-receivers.sh 2>&1 | grep -v 'ld.gold'
+      - name: The core on top
+        run: |
+          swift build -c release --build-tests -Xswiftc -enable-testing 2>&1 | tee build.log | grep -E "error:|Build" | sort -u | head -80
+          swift test -c release --skip-build -Xswiftc -enable-testing --filter 'ReceiverUSBTests|ReceiverStateTests' 2>&1 | grep -E "error:|Fatal|Test Case.*(passed|failed|skipped)|Executed"
 
   test:
-    if: ${{ !contains(github.event.head_commit.message, 'parts only') }}
     name: Tests, ${{ matrix.machine }}, part ${{ matrix.part }}
     strategy:
       fail-fast: false
@@ -64,7 +64,6 @@ jobs:
           swift test -c release --skip-build -Xswiftc -enable-testing "${pick[@]}" 2>&1 | tee test.log | grep -E "error:|Fatal|Test Case.*(passed|failed|skipped)|Executed"
 
   package:
-    if: ${{ !contains(github.event.head_commit.message, 'parts only') }}
     name: Package, ${{ matrix.machine }}
     strategy:
       fail-fast: false
