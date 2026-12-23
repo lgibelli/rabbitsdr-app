@@ -3,9 +3,10 @@ import Foundation
 /// The files of the page. They are found by their name in this list, so no request can reach any other.
 enum Files {
     private static let types = ["html": "text/html; charset=utf-8", "css": "text/css; charset=utf-8", "js": "text/javascript; charset=utf-8", "png": "image/png", "svg": "image/svg+xml", "webmanifest": "application/manifest+json"]
+    static let folder = Bundle.module.url(forResource: "Web", withExtension: nil)
     private static let all: [String: URL] = {
         var out: [String: URL] = [:]
-        if let folder = Bundle.module.url(forResource: "Web", withExtension: nil) {
+        if let folder {
             for f in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] where types[f.pathExtension] != nil { out["/" + f.lastPathComponent] = f }
         }
         // The rabbit is the one of the Mac app.
