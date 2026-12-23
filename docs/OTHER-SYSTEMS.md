@@ -10,6 +10,14 @@ The Mac app is made from `project.yml`. For Linux and Windows there is a Swift p
 - **`Portable/CReceivers/`** gives Swift the C code: ft8_lib, and the receivers over USB. On a Mac that is IOKit, elsewhere libusb.
 - **`Server/`** has the program: its web server, what it tells the page, and the page itself in `Server/Web/`.
 
+## Receivers
+
+- **On Linux** the package needs `libusb-1.0-0-dev`. Ordinary users may use the receivers once `packaging/linux/60-rabbitsdr.rules` is installed; the file says how. Linux has a television driver for the RTL-SDR, which steps aside while RabbitSDR has the receiver and gets it back afterwards.
+- **On Windows** see [windows-usb.md](windows-usb.md), for users and for whoever builds it.
+- **On a Mac** the package reaches them over IOKit like the app. `RABBITSDR_LIBUSB=1 swift build …` uses Homebrew's libusb instead.
+- **Plugged in and out:** `Receiver.watch { … }` calls back at once where libusb notices it, and every two seconds in any case. It calls on a thread of its own, so go to the main thread from there. `Receiver.connected` only reads a list and is cheap.
+- **Tests without a receiver:** `scripts/test-receivers.sh` tries the C code on a made-up libusb, also with the address and thread sanitizers. `RABBITSDR_LIBUSB=fake swift test -c release -Xswiftc -enable-testing --filter ReceiverUSBTests` does it with the core on top. Real receivers are never touched. Use a `--scratch-path` of its own for each value of `RABBITSDR_LIBUSB`.
+
 ## What differs from the Mac app
 
 | | Mac | Linux and Windows |

@@ -1,0 +1,16 @@
+# Lets ordinary users of this computer use RabbitSDR's receivers.
+#
+#   sudo cp 60-rabbitsdr.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload
+#
+# Then plug the receiver in again. Whoever sits at the computer may use it (uaccess). A program that runs without anybody
+# logged in, or over ssh, needs its user in the group plugdev:  sudo usermod -aG plugdev NAME
+# On systems without that group:  sudo groupadd -r plugdev
+#
+# The number in this file's name has to be below 73, or uaccess has no effect.
+
+# Airspy HF+
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="03eb", ATTR{idProduct}=="800c", MODE="0660", GROUP="plugdev", TAG+="uaccess"
+# RTL-SDR
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0bda", ATTR{idProduct}=="2832", MODE="0660", GROUP="plugdev", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0bda", ATTR{idProduct}=="2838", MODE="0660", GROUP="plugdev", TAG+="uaccess"
