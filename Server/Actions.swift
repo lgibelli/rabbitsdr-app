@@ -40,9 +40,8 @@ extension Distance { init?(_ s: String?) { switch s { case "sight": self = .sigh
         case "receiver": m.preferredReceiver = Receiver(rawValue: w.words)
         case "row":
             guard let t = w.id == "everything" ? .sweep : w.id.flatMap(Subject.init(rawValue:))?.turnable else { throw Failure.unknown }
-            // Recording has to be chosen first, which the page asks for.
-            if w.all == true { m.chooseRecording(true) }
-            if !m.flip(t) { return ["asks": true] }
+            // Recording has to be chosen first, which the page asks for. Choosing it may have switched the row on already.
+            if w.all == true { m.chooseRecording(true); m.turn(t, on: true) } else if !m.flip(t) { return ["asks": true] }
         case "rows": m.turnAll(on: try on())
         case "job": m.turn(try job(), on: try on())
         case "stay": m.stay(with: try job())
@@ -121,7 +120,10 @@ extension Distance { init?(_ s: String?) { switch s { case "sight": self = .sigh
 
         // MARK: Settings
         case "place": m.typedPlace = w.words
-        case "keepDays": if let v = w.value, v.isFinite { m.keepDays = Int(max(1, min(90, v)).rounded()) }
+        case "keepDays":
+            // Fewer days delete recordings, so this is never guessed.
+            guard let v = w.value, (1...90).contains(v), v == v.rounded() else { throw Failure.impossible("Recordings can be kept for 1 to 90 days.") }
+            m.keepDays = Int(v)
         case "afterLive": guard let l = AppModel.LongLive(rawValue: w.words) else { throw Failure.unknown }; m.longLive = l
         case "maps": m.watchesMaps = try on()
         case "satellites": m.turn(.pictures, on: try on())
@@ -167,6 +169,8 @@ extension Distance { init?(_ s: String?) { switch s { case "sight": self = .sigh
 @MainActor final class Visitors {
     private let model: AppModel
     private var here: [String: (job: Job?, at: Int)] = [:], gone: [String: Date] = [:], count = 0, now: Job?
+    /// How many connections for news a page has open. After a break the new one may come before the old one is given up.
+    private var streams: [String: Int] = [:]
     init(_ model: AppModel) { self.model = model }
 
     func visit(_ who: String, _ job: Job?) {
@@ -175,9 +179,13 @@ extension Distance { init?(_ s: String?) { switch s { case "sight": self = .sigh
         here[who] = (job, count); gone[who] = nil
         settle()
     }
-    func arrived(_ who: String) { gone[who] = nil }
+    func arrived(_ who: String) { streams[who, default: 0] += 1; gone[who] = nil }
     /// A page that loads again comes back in a moment.
-    func left(_ who: String) { if here[who] != nil { gone[who] = Date() } }
+    func left(_ who: String) {
+        let still = (streams[who] ?? 1) - 1
+        streams[who] = still > 0 ? still : nil
+        if still <= 0, here[who] != nil { gone[who] = Date() }
+    }
     func tidy(at time: Date = Date()) {
         for (who, t) in gone where time.timeIntervalSince(t) > 5 { gone[who] = nil; here[who] = nil }
         settle()
