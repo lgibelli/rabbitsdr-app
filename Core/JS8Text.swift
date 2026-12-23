@@ -200,7 +200,7 @@ final class JS8Words {
 
     private init?() {
         guard let url = BuiltIn.url("jsc-words", "lzma"),
-              let packed = try? Data(contentsOf: url), let data = try? (packed as NSData).decompressed(using: .lzma) as Data, data.count > 262_144 else { return nil }
+              let packed = try? Data(contentsOf: url), let data = XZ.unpack(packed), data.count > 262_144 else { return nil }
         lengths = Array(data.prefix(262_144))
         text = Array(data.dropFirst(262_144))
         var starts = [Int](repeating: 0, count: 262_145)

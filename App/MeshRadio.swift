@@ -1,4 +1,5 @@
-import SwiftUI
+import Foundation
+import Observation
 
 /// The MeshCore radio on USB, what it says and the stations it heard. It has nothing to do with the receiver and works beside it.
 @MainActor @Observable

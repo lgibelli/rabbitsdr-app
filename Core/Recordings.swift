@@ -1,7 +1,4 @@
-import AVFoundation
-import CoreGraphics
-import ImageIO
-import UniformTypeIdentifiers
+import Foundation
 
 /// One stretch of sound, or one picture, with everything known about it when it was received.
 struct Recording: Identifiable, Codable, Equatable {
@@ -46,7 +43,7 @@ struct Recording: Identifiable, Codable, Equatable {
         let all = [tone.map { String(format: "Tone %.1f Hz", $0) }, keys.map { "Keys \($0)" }].compactMap { $0 }
         return all.isEmpty ? nil : all.joined(separator: ", ")
     }
-    var file: String { "\(id.uuidString).\(kind == .picture ? "png" : "m4a")" }
+    var file: String { "\(id.uuidString).\(kind == .picture ? "png" : SoundFile.ending)" }
 }
 
 /// Keeps recordings as files with a list beside them. Those not saved to the library go after some days.
@@ -66,7 +63,7 @@ final class RecordingStore {
         get { lock.withLock { retention } }
         set { lock.withLock { retention = newValue } }
     }
-    var onError: (String) -> Void = { NSLog("%@", $0) }
+    var onError: (String) -> Void = logLine
     /// Called on a background queue whenever the list changed.
     var changed: ([Recording]) -> Void = { _ in }
 
@@ -122,15 +119,12 @@ final class RecordingStore {
 
     func add(_ r: Recording, samples: [Int16]) {
         queue.async { [self] in
-            do { try Self.write(samples, to: url(r), r); insert(r); isFailing = false } catch { failed(r, error) }
+            do { try SoundFile.write(samples, to: url(r), r); insert(r); isFailing = false } catch { failed(r, error) }
         }
     }
     func add(_ r: Recording, picture p: Picture) {
         queue.async { [self] in
-            guard let image = p.image else { return }
-            guard let out = CGImageDestinationCreateWithURL(url(r) as CFURL, UTType.png.identifier as CFString, 1, nil) else { return failed(r, CocoaError(.fileWriteUnknown)) }
-            CGImageDestinationAddImage(out, image, [kCGImagePropertyPNGDictionary: [kCGImagePropertyPNGTitle: Self.title(r), kCGImagePropertyPNGDescription: r.text ?? ""]] as CFDictionary)
-            if CGImageDestinationFinalize(out) { insert(r); isFailing = false } else { failed(r, CocoaError(.fileWriteUnknown)) }
+            do { guard try p.write(to: url(r), title: Self.title(r), description: r.text ?? "") else { return }; insert(r); isFailing = false } catch { failed(r, error) }
         }
     }
     /// On a full disk every recording fails, and saying it once is enough until one works again.
@@ -177,7 +171,7 @@ final class RecordingStore {
             // Sound and pictures that never got into the list, because writing failed or the app ended first, go when the others of their age do.
             let listed = Set(recordings.filter { !$0.saved }.map(\.file))
             for f in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-            where ["m4a", "png"].contains(f.pathExtension) && !listed.contains(f.lastPathComponent)
+            where [SoundFile.ending, "png"].contains(f.pathExtension) && !listed.contains(f.lastPathComponent)
                 && ((try? f.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? now) < limit {
                 try? FileManager.default.removeItem(at: f)
             }
@@ -256,53 +250,5 @@ final class RecordingStore {
 
     static func title(_ r: Recording) -> String {
         "\(megahertz(r.hz)) \(r.mode == .none ? "" : r.mode.title + " ")\(r.title), \(r.start.formatted(.iso8601))"
-    }
-
-    /// Writes an M4A that carries its own title and description, so they stay with it wherever it is sent.
-    private static func write(_ samples: [Int16], to url: URL, _ r: Recording) throws {
-        try? FileManager.default.removeItem(at: url)
-        let writer = try AVAssetWriter(outputURL: url, fileType: .m4a)
-        let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: rate, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 40_000])
-        func item(_ id: AVMetadataIdentifier, _ text: String) -> AVMetadataItem {
-            let i = AVMutableMetadataItem()
-            i.identifier = id; i.value = text as NSString; i.extendedLanguageTag = "und"
-            return i
-        }
-        writer.metadata = [item(.iTunesMetadataSongName, title(r)), item(.iTunesMetadataArtist, r.title), item(.iTunesMetadataAlbum, "RabbitSDR"),
-                           item(.iTunesMetadataUserComment, [r.band, "\(Int(r.snr)) dB above the noise", r.text, r.note].compactMap { $0 }.joined(separator: ". "))]
-        writer.add(input)
-        guard writer.startWriting() else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
-        writer.startSession(atSourceTime: .zero)
-        let format = try CMAudioFormatDescription(audioStreamBasicDescription: .init(mSampleRate: rate, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked,
-                                                                                      mBytesPerPacket: 2, mFramesPerPacket: 1, mBytesPerFrame: 2, mChannelsPerFrame: 1, mBitsPerChannel: 16, mReserved: 0))
-        for start in stride(from: 0, to: samples.count, by: 24_000) {
-            let part = Array(samples[start..<min(samples.count, start + 24_000)]), bytes = part.count * 2
-            var block: CMBlockBuffer?
-            CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: bytes, blockAllocator: nil, customBlockSource: nil, offsetToData: 0, dataLength: bytes, flags: 0, blockBufferOut: &block)
-            guard let block else { throw CocoaError(.fileWriteUnknown) }
-            _ = part.withUnsafeBytes { CMBlockBufferReplaceDataBytes(with: $0.baseAddress!, blockBuffer: block, offsetIntoDestination: 0, dataLength: bytes) }
-            var sample: CMSampleBuffer?
-            CMAudioSampleBufferCreateReadyWithPacketDescriptions(allocator: nil, dataBuffer: block, formatDescription: format, sampleCount: part.count,
-                                                                 presentationTimeStamp: CMTime(value: CMTimeValue(start), timescale: CMTimeScale(rate)), packetDescriptions: nil, sampleBufferOut: &sample)
-            // A writer that failed, on a full disk for example, is never ready again.
-            while !input.isReadyForMoreMediaData {
-                guard writer.status == .writing else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
-                Thread.sleep(forTimeInterval: 0.002)
-            }
-            guard let sample, input.append(sample) else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
-        }
-        input.markAsFinished()
-        let done = DispatchSemaphore(value: 0)
-        writer.finishWriting { done.signal() }
-        done.wait()
-        if writer.status != .completed { throw writer.error ?? CocoaError(.fileWriteUnknown) }
-    }
-}
-
-extension Picture {
-    var image: CGImage? {
-        guard let data = CGDataProvider(data: Data(rgb) as CFData) else { return nil }
-        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 24, bytesPerRow: width * 3, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue), provider: data, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 }

@@ -1,5 +1,7 @@
-import AudioToolbox
 import Foundation
+#if canImport(AudioToolbox) && !PORTABLE
+import AudioToolbox
+#endif
 
 /// Turns the audio units of a DAB+ station into 48 kHz sound with the Mac's own AAC decoder.
 ///
@@ -7,7 +9,19 @@ import Foundation
 /// in a block are written the same way in both, only fewer of them, so the decoder is told it gets the usual kind. Each
 /// block then comes out as 1,024 samples: the same sound, stretched. Taken as 16/15 of the rate the decoder thinks it
 /// makes, 51.2 kHz instead of 48, it is exactly right, and that is what is turned into 48 kHz.
+///
+/// No other system has a decoder that can be counted on, and the app doesn't bring one of its own. There the names of the
+/// stations and what they say is playing are read all the same.
 final class DABSound {
+    #if canImport(AudioToolbox) && !PORTABLE
+    static let isPossible = true
+    #else
+    static let isPossible = false
+    #endif
+    /// To be said where somebody wants to listen all the same.
+    static let whyNot = "DAB+ sends its sound as AAC, and this system has no decoder for that which the app could use. So its stations can’t be played here. Their names, and what they say is playing, are read all the same."
+
+    #if canImport(AudioToolbox) && !PORTABLE
     /// The third byte of a superframe, which says how the sound is coded.
     private var header: UInt8?
     private var converter: AudioConverterRef?
@@ -32,6 +46,9 @@ final class DABSound {
         }
         return out
     }
+    #else
+    func take(_ units: [(au: [UInt8], header: UInt8)]) -> [Float] { [] }
+    #endif
 
     /// What the header says: 48 or 32 kHz, spectral band replication (the treble rebuilt from the bass), stereo, and
     /// parametric stereo (stereo rebuilt from mono).
@@ -68,6 +85,7 @@ final class DABSound {
         return part(0x03, [0, 0, 0] + decoder + part(0x06, [0x02]))
     }
 
+    #if canImport(AudioToolbox) && !PORTABLE
     /// A decoder for this coding, or nil if the Mac refuses it.
     static func converter(for c: Coding) -> AudioConverterRef? {
         var input = AudioStreamBasicDescription(mSampleRate: c.rate, mFormatID: c.sbr ? (c.ps ? kAudioFormatMPEG4AAC_HE_V2 : kAudioFormatMPEG4AAC_HE) : kAudioFormatMPEG4AAC,
@@ -139,4 +157,5 @@ final class DABSound {
     }
     /// What the feed answers when asked for a second unit.
     private static let noMore: OSStatus = 1
+    #endif
 }

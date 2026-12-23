@@ -1,4 +1,8 @@
-import SwiftUI
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+import Observation
 
 @MainActor @Observable
 final class AppModel {
@@ -14,13 +18,8 @@ final class AppModel {
     private(set) var turns = TurnLog()
     private(set) var firstSweep: Double?
     private(set) var isDemo = false
-    private(set) var running = false { didSet { if running != oldValue { stayAwake(running) } } }
-    /// macOS slows down apps whose windows can't be seen, and then the receiver would lose samples. The Mac itself may still go to sleep.
-    private func stayAwake(_ on: Bool) {
-        if let a = awake { ProcessInfo.processInfo.endActivity(a); awake = nil }
-        if on { awake = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Receiving radio signals") }
-    }
-    @ObservationIgnored private var awake: NSObjectProtocol?
+    private(set) var running = false { didSet { if running != oldValue { awake.isOn = running } } }
+    @ObservationIgnored private let awake = Awake()
     private(set) var hf = Strip(range: 0...31e6)
     private(set) var vhf = Strip(range: 60e6...260e6)
     /// The 70 cm ham band and its neighbours, only for receivers that reach that far.
@@ -252,7 +251,7 @@ final class AppModel {
     private var scanner: Scanner?
     private var session = 0
     private var lastSave = Date()
-    private let home = URL.applicationSupportDirectory.appending(path: "RabbitSDR")
+    private let home = Folders.data
     private var loops: LoopStore
     private var store: RecordingStore
     private var mail: MessageStore
@@ -265,7 +264,7 @@ final class AppModel {
     private var savedSignals: URL { home.appending(path: "signals.json") }
     private var savedWords: URL { home.appending(path: "words.json") }
 
-    init() {
+    init(demo: Bool = CommandLine.arguments.contains("--demo")) {
         loops = LoopStore(folder: home.appending(path: "Loops"))
         store = RecordingStore(folder: home)
         mail = MessageStore(folder: home)
@@ -288,28 +287,25 @@ final class AppModel {
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in MainActor.assumeIsolated { self.mesh.look() } }
         loadBookmarks()
         FreshList.folder = home.appending(path: "Lists"); FreshList.forget(unlessFrom: Self.version)
-        if CommandLine.arguments.contains("--demo") { start(demo: true) } else { start() }
+        if demo { start(demo: true) } else { start() }
         readOrbits(); famous = Famous.newest
         updateLists()
         watchForReceiver()
-        _ = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                // The conversation or the picture that is just coming in is worth a moment.
-                self.scanner?.stop(); self.scanner?.wait(atMost: 3)
-                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
-                self.save()
-                self.diaryStore.flush()
-                self.mesh.save()
-                self.planeArchive.note(self.crafts(.planes), at: Date().addingTimeInterval(PlaneLog.ended))      // the last messages of each
-                self.planeArchive.flush()
-                self.writeHabits()
-                self.store.wait()
-            }
-        }
-        #if DEBUG
-        DebugSnapshot.startIfAsked()
-        #endif
+        endWithApp()
+    }
+
+    /// Before the program ends: puts away what is just coming in, and everything that waits to be saved.
+    func end() {
+        // The conversation or the picture that is just coming in is worth a moment.
+        scanner?.stop(); scanner?.wait(atMost: 3)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        save()
+        diaryStore.flush()
+        mesh.save()
+        planeArchive.note(crafts(.planes), at: Date().addingTimeInterval(PlaneLog.ended))      // the last messages of each
+        planeArchive.flush()
+        writeHabits()
+        store.wait()
     }
 
     // MARK: Passes of the weather satellites
@@ -369,7 +365,7 @@ final class AppModel {
     let planeLookup = PlaneLookup()
     var getsLists = UserDefaults.standard.object(forKey: "lists") as? Bool ?? true { didSet { UserDefaults.standard.set(getsLists, forKey: "lists"); updateLists() } }
     private var askedForLists = Date.distantPast
-    private static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+    private static let version = appVersion
 
     /// When each list was asked for, also if nothing usable came.
     @ObservationIgnored private var askedFor: [FreshList: Date] = [:]
@@ -428,12 +424,12 @@ final class AppModel {
             planeArchive = demo ? PlaneArchive(folder: nil, made: { DemoTraffic.history(day: $0, before: began) }) : PlaneArchive(folder: home.appending(path: "Planes"))
         }
         receiver = chosen ?? .airspy
-        let place = demo ? URL.temporaryDirectory.appending(path: "Demo") : home
+        let place = demo ? Folders.demo.appending(path: "Demo") : home
         // Two stores for one folder would write over each other's list, so only the demo gets new ones, and whoever comes back from it.
         if demo || switches {
             opening += 1        // a recording that is still being opened belongs to the store before
             if demo { try? FileManager.default.removeItem(at: place) }
-            loops = LoopStore(folder: demo ? URL.temporaryDirectory.appending(path: "DemoLoops") : home.appending(path: "Loops"))
+            loops = LoopStore(folder: demo ? Folders.demo.appending(path: "DemoLoops") : home.appending(path: "Loops"))
             store = RecordingStore(folder: place, days: daysKept)
             mail = MessageStore(folder: place, days: Self.messageDays)
         } else { store.days = daysKept; mail.days = Self.messageDays }
@@ -930,7 +926,7 @@ final class AppModel {
     func want(_ hz: Double) { if !plan.wants(hz) { plan.wanted.append(hz) } }
     func unwant(_ hz: Double) { plan.wanted.removeAll { abs($0 - hz) < ChatterPlan.width } }
     func sizes() -> (saved: Int, other: Int) { store.size() }
-    func showLibrary() { NSWorkspace.shared.activateFileViewerSelecting([store.libraryFolder]) }
+    var libraryFolder: URL { store.libraryFolder }
 
     // MARK: Voice filter
 
@@ -1124,7 +1120,7 @@ final class AppModel {
     /// Those heard within the last minutes. The diary keeps a line for each, and the archive where planes were.
     private(set) var crafts: [Craft] = []
     /// Where planes were in the last month, for the replay. The demo's is in memory and makes up its past.
-    private(set) var planeArchive = PlaneArchive(folder: URL.applicationSupportDirectory.appending(path: "RabbitSDR/Planes"))
+    private(set) var planeArchive = PlaneArchive(folder: Folders.data.appending(path: "Planes"))
     func crafts(_ t: Craft.Traffic) -> [Craft] { crafts.filter { ($0.kind == .plane) == (t == .planes) } }
     /// Planes stay in their list for an hour, greyed once nothing was heard of them for five minutes: they have flown on.
     static let planesKept = 3_600.0, planeQuiet = 300.0
@@ -1481,41 +1477,4 @@ struct Strip {
         }
         for (c, v) in fresh { levels[c] = max(v, levels[c] * 0.7) }
     }
-}
-
-/// Scrolling picture of the window around the station being listened to, newest line on top.
-struct Waterfall {
-    static let width = 768, height = 110
-    private var pixels = [UInt8](repeating: 0, count: width * height * 4)
-    private(set) var image: CGImage?
-    private(set) var centre = 0.0
-
-    /// One hue from dark to light, so brightness alone carries strength.
-    private static let ramp: [(UInt8, UInt8, UInt8)] = (0..<256).map { i in
-        let t = Double(i) / 255
-        func mix(_ a: Double, _ b: Double, _ c: Double) -> UInt8 { UInt8(t < 0.5 ? a + (b - a) * t * 2 : b + (c - b) * (t - 0.5) * 2) }
-        return (mix(10, 37, 225), mix(22, 125, 240), mix(34, 224, 255))
-    }
-
-    mutating func clear() { pixels = [UInt8](repeating: 0, count: Self.width * Self.height * 4); image = nil }
-
-    mutating func add(_ spectrum: [Float], floor: Float, centre: Double) {
-        self.centre = centre
-        let row = Self.width * 4, per = spectrum.count / Self.width
-        pixels.removeLast(row)
-        var line = [UInt8](repeating: 255, count: row)
-        let skip = (spectrum.count - per * Self.width) / 2
-        for x in 0..<Self.width {
-            let top = spectrum[(skip + x * per)..<(skip + (x + 1) * per)].max()!
-            let c = Self.ramp[max(0, min(255, Int((dB(top / floor) - 3) / 42 * 255)))]
-            line[x * 4] = c.0; line[x * 4 + 1] = c.1; line[x * 4 + 2] = c.2
-        }
-        pixels = line + pixels
-        let data = CGDataProvider(data: Data(pixels) as CFData)!
-        image = CGImage(width: Self.width, height: Self.height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: row,
-                        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
-                        provider: data, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
-    }
-    /// Width of spectrum the picture shows.
-    static let span = Rate.radio * Double(width * (4096 / width)) / 4096
 }

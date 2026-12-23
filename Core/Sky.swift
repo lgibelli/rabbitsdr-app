@@ -1,4 +1,3 @@
-import CoreGraphics
 import Foundation
 
 /// A satellite that can be received with a small antenna, what it is, and what it sends.
@@ -125,7 +124,7 @@ struct GlobeCamera: Equatable {
         return Float(0.5 - log((1 + s) / (1 - s)) / (4 * .pi))
     }
     /// Bends a web map around the globe, with day and night. `map` is a square of `side` points in the order alpha, red, green, blue.
-    func picture(of map: [UInt32], side: Int, scale: Double, sun: SIMD3<Double>) -> CGImage? {
+    func picture(of map: [UInt32], side: Int, scale: Double, sun: SIMD3<Double>) -> GlobePicture? {
         let w = Int(size.width * scale), h = Int(size.height * scale)
         guard w > 1, h > 1, map.count == side * side else { return nil }
         let r = Float(radius * scale), cx = Float(middle.x * scale), cy = Float(middle.y * scale), a = axes
@@ -157,9 +156,6 @@ struct GlobeCamera: Equatable {
                 }
             }
         } } }
-        return out.withUnsafeMutableBytes { b in
-            CGContext(data: b.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 4 * w, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)?.makeImage()
-        }
+        return Self.image(&out, width: w, height: h)
     }
 }

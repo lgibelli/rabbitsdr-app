@@ -165,18 +165,3 @@ struct LinkRow: View {
         if !links.isEmpty { HStack(spacing: 12) { ForEach(links, id: \.name) { Link($0.name, destination: $0.url).help("Opens \($0.url.host() ?? "") in your browser") } }.font(.caption) }
     }
 }
-
-extension Craft {
-    var title: String { name ?? id }
-    var sortType: String { type ?? "" }
-    var sortHeight: Double { isOnGround ? -1 : height ?? -2 }
-    var sortDestination: String { destination ?? "" }
-    var sortSpeed: Double { speed ?? -1 }
-    /// Those that haven't said where they are come last.
-    var sortDistance: Double { away?.distance ?? .infinity }
-    /// Speed, direction and height in one line.
-    var way: String? {
-        let parts = [speed.map { v in kind == .plane ? "\(Int(v)) km/h" : String(format: "%.1f knots", v / 1.852) }, course.map { "towards the \(Compass.name($0))" }, isOnGround ? "on the ground" : height.map { "\(Int($0).formatted()) m high" }].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: ", ")
-    }
-}
