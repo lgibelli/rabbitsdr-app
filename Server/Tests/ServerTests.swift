@@ -368,6 +368,51 @@ struct Reply {
         XCTAssertFalse(words.text.contains("this Mac")); XCTAssertFalse(words.text.contains("your Mac"))
     }
 
+    /// The pieces of sound and the cuts that came, one letter each, and how many bytes of sound.
+    private func pieces(_ l: Air.Listener, until limit: Double, _ over: () -> Bool = { false }) async -> (kinds: String, sound: Int) {
+        var all = Data(), kinds = "", sound = 0
+        let end = Date(timeIntervalSinceNow: limit)
+        while Date() < end, !over() { all += l.next(within: 0.02) ?? Data(); try? await Task.sleep(for: .milliseconds(10)) }
+        all += l.next(within: 0.05) ?? Data()
+        while all.count >= 4 { let b = [UInt8](all.prefix(4)), n = Int(b[1]) << 16 | Int(b[2]) << 8 | Int(b[3]); let kind = Character(UnicodeScalar(b[0])); if "sc".contains(kind) { kinds.append(kind) }; if kind == "s" { sound += n }; all = Data(all.dropFirst(4 + n)) }
+        return (kinds, sound)
+    }
+    func testTheEndOfARecordingIsHeard() async throws {
+        let speaker = Speaker(), sound = Speaker.Sound(samples: [Float](repeating: 0.1, count: 24_000), outline: []), l = Air.shared.join()
+        defer { Air.shared.leave(l) }
+        var ended = false
+        // The model stops it, or starts the next one, as soon as it is over.
+        speaker.finished = { ended = true; speaker.stop() }
+        speaker.play(sound, repeats: false)
+        let whole = await pieces(l, until: 5) { ended }
+        XCTAssert(ended); XCTAssertEqual(whole.sound, 96_000, "One second"); XCTAssertEqual(whole.kinds.filter { $0 == "c" }, "c", "Only before it, never at its end")
+        XCTAssertEqual(whole.kinds.first, "c")
+        speaker.finished = { ended = true; speaker.play(sound, repeats: false) }
+        ended = false; speaker.play(sound, repeats: false)
+        let two = await pieces(l, until: 5) { ended }
+        XCTAssertEqual(two.kinds.filter { $0 == "c" }, "c", "The next one follows without a cut")
+        // Stopping it, or going to another place in it, is heard at once.
+        speaker.finished = {}
+        speaker.progress = 0.5
+        let there = await pieces(l, until: 0.1)
+        XCTAssert(there.kinds.contains("c"))
+        speaker.stop()
+        let after = await pieces(l, until: 0.1)
+        XCTAssertEqual(after.kinds.last, "c")
+    }
+    func testTheFilterChangesWhileItPlays() async throws {
+        let speaker = Speaker(), l = Air.shared.join()
+        defer { Air.shared.leave(l); speaker.stop() }
+        speaker.play(.init(samples: (0..<48_000).map { sin(Float($0) / 9) / 4 }, outline: []), repeats: true)
+        for n in 0..<200 {
+            speaker.filtersVoice = n % 2 == 0; speaker.strength = VoiceFilter.Strength.allCases[n % VoiceFilter.Strength.allCases.count]
+            XCTAssertEqual(speaker.filtersVoice, n % 2 == 0)
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let some = await pieces(l, until: 0.1)
+        XCTAssertGreaterThan(some.sound, 0)
+    }
+
     func testASignalAndItsSound() async throws {
         let found = await until(120) { model.signals.contains { $0.playable && $0.mode == .wfm } }
         XCTAssert(found, "The demo finds a station within two minutes")

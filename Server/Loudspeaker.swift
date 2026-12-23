@@ -19,13 +19,18 @@ final class Speaker: @unchecked Sendable {
     private static func newDoubler() -> FIR { FIR(lowpass(cutoff: 11_000, rate: Rate.audio, taps: 97)) }
     /// 10 ms of a recording.
     private static let step = 240
-    /// `sent` counts samples since `began`, so that they leave as fast as they are heard.
-    private struct Track { var samples: [Float]; var at = 0; var repeats: Bool; var ended = false; var began: Date?, sent = 0; let asked = Date() }
+    /// `sent` counts samples since `began`, so that they leave as fast as they are heard. `isOver` once all of it was.
+    private struct Track { var samples: [Float]; var at = 0; var repeats: Bool; var ended = false, isOver = false; var began: Date?, sent = 0; let asked = Date() }
+    /// Chosen on the main thread and asked for on others, so only under `lock`.
+    private var filters = false, level = VoiceFilter.Strength.most
 
     /// The browsers turn it up and down themselves.
     var volume: Float = 0.8
-    var filtersVoice = false
-    var strength = VoiceFilter.Strength.most { didSet { queue.async { [self] in filter.strength = strength } } }
+    var filtersVoice: Bool { get { lock.withLock { filters } } set { lock.withLock { filters = newValue } } }
+    var strength: VoiceFilter.Strength {
+        get { lock.withLock { level } }
+        set { lock.withLock { level = newValue }; queue.async { [self] in filter.strength = newValue } }
+    }
     /// Of the recording that was started last.
     private(set) var outline: [Float] = [], seconds = 0.0, sound: [Float] = []
     static let rate = Rate.audio / 2
@@ -66,15 +71,16 @@ final class Speaker: @unchecked Sendable {
         var out: [Float] = []
         while true {
             lock.lock()
-            guard var t = track else { return lock.unlock() }
+            guard var t = track, !t.isOver else { return lock.unlock() }
             // It waits a moment for the browser that asked for it.
             if t.began == nil, Air.shared.audience.count > 0 || Date().timeIntervalSince(t.asked) > 3 { t.began = Date(); track = t }
             guard let began = t.began else { return lock.unlock() }
             let heard = Date().timeIntervalSince(began), over = t.ended && heard * Self.rate >= Double(t.sent)
             guard !t.ended, Double(t.sent) / Self.rate < heard + Self.ahead else {
+                if over { track?.isOver = true }
                 lock.unlock()
                 if !out.isEmpty { Air.shared.sound(out) }
-                if over { feeder?.cancel(); DispatchQueue.main.async { if self.lock.withLock({ self.track?.ended == true }) { self.finished() } } }
+                if over { DispatchQueue.main.async { if self.lock.withLock({ self.track?.isOver == true }) { self.finished() } } }
                 return
             }
             var part = [Float](repeating: 0, count: 2 * Self.step)
@@ -107,7 +113,7 @@ final class Speaker: @unchecked Sendable {
             lock.withLock {
                 guard var t = track else { return }
                 t.at = max(0, min(t.samples.count / Self.step - 1, Int(max(0, min(1, newValue)) * Double(t.samples.count)) / Self.step)) * Self.step
-                t.ended = false; t.began = Date(); t.sent = 0
+                t.ended = false; t.isOver = false; t.began = Date(); t.sent = 0
                 track = t
             }
             Air.shared.cut()
@@ -117,9 +123,10 @@ final class Speaker: @unchecked Sendable {
     func stop() {
         feeder?.cancel()
         feeder = nil
-        lock.withLock { track = nil }
+        let wasOver = lock.withLock { defer { track = nil }; return track?.isOver == true }
         queue.sync { filter = VoiceFilter(); filter.strength = strength; doubler = Self.newDoubler() }
-        Air.shared.cut()
+        // The browsers are a moment behind. What came to its end by itself is heard to the end there too.
+        if !wasOver { Air.shared.cut() }
     }
 }
 
