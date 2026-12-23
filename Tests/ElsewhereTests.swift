@@ -143,4 +143,28 @@ final class ElsewhereTests: XCTestCase {
         XCTAssertEqual(all.map(\.vendor), [0x10C4, 0x1A86, 0x0403, 0x303A]); XCTAssertEqual(all.map(\.product), [0xEA60, 0x7523, 0x6001, 0x1001])
         XCTAssertEqual(all.map(\.serial), ["0001", nil, "A50285BI", "F4:12:FA:00:11:22"])
     }
+
+    // MARK: The demo
+
+    /// Every text on the demo's map can be written with the few letters there are, and the letters differ.
+    func testTheDemosLettersAreThere() {
+        for c in "DEMO WEATHER SERVICE THE WEATHER OF NOWHERE, AND HOW IT WILL PROBABLY STAY PLEASE DO NOT SAIL BY THIS MAP 0123456789 H L" where c != " " { XCTAssertNotNil(DemoLetters.all[c], "\(c)") }
+        XCTAssertEqual(Set(DemoLetters.all.values).count, DemoLetters.all.count); XCTAssertTrue(DemoLetters.all.values.allSatisfy { $0 > 0 && $0 < 1 << 35 })
+    }
+    func testTheRobotSpeaksEveryLineInTime() {
+        for s in DemoSource.stations where !s.speech.isEmpty {
+            let x = RobotVoice.speak(s.speech), seconds = Double(x.count) / RobotVoice.rate
+            XCTAssertGreaterThan(seconds, 2, s.speech); XCTAssertLessThan(seconds, s.lasts - 0.3, s.speech)
+            XCTAssertEqual(x.map(abs).max() ?? 0, 0.9, accuracy: 0.001)
+        }
+    }
+    #if !canImport(AVFoundation) || PORTABLE
+    func testWhatThisSystemCannotDoIsSaid() async {
+        XCTAssertFalse(DABSound.isPossible); XCTAssertEqual(DABSound().take([([1, 2, 3], 0x40)]), [])
+        var s = Signal(id: "x", hz: 227.36e6, mode: .dab, name: "", band: Detector.dabBand, category: .radio, snr: 9, firstSeen: Date(), lastSeen: Date())
+        XCTAssertFalse(s.playable); s.mode = .wfm; XCTAssertTrue(s.playable)
+        XCTAssertFalse(Transcriber.isPossible)
+        let offered = await Transcriber.offered(); XCTAssertEqual(offered, [])
+    }
+    #endif
 }

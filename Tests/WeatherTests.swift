@@ -146,6 +146,7 @@ final class WeatherTests: XCTestCase {
     }
 }
 
+#if canImport(IOKit) && !PORTABLE       // no other computer needs a busy core
 final class BusyCoreTests: XCTestCase {
     func testKeepsACoreBusyOnlyWhileOn() {
         func used(_ seconds: Double) -> Double { let a = clock(); Thread.sleep(forTimeInterval: seconds); return Double(clock() - a) / Double(CLOCKS_PER_SEC) }
@@ -158,3 +159,4 @@ final class BusyCoreTests: XCTestCase {
         XCTAssertLessThan(used(0.5), 0.1)
     }
 }
+#endif
