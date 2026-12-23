@@ -71,6 +71,13 @@ let choices: [SwiftSetting] = [.enableUpcomingFeature("BareSlashRegexLiterals")]
     + (portable ? [.define("PORTABLE")] : [])
     + [.unsafeFlags(["-Xcc", "-DACCELERATE_NEW_LAPACK", "-Xfrontend", "-import-module", "-Xfrontend", "CReceivers"] + mathsFlags)]
 
+// The icon beside the clock, because there the program has no window at all.
+#if os(Windows)
+let tray = [Target.target(name: "CTray", path: "Portable/CTray", linkerSettings: [.linkedLibrary("user32"), .linkedLibrary("shell32")])]
+#else
+let tray: [Target] = []
+#endif
+
 // The app's own model, without its windows. What a Mac has and others don't is in Server/ under the same names.
 let model = ["AppModel", "ClockStrip", "MeshRadio", "Online", "PlaneLookup", "ReceiverMode", "Turning", "Words"].map { "App/\($0).swift" }
 let server = ["Actions", "Air", "Files", "Guard", "Here", "HTTP", "JSON", "Loudspeaker", "main", "Options", "Pages", "Site", "Sockets"].map { "Server/\($0).swift" }
@@ -79,8 +86,8 @@ let rabbit = ["head", "earl1", "earl2", "earl3", "earr1", "earr2", "earr3"].map 
 let package = Package(
     name: "rabbitsdr",
     platforms: [.macOS("27.0")],
-    targets: maths + receivers + [
-        .executableTarget(name: "rabbitsdr", dependencies: ["CReceivers"] + mathsNeeded, path: ".",
+    targets: maths + receivers + tray + [
+        .executableTarget(name: "rabbitsdr", dependencies: ["CReceivers"] + mathsNeeded + tray.map { .target(name: $0.name) }, path: ".",
             exclude: ["Tests", "USB", "docs", "scripts", "contrib", "packaging", "Portable", "project.yml", "LICENSE", "NOTICE", "README.md", "CHANGELOG.md", "THIRD-PARTY.txt", "release.env.example",
                       "Vendor/ft8_lib", "Vendor/airspyhf", "Vendor/README.md", "Vendor/dpdfnet/LICENSE", "Vendor/js8core/LICENSE", "Vendor/js8core/README.md",
                       "App/AppIcon.icon", "App/Credits.html", "App/PrivacyInfo.xcprivacy", "Server/Tests"],
