@@ -121,7 +121,10 @@ extension Distance { init?(_ s: String?) { switch s { case "sight": self = .sigh
 
         // MARK: Settings
         case "place": m.typedPlace = w.words
-        case "keepDays": if let v = w.value, v.isFinite { m.keepDays = Int(max(1, min(90, v)).rounded()) }
+        case "keepDays":
+            // Fewer days delete recordings, so this is never guessed.
+            guard let v = w.value, (1...90).contains(v), v == v.rounded() else { throw Failure.impossible("Recordings can be kept for 1 to 90 days.") }
+            m.keepDays = Int(v)
         case "afterLive": guard let l = AppModel.LongLive(rawValue: w.words) else { throw Failure.unknown }; m.longLive = l
         case "maps": m.watchesMaps = try on()
         case "satellites": m.turn(.pictures, on: try on())

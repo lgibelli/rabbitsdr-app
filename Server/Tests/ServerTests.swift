@@ -208,7 +208,12 @@ struct Reply {
             XCTAssertEqual(r?.status, 200); XCTAssertEqual(r?.object["ok"] as? Bool, false, wish); XCTAssertNotNil(r?.object["why"])
         }
         let days = model.keepDays
-        for (v, want) in [(-5, 1), (5_000, 90), (12, 12)] { _ = await act("{\"act\":\"keepDays\",\"value\":\(v)}"); XCTAssertEqual(model.keepDays, want) }
+        for (v, isFine) in [("12", true), ("0", false), ("-5", false), ("5000", false), ("2.5", false), ("91", false), ("null", false), ("90", true)] {
+            let was = model.keepDays, r = await act("{\"act\":\"keepDays\",\"value\":\(v)}")
+            XCTAssertEqual(r?.object["ok"] as? Bool, isFine, v); XCTAssertEqual(model.keepDays, isFine ? Int(v) : was, "What isn't a number of days changes nothing")
+        }
+        let none = await act("{\"act\":\"keepDays\"}")
+        XCTAssertEqual(none?.object["ok"] as? Bool, false); XCTAssertEqual(model.keepDays, 90)
         model.keepDays = days
         let r = await get("/data/messages?most=99999999999999999999&map=1&span=%22&band=\(String(repeating: "%F0%9F%90%B0", count: 200))")
         XCTAssertEqual(r?.status, 200)
