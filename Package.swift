@@ -11,7 +11,7 @@ let libusb = !asked.isEmpty && asked != "0"
 let libusb = true
 #endif
 let fake = asked == "fake"
-let elsewhere = ["App", "Core", "Tests", "Server", "Data", "docs", "scripts", "contrib"]
+let elsewhere = ["App", "Core", "Tests", "Server", "Data", "docs", "scripts", "contrib", "packaging"]
 
 // The receivers and other C code. On a Mac Apple's IOKit reaches the receivers, as in the app, and libairspyhf comes compiled.
 // Elsewhere it's libusb, which is only linked, never compiled in, because of its licence.
@@ -33,7 +33,7 @@ if !libusb {
     let machine = ["MS64", "x64"]
     #endif
     let places = ["lib"] + ["VS2022", "VS2019", "VS2017", "VS2015"].flatMap { v in machine.map { "\(v)/\($0)/dll" } }
-    settings += [.headerSearchPath("Portable/CReceivers/windows"), .unsafeFlags(["-I\(folder)/include", "-I\(folder)/include/libusb-1.0"])]
+    settings += [.headerSearchPath("Portable/CReceivers/windows"), .unsafeFlags(["-I\(folder)/include", "-I\(folder)/include/libusb-1.0", "-include", "\(Context.packageDirectory)/Portable/CReceivers/windows/missing.h"])]
     links += [.unsafeFlags(places.map { "-L\(folder)/\($0)" }), .linkedLibrary("libusb-1.0")]
     let system: [Target] = []
     #else
@@ -68,7 +68,7 @@ let package = Package(
     platforms: [.macOS("27.0")],
     targets: maths + receivers + [
         .executableTarget(name: "rabbitsdr", dependencies: ["CReceivers"] + mathsNeeded, path: ".",
-            exclude: ["App", "Tests", "USB", "docs", "scripts", "Portable", "project.yml", "LICENSE", "NOTICE", "README.md", "CHANGELOG.md", "THIRD-PARTY.txt", "release.env.example",
+            exclude: ["App", "Tests", "USB", "docs", "scripts", "contrib", "packaging", "Portable", "project.yml", "LICENSE", "NOTICE", "README.md", "CHANGELOG.md", "THIRD-PARTY.txt", "release.env.example",
                       "Vendor/ft8_lib", "Vendor/airspyhf", "Vendor/README.md"],
             sources: ["Core", "Server"],
             resources: [.copy("Vendor/dpdfnet/dpdfnet8_8khz.onnx"), .copy("Vendor/ourairports/navaids.tsv"), .copy("Vendor/js8core/jsc-words.lzma"), .copy("Data/satellites.json"), .copy("Data/famous.json")],
