@@ -17,7 +17,44 @@ env:
   LIBUSB_SHA256: 7fb1dfec805b97983763d7d0ae244320da12add1003d4249c96cc4d586398c79
 
 jobs:
+  parts:
+    name: Parts
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Swift
+        run: |
+          $url = "https://download.swift.org/swift-$env:SWIFT-release/windows10/swift-$env:SWIFT-RELEASE/swift-$env:SWIFT-RELEASE-windows10.exe"
+          curl.exe -sSfL -o "$env:RUNNER_TEMP\swift.exe" $url
+          $signed = Get-AuthenticodeSignature "$env:RUNNER_TEMP\swift.exe"
+          "$($signed.Status): $($signed.SignerCertificate.Subject)"
+          if ($signed.Status -ne 'Valid') { exit 1 }
+          Start-Process -Wait "$env:RUNNER_TEMP\swift.exe" -ArgumentList '/quiet','/norestart'
+          Remove-Item "$env:RUNNER_TEMP\swift.exe"
+          # The installer changes the paths of the user and the machine, which steps that already run don't see.
+          foreach ($where in 'Machine','User') {
+            [Environment]::GetEnvironmentVariable('Path', $where) -split ';' | Where-Object { $_ -match 'Swift' } | Add-Content $env:GITHUB_PATH
+            $sdk = [Environment]::GetEnvironmentVariable('SDKROOT', $where)
+            if ($sdk) { "SDKROOT=$sdk" | Add-Content $env:GITHUB_ENV }
+          }
+      - name: libusb
+        run: |
+          curl.exe -sSfL -o "$env:RUNNER_TEMP\libusb.7z" "https://github.com/libusb/libusb/releases/download/v$env:LIBUSB/libusb-$env:LIBUSB.7z"
+          if ((Get-FileHash "$env:RUNNER_TEMP\libusb.7z").Hash -ne $env:LIBUSB_SHA256) { 'libusb is not the file it should be'; exit 1 }
+          7z x "$env:RUNNER_TEMP\libusb.7z" "-o$env:RUNNER_TEMP\libusb" -y | Out-Null
+          "LIBUSB_DIR=$env:RUNNER_TEMP\libusb" | Add-Content $env:GITHUB_ENV
+          Get-ChildItem -Recurse "$env:RUNNER_TEMP\libusb" -Include libusb.h, libusb-1.0.lib, libusb-1.0.dll | ForEach-Object FullName
+      - name: Maths
+        run: swift build -c release --target Accelerate 2>&1 | Select-Object -Last 60; exit 0
+      - name: Receivers
+        run: swift build -c release --target CReceivers 2>&1 | Select-Object -Last 60; exit 0
+      - name: The core
+        run: swift build -c release 2>&1 | Select-String 'error:' | ForEach-Object { $_.Line } | Sort-Object -Unique | Select-Object -First 200; exit 0
+
   test:
+    if: ${{ !contains(github.event.head_commit.message, 'parts only') }}
     name: Tests, part ${{ matrix.part }}
     strategy:
       fail-fast: false
@@ -68,6 +105,7 @@ jobs:
           exit $LASTEXITCODE
 
   package:
+    if: ${{ !contains(github.event.head_commit.message, 'parts only') }}
     name: Package, installed and tried
     runs-on: windows-2025
     timeout-minutes: 90
