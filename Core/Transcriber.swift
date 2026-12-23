@@ -1,6 +1,9 @@
+import Foundation
+#if canImport(Speech) && !PORTABLE
 import AVFoundation
 import NaturalLanguage
 import Speech
+#endif
 
 /// What somebody said, as the Mac understood it. Empty text means it tried and understood nothing.
 struct Transcript: Codable, Equatable {
@@ -18,7 +21,7 @@ struct Said: Codable, Equatable {
     var text: String? { words.text.isEmpty ? nil : words.text }
 }
 
-/// Writes down speech with the recogniser that is part of macOS. The sound never leaves the Mac.
+/// Writes down speech with the recogniser that is part of macOS. The sound never leaves the Mac. Elsewhere nothing is written down.
 ///
 /// The recogniser knows some 30 languages. For others macOS has its dictation, which knows 23 more, Polish among them.
 /// Dictation says nothing of how sure it is, but it leaves out what it isn't sure of: on speech in another language it
@@ -32,27 +35,6 @@ enum Transcriber {
     /// words that pass for Italian, at about 0.4; on real Italian and English in the same noise it was 0.8 or more.
     static let dictatedConfidence = 0.5
     static let modes: Set<Mode> = [.am, .nfm, .usb, .lsb]
-
-    /// The languages of the recogniser. Any other language is written down by dictation.
-    static let recognised = Task { Set(await SpeechTranscriber.supportedLocales.map(\.identifier)) }
-    static func isDictated(_ language: String) async -> Bool { await !recognised.value.contains(language) }
-    /// Every language either can write down.
-    static func offered() async -> [String] {
-        let dictated = await DictationTranscriber.supportedLocales.map(\.identifier)
-        return await Array(recognised.value.union(dictated))
-    }
-    /// The languages whose model is on this Mac, each for the one that writes it down.
-    static func installed() async -> [String] {
-        let speech = await SpeechTranscriber.installedLocales.map(\.identifier), dictated = await DictationTranscriber.installedLocales.map(\.identifier)
-        let known = await recognised.value
-        return speech + dictated.filter { !known.contains($0) }
-    }
-
-    static func module(_ language: String) async -> any SpeechModule {
-        let locale = Locale(identifier: language)
-        if await isDictated(language) { return DictationTranscriber(locale: locale, contentHints: [], transcriptionOptions: [], reportingOptions: [], attributeOptions: []) }
-        return SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.transcriptionConfidence])
-    }
 
     /// Which of these languages to try. Pilots and controllers speak English nearly everywhere.
     static func languages(for r: Recording, from all: [String]) -> [String] {
@@ -78,19 +60,6 @@ enum Transcriber {
         return found
     }
 
-    /// The recogniser always answers with words of its own language, whatever was spoken, so the answer has to be doubted.
-    /// No confidence means dictation, which must have written more instead.
-    static func accepts(_ text: String, confidence: Double?, in language: String, jargon: Bool) -> Bool {
-        let words = text.split(separator: " ").count
-        if let confidence { guard confidence >= leastConfidence, words >= 2 else { return false } } else { guard words >= leastDictatedWords else { return false } }
-        if jargon { return true }          // "Speedbird six two alpha, flight level one hundred" isn't much of a language
-        let judge = NLLanguageRecognizer()
-        judge.processString(text)
-        // The judge calls Cantonese Chinese.
-        let own = Locale(identifier: language).language.languageCode?.identifier ?? language, code = own == "yue" ? "zh" : own
-        return judge.languageHypotheses(withMaximum: 5).contains { $0.key.rawValue.hasPrefix(code) && $0.value > 0.3 }
-    }
-
     /// "All ships, all ships" opens every safety call at sea. The recogniser, very sure of itself, writes something else,
     /// and neither a list of expected words nor its second guesses help.
     static func mend(_ text: String, band: String) -> String {
@@ -107,6 +76,43 @@ enum Transcriber {
         let weather = [has("temperature"), has("dew point", "dewpoint", "dupoint"), has("visibility", "cavok"), has("cloud", "overcast", "broken"), has("qnh", "hectopascal"), has("wind")].count { $0 }
         let field = [has("runway"), has("transition level"), has("approach"), has("arrival", "departure")].count { $0 }
         return weather >= 2 && weather + field >= 3
+    }
+
+    #if canImport(Speech) && !PORTABLE
+    static let isPossible = true
+
+    /// The languages of the recogniser. Any other language is written down by dictation.
+    static let recognised = Task { Set(await SpeechTranscriber.supportedLocales.map(\.identifier)) }
+    static func isDictated(_ language: String) async -> Bool { await !recognised.value.contains(language) }
+    /// Every language either can write down.
+    static func offered() async -> [String] {
+        let dictated = await DictationTranscriber.supportedLocales.map(\.identifier)
+        return await Array(recognised.value.union(dictated))
+    }
+    /// The languages whose model is on this Mac, each for the one that writes it down.
+    static func installed() async -> [String] {
+        let speech = await SpeechTranscriber.installedLocales.map(\.identifier), dictated = await DictationTranscriber.installedLocales.map(\.identifier)
+        let known = await recognised.value
+        return speech + dictated.filter { !known.contains($0) }
+    }
+
+    static func module(_ language: String) async -> any SpeechModule {
+        let locale = Locale(identifier: language)
+        if await isDictated(language) { return DictationTranscriber(locale: locale, contentHints: [], transcriptionOptions: [], reportingOptions: [], attributeOptions: []) }
+        return SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.transcriptionConfidence])
+    }
+
+    /// The recogniser always answers with words of its own language, whatever was spoken, so the answer has to be doubted.
+    /// No confidence means dictation, which must have written more instead.
+    static func accepts(_ text: String, confidence: Double?, in language: String, jargon: Bool) -> Bool {
+        let words = text.split(separator: " ").count
+        if let confidence { guard confidence >= leastConfidence, words >= 2 else { return false } } else { guard words >= leastDictatedWords else { return false } }
+        if jargon { return true }          // "Speedbird six two alpha, flight level one hundred" isn't much of a language
+        let judge = NLLanguageRecognizer()
+        judge.processString(text)
+        // The judge calls Cantonese Chinese.
+        let own = Locale(identifier: language).language.languageCode?.identifier ?? language, code = own == "yue" ? "zh" : own
+        return judge.languageHypotheses(withMaximum: 5).contains { $0.key.rawValue.hasPrefix(code) && $0.value > 0.3 }
     }
 
     /// Tries the languages not tried yet and keeps the best answer.
@@ -168,4 +174,12 @@ enum Transcriber {
         if let failure { throw failure }
         return out
     }
+    #else
+    // Nothing that could write speech down is part of these systems, so nothing is offered and nothing is written.
+    static let isPossible = false
+    static func isDictated(_ language: String) async -> Bool { false }
+    static func offered() async -> [String] { [] }
+    static func installed() async -> [String] { [] }
+    static func transcribe(_ file: URL, _ r: Recording, in languages: [String]) async throws -> Transcript { throw CocoaError(.featureUnsupported) }
+    #endif
 }
