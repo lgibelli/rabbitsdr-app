@@ -29,9 +29,10 @@ $here || [ -n "$(gh secret list --env release)" ] || die "GitHub has no release 
 
 say "Version $old → $new"
 sed -i '' "s/MARKETING_VERSION: \"$old\"/MARKETING_VERSION: \"$new\"/" project.yml
+sed -i '' "s/^let appVersion = \"$old\"/let appVersion = \"$new\"/" Server/Here.swift       # Linux and Windows
 perl -0pi -e "s/^## Unreleased\n/## Unreleased\n\n## [$new] - $(date +%F)\n/m" CHANGELOG.md
 perl -0pi -e "s|^(\[[0-9]+\.[0-9]+\.[0-9]+\]: )|[$new]: https://github.com/lgibelli/rabbitsdr-app/releases/tag/v$new\n\$1|m" CHANGELOG.md
-grep -q "MARKETING_VERSION: \"$new\"" project.yml && grep -q "^## \[$new\]" CHANGELOG.md || die "could not raise the version"
+grep -q "MARKETING_VERSION: \"$new\"" project.yml && grep -q "^let appVersion = \"$new\"" Server/Here.swift && grep -q "^## \[$new\]" CHANGELOG.md || die "could not raise the version"
 git commit -q -am "Version $new"
 git push -q origin main
 
