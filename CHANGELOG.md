@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.2.1] - 2026-12-23
+
 - An Airspy that doesn't take a new frequency is noticed. The app went on as if it had tuned, and could write down what it heard under the wrong frequency. Now it tries again, and then opens the receiver afresh.
 - Messages shows its MeshCore part also when no receiver is plugged in and nothing was received yet. A MeshCore radio needs no receiver.
 - The voice filter can be switched and set while something plays without two parts of the app using its settings at the same moment.
@@ -224,5 +226,6 @@ The first version to download. It works with the Airspy HF+ and the RTL-SDR Blog
 
 - What it hears stays on the Mac. It goes online for map tiles from OpenStreetMap while a map is open, and once a day for the satellites' orbits from CelesTrak.
 
+[0.2.1]: https://github.com/lgibelli/rabbitsdr-app/releases/tag/v0.2.1
 [0.2.0]: https://github.com/lgibelli/rabbitsdr-app/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lgibelli/rabbitsdr-app/releases/tag/v0.1.0
