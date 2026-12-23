@@ -304,6 +304,24 @@ struct Reply {
         XCTAssertEqual(elsewhere?.status, 403)
     }
 
+    // MARK: One program in a folder
+
+    func testOneProgramInAFolder() throws {
+        let folder = Folders.data.appending(path: "locked")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var first: FolderLock? = try FolderLock(folder)
+        XCTAssertNotNil(first)
+        XCTAssertThrowsError(try FolderLock(folder, patience: 0.3)) { XCTAssertEqual($0 as? FolderLock.Failure, .taken) }
+        first = nil
+        // The file is still there, as after a program that was killed, and that is no reason to stay away.
+        XCTAssert(FileManager.default.fileExists(atPath: folder.appending(path: "lock").path))
+        let next = try FolderLock(folder, patience: 0), other = Folders.data.appending(path: "beside")
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        XCTAssertNoThrow(try FolderLock(other, patience: 0), "Another folder has its own")
+        withExtendedLifetime(next) {}
+        XCTAssertThrowsError(try FolderLock(Folders.data.appending(path: "not there"), patience: 0)) { XCTAssertNotEqual($0 as? FolderLock.Failure, .taken) }
+    }
+
     // MARK: Text from the air
 
     func testNamesFromTheAirStayText() async throws {
