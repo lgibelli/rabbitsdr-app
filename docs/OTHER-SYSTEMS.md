@@ -84,6 +84,13 @@ Of the 150 sounds with speech, ours found 131 and macOS 125. They miss different
 
 All of this is simulated. It has not been tried on what a real receiver hears.
 
+## Packages, and what GitHub tests
+
+- **Linux:** `packaging/linux/package.sh` makes a `.deb` for Debian, Ubuntu and Raspberry Pi OS and a `.tar.gz` for others. They bring the udev rules, an entry in the menu and a service: `systemctl --user enable --now rabbitsdr` starts RabbitSDR whenever you sign in, and after `sudo loginctl enable-linger $USER` also when nobody does. They are made on Ubuntu 22.04 and need a C library at least as new as its.
+- **Windows:** `packaging\windows\package.ps1` makes an installer, which needs no administrator, and a `.zip`. The program has no window. An icon beside the clock says what it does, opens the page and ends it, and what the program has to say goes to `rabbitsdr.log` in its folder. The installer isn't signed, so Windows warns about it.
+- **Each push** builds everything on Linux, PC and ARM, and on Windows, and runs all tests there. Then the packages are installed on clean systems, and the demo is opened, looked at and ended.
+- **What no machine of GitHub can show:** a real receiver, whether samples get lost, and how fast it is on a Raspberry Pi.
+
 ## Rules
 
 - Where the systems differ, `#if canImport(…)` or `#if os(…)`, in as few files as possible. The Mac app's behaviour and speed don't change.
