@@ -11,6 +11,8 @@ RabbitSDR includes libraries, a neural network and data made by others:
      https://github.com/JS8Call-improved/JS8Core
   8. The World Magnetic Model 2025 of NOAA and the British Geological Survey,
      https://www.ncei.noaa.gov/products/world-magnetic-model
+  9. On Linux and Windows, where time zones are, from the tz database, https://www.iana.org/time-zones.
+     Its file zone.tab, in Vendor/tzdb, is in the public domain and unchanged.
 
 On Linux and Windows, RabbitSDR also calls libusb-1.0, https://libusb.info, which is no part of it. It is under the GNU
 Lesser General Public License 2.1 or later. Linux brings it along. On Windows it is the file libusb-1.0.dll beside the

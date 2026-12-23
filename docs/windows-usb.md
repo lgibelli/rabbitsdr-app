@@ -32,10 +32,9 @@ Unpack [libusb's release for Windows](https://github.com/libusb/libusb/releases)
 
 ## Not verified
 
-This page was written on a Mac, without a Windows computer. Somebody still has to check these on a real one:
+The program is built, tested and started on Windows by GitHub, but no receiver has ever been plugged in there. Somebody still has to check these:
 
 - That Windows gives the Airspy HF+ WinUSB by itself.
 - The names in Zadig's list, its buttons, and the step back in the Device Manager.
 - That another socket needs the driver again.
-- The names of the folders in libusb's release.
 - That neither receiver loses samples.
