@@ -129,10 +129,14 @@ final class SkyTests: XCTestCase {
         var c = GlobeCamera(latitude: 30, longitude: -50); c.size = .init(width: 300, height: 240)
         let image = try XCTUnwrap(c.picture(of: map, side: side, scale: 2, sun: GlobeCamera.vector(20, -60)))
         XCTAssertEqual([image.width, image.height], [600, 480])
-        let bytes = try XCTUnwrap(image.dataProvider?.data as Data?)
-        func color(_ p: CGPoint) -> (r: Int, g: Int, b: Int, a: Int) { let i = (Int(p.y * 2) * 600 + Int(p.x * 2)) * 4; return (Int(bytes[i + 2]), Int(bytes[i + 1]), Int(bytes[i]), Int(bytes[i + 3])) }
-        let red = color(c.at(GlobeCamera.vector(at.latitude, at.longitude)).point), sea = color(c.at(GlobeCamera.vector(20, -30)).point)
-        XCTAssertTrue(red.r > 180 && red.b < 40, "\(red)"); XCTAssertTrue(sea.b > sea.r * 2, "\(sea)")
+        #if canImport(CoreGraphics) && !PORTABLE
+        let bytes = try XCTUnwrap(image.dataProvider?.data as Data?), red = 2, blue = 0
+        #else
+        let bytes = image.bytes, red = 0, blue = 2
+        #endif
+        func color(_ p: CGPoint) -> (r: Int, g: Int, b: Int, a: Int) { let i = (Int(p.y * 2) * 600 + Int(p.x * 2)) * 4; return (Int(bytes[i + red]), Int(bytes[i + 1]), Int(bytes[i + blue]), Int(bytes[i + 3])) }
+        let spotted = color(c.at(GlobeCamera.vector(at.latitude, at.longitude)).point), sea = color(c.at(GlobeCamera.vector(20, -30)).point)
+        XCTAssertTrue(spotted.r > 180 && spotted.b < 40, "\(spotted)"); XCTAssertTrue(sea.b > sea.r * 2, "\(sea)")
         XCTAssertEqual(color(.init(x: 3, y: 3)).a, 0, "beside the globe there is nothing")
     }
 }

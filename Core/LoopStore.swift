@@ -1,7 +1,6 @@
-import AVFoundation
 import Foundation
 
-/// The last minute heard of each signal, kept as a small raw file and as an M4A for playback.
+/// The last minute heard of each signal, kept as a small raw file and as a sound file for playback.
 /// When a signal is only visited now and then, the minute is stitched from the latest visits. Of a beacon, the last visit
 /// in which its name came through is kept in one piece.
 final class LoopStore {
@@ -16,9 +15,9 @@ final class LoopStore {
     }
 
     private func raw(_ id: String) -> URL { folder.appending(path: "\(id).pcm") }
-    func audio(_ id: String) -> URL { folder.appending(path: "\(id).m4a") }
+    func audio(_ id: String) -> URL { folder.appending(path: "\(id).\(SoundFile.ending)") }
 
-    /// Adds newly heard audio and calls back with the loop's length once the M4A is ready.
+    /// Adds newly heard audio and calls back with the loop's length once the sound file is ready.
     func append(_ samples: [Int16], to id: String, fresh: Bool = false, done: @escaping (Double) -> Void) {
         guard samples.count > Int(Self.rate / 2) else { return }   // under half a second is just a click
         queue.async { [self] in
@@ -28,28 +27,10 @@ final class LoopStore {
             if all.count > limit { all = Data(all.suffix(limit)) }
             do {
                 try all.write(to: raw(id))
-                try encode(all, to: audio(id))
+                try SoundFile.replace(audio(id), with: all, rate: Self.rate)
                 done(Double(all.count / 2) / Self.rate)
             } catch { NSLog("Could not save loop \(id): \(error.localizedDescription)") }
         }
-    }
-
-    private func encode(_ pcm: Data, to url: URL) throws {
-        let fresh = folder.appending(path: "\(UUID().uuidString).m4a")
-        let n = pcm.count / 2
-        let format = AVAudioFormat(standardFormatWithSampleRate: Self.rate, channels: 1)!
-        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(n))!
-        buffer.frameLength = AVAudioFrameCount(n)
-        pcm.withUnsafeBytes { p in
-            let s = p.bindMemory(to: Int16.self), out = buffer.floatChannelData![0]
-            for i in 0..<n { out[i] = Float(s[i]) / 32_768 }
-        }
-        do {   // the file is complete only once AVAudioFile is released
-            let file = try AVAudioFile(forWriting: fresh, settings: [
-                AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: Self.rate, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 48_000])
-            try file.write(from: buffer)
-        }
-        _ = try FileManager.default.replaceItemAt(url, withItemAt: fresh)
     }
 
     /// Until everything is written.
