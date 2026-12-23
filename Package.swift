@@ -73,7 +73,7 @@ let choices: [SwiftSetting] = [.enableUpcomingFeature("BareSlashRegexLiterals")]
 
 // The icon beside the clock, because there the program has no window at all.
 #if os(Windows)
-let tray = [Target.target(name: "CTray", path: "Portable/CTray", linkerSettings: [.linkedLibrary("user32"), .linkedLibrary("shell32")])]
+let tray = [Target.target(name: "CTray", path: "Portable/CTray", linkerSettings: [.linkedLibrary("user32"), .linkedLibrary("shell32"), .linkedLibrary("cfgmgr32")])]
 #else
 let tray: [Target] = []
 #endif

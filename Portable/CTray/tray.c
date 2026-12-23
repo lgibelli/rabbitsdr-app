@@ -6,6 +6,7 @@
 #include "CTray.h"
 #include <windows.h>
 #include <shellapi.h>
+#include <cfgmgr32.h>
 #include <fcntl.h>
 #include <io.h>
 #include <share.h>
@@ -137,6 +138,13 @@ int tray_is_second(void) {
         PostMessageW(other, SECOND_START, 0, 0);
     }
     return 1;
+}
+
+int tray_has_device(const char *id) {
+    wchar_t w[MAX_DEVICE_ID_LEN + 1];
+    DEVINST device;
+    wide(id, w, ARRAYSIZE(w));
+    return w[0] && CM_Locate_DevNodeW(&device, w, CM_LOCATE_DEVNODE_NORMAL) == CR_SUCCESS;
 }
 
 int tray_voice(const char *log) {
