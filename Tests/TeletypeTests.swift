@@ -13,11 +13,15 @@ final class TeletypeTests: XCTestCase {
         }
     }
     private let seed = ProcessInfo.processInfo.environment["SEED"].flatMap(UInt64.init) ?? .random(in: 1...999_999_999)
+    #if canImport(ObjectiveC)
     override func record(_ issue: XCTIssue) {
         var issue = issue
         issue.compactDescription = "Seed \(seed): " + issue.compactDescription       // first, because some logs end at the first new line
         super.record(issue)
     }
+    #else       // XCTest is simpler elsewhere
+    override func tearDown() { if testRun?.hasSucceeded == false { print("Seed", seed) }; super.tearDown() }
+    #endif
 
     /// `snr` in 500 Hz. `turned` is for receivers that swap the two tones, `strength` for what happens on the way, and
     /// `away` for when the receiver looks elsewhere, with how far its idea of how long that took is off.

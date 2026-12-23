@@ -178,12 +178,17 @@ final class OwnJudge: SpeechJudge {
     // MARK: The network
 
     static func sure(_ m: [Float]) -> Float {
+<<<<<<< HEAD
         // A single tone is no voice, and neither is a pitch that stands still. Of 13,860 stretches of speech, two had the first and none the second.
+=======
+        // A single tone is no voice, and neither is a pitch that stands still. Of 1,270 stretches of the Mac's voices none was like that.
+>>>>>>> refs/heads/portable
         if m[9] > 0.95 || m[2] < 0.03 && m[3] < 0.02 { return 0 }
         let x = m.indices.map { max(-4, min(4, (m[$0] - usual[$0]) / spread[$0])) } + [1]
         let y = nodes.map { tanh(vDSP.dot($0, x)) } + [1]
         return 1 / (1 + exp(-vDSP.dot(y, answer)))
     }
+<<<<<<< HEAD
     // Fitted to 56 of the Mac's voices in some 30 languages and to made-up noise, tones, Morse code, data and music, all sent through FM,
     // AM and single sideband with noise and fading. It learned who speaks and who doesn't from how the sound was made, and
     // nothing from what the classifier of macOS says.
@@ -204,4 +209,26 @@ final class OwnJudge: SpeechJudge {
         [0.48, -0.616, 0.0916, 0.227, -0.507, 0.0394, -0.216, -2.31, 0.657, 0.865, 0.0824, -0.0884, 2.11, 0.728]
     ]
     private static let answer: [Float] = [3.15, 2.04, -2.74, -1.77, 3.5, -1.89, -2.15, -2.42, 3.51, -1.76, 4.03, 2.98, -3.54]
+=======
+    // Fitted to the voice of the app's own robot, `RobotVoice`, high and low, fast and slow, clear and mumbling, with words of several
+    // languages and with words that don't exist, and to made-up noise, tones, Morse code, data and music. All of it went through FM, AM
+    // and single sideband with noise and fading. Nobody's recordings are in it, and nothing that macOS said.
+    private static let usual: [Float] = [1.61, 0.605, 0.456, 0.0785, 6.49, 1.89, 1.08, 2.11, 1.53, 0.327, 4.84, 0.198, 2.86]
+    private static let spread: [Float] = [0.478, 0.185, 0.261, 0.0351, 7.49, 2.42, 1.19, 1.67, 0.486, 0.266, 4, 0.344, 2.93]
+    private static let nodes: [[Float]] = [
+        [0.425, -0.123, 0.0701, 0.102, -0.197, -0.472, -2.07, -0.548, 2.26, -0.145, 1.2, -0.00215, 0.625, 1.4],
+        [-0.183, 0.0191, 0.0128, -0.129, 0.927, 1.66, 0.291, -0.141, -1.04, -1.1, -0.0181, 0.177, 3, 2.25],
+        [0.648, -0.121, -0.0384, 0.127, 1.04, -0.00871, 0.641, 0.624, 0.505, 0.203, 0.87, -0.104, 1.02, 2.61],
+        [-1, 0.203, 0.714, -0.0492, -0.0128, -0.0323, 0.282, 0.696, -0.098, 0.104, 0.164, -0.544, -0.324, 0.971],
+        [-0.416, 0.168, 0.047, -0.0657, -0.0451, 0.16, -0.189, 3.94, -0.157, 2.81, -0.536, -0.14, -2.88, 3.03],
+        [0.225, -0.00702, 0.0508, -0.0336, -2.06, 0.229, -0.822, 1.8, 0.553, -1.75, 1.56, 0.243, -0.854, 0.0268],
+        [-0.134, -0.193, 0.0432, 0.0673, 0.294, 0.871, 0.0291, -2.22, 0.997, 0.397, 0.835, 0.244, -2.24, -0.998],
+        [0.809, -0.0524, 0.0224, -0.0591, 0.54, -0.392, -3.4, 0.139, -1.08, 0.499, 0.812, -0.211, -0.0267, -1.28],
+        [-0.913, 0.337, 0.301, 0.00372, -0.272, -0.0656, -0.089, 0.215, 0.0854, 0.00614, -0.221, 0.407, 0.259, -1.85],
+        [-0.142, -0.38, -0.0338, 0.21, 0.414, -0.187, -1.49, -2.59, 1.12, 1.07, 0.146, -0.178, 2.67, 0.392],
+        [0.948, 0.0504, -0.217, 0.859, -0.16, 0.321, -0.0614, 0.0448, -0.133, -0.088, 0.362, 0.381, -0.173, -2.54],
+        [0.575, -0.0318, 0.0503, -0.0832, -0.988, 0.206, 1.11, 0.0621, -0.976, -0.464, -0.335, 0.29, -0.0473, 1.3]
+    ]
+    private static let answer: [Float] = [2.87, 3.29, -2.89, -2.51, 4.52, -2.09, -2.81, -2.92, 4.4, 2.91, 4.61, 3.64, -4.2]
+>>>>>>> refs/heads/portable
 }
