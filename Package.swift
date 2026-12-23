@@ -20,7 +20,8 @@ let mathsName = "Accelerate", mathsIsOurs = true, mathsFlags: [String] = []
 #endif
 let mathsNeeded: [Target.Dependency] = mathsIsOurs ? [.target(name: mathsName)] : []
 let maths: [Target] = [
-    .target(name: "PortableKernels", path: "Portable/Accelerate/Kernels", linkerSettings: [.linkedLibrary("m", .when(platforms: [.linux]))]),
+    // With -O3 whatever the build, because otherwise Xcode's tools make the code small instead of fast.
+    .target(name: "PortableKernels", path: "Portable/Accelerate/Kernels", cSettings: [.unsafeFlags(["-O3"])], linkerSettings: [.linkedLibrary("m", .when(platforms: [.linux]))]),
     .target(name: mathsName, dependencies: ["PortableKernels"], path: "Portable/Accelerate/Swift"),
     .testTarget(name: "MathsTests", dependencies: [.target(name: mathsName)], path: "Portable/Accelerate/Tests"),
 ]

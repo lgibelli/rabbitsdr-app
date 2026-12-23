@@ -11,13 +11,19 @@ INLINE void tile(const size_t rows, size_t columns, size_t deep, float k, const 
     float4 sums[HIGH_][VECTORS];
     #pragma clang loop unroll(full)
     for (size_t r = 0; r < rows; r++) for (size_t v = 0; v < VECTORS; v++) sums[r][v] = 0;
-    for (size_t d = 0; d < deep; d++, a += on, b += rb) {
+    // An address for each row. The empty line of assembler keeps the compiler from working out each from the one before,
+    // for which the processor would have to wait. That makes a third of the speed.
+    const float *from[HIGH_];
+    #pragma clang loop unroll(full)
+    for (size_t r = 0; r < rows; r++) { from[r] = a + r * down; __asm__("" : "+r"(from[r])); }
+    for (size_t d = 0; d < deep; d++, b += rb) {
         float4 w[VECTORS];
         #pragma clang loop unroll(full)
         for (size_t v = 0; v < VECTORS; v++) w[v] = load_f(b + 4 * v);
         #pragma clang loop unroll(full)
         for (size_t r = 0; r < rows; r++) {
-            const float x = a[r * down];
+            const float x = *from[r];
+            from[r] += on;
             #pragma clang loop unroll(full)
             for (size_t v = 0; v < VECTORS; v++) sums[r][v] += x * w[v];
         }
@@ -42,9 +48,19 @@ static void column_of_tiles(size_t rows, size_t columns, size_t deep, float k, c
     }
 }
 
-/// z += k * a * x for one column x. The rows of `a` lie `ra` apart, the results `rz`.
-static void times_column(size_t rows, size_t deep, float k, const float *a, size_t ra, const float *x, float *z, size_t rz) {
+static void multiply_all(size_t rows, size_t columns, float m, float *z, size_t rz) {
+    for (size_t r = 0; r < rows; r++) {
+        float *row = z + r * rz;
+        if (m == 0) memset(row, 0, columns * sizeof *row);         // whatever was there, even if it was no number
+        else if (m != 1) for (size_t c = 0; c < columns; c++) row[c] *= m;
+    }
+}
+
+/// z = k * a * x + m * z for one column x. The rows of `a` lie `ra` apart, the results `rz`.
+static void times_column(size_t rows, size_t deep, float k, const float *a, size_t ra, const float *x, float m, float *z, size_t rz) {
+    if (k == 1 && m == 0) { pk_filter(a, (ptrdiff_t)ra, 1, x, 1, z, (ptrdiff_t)rz, rows, deep); return; }
     float some[64];
+    multiply_all(rows, 1, m, z, rz);
     for (size_t r = 0; r < rows; r += 64) {
         const size_t n = rows - r < 64 ? rows - r : 64;
         pk_filter(a + r * ra, (ptrdiff_t)ra, 1, x, 1, some, 1, n, deep);
@@ -53,15 +69,13 @@ static void times_column(size_t rows, size_t deep, float k, const float *a, size
 }
 
 void pk_matrix_multiply(size_t rows, size_t columns, size_t deep, float k, const float *a, size_t ra, int turn_a, const float *b, size_t rb, int turn_b, float m, float *z, size_t rz) {
-    for (size_t r = 0; r < rows; r++) {
-        float *row = z + r * rz;
-        if (m == 0) memset(row, 0, columns * sizeof *row);         // whatever was there, even if it was no number
-        else if (m != 1) for (size_t c = 0; c < columns; c++) row[c] *= m;
+    if (k != 0) {
+        // One column, or few rows with what they are multiplied by already side by side.
+        if (!turn_a && columns == 1 && (turn_b || rb == 1)) { times_column(rows, deep, k, a, ra, b, m, z, rz); return; }
+        if (!turn_a && turn_b && rows < 4) { for (size_t r = 0; r < rows; r++) times_column(columns, deep, k, b, rb, a + r * ra, m, z + r * rz, 1); return; }
     }
+    multiply_all(rows, columns, m, z, rz);
     if (k == 0 || deep == 0) return;
-    // One column, or few rows with what they are multiplied by already side by side.
-    if (!turn_a && columns == 1 && (turn_b || rb == 1)) { times_column(rows, deep, k, a, ra, b, z, rz); return; }
-    if (!turn_a && turn_b && rows < 4) { for (size_t r = 0; r < rows; r++) times_column(columns, deep, k, b, rb, a + r * ra, z + r * rz, 1); return; }
 
     const size_t down = turn_a ? 1 : ra, on = turn_a ? ra : 1;
     float side[DEEP * WIDE];

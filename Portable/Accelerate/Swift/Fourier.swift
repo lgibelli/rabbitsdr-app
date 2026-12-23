@@ -70,11 +70,11 @@ public func vDSP_fft_zrip(_ setup: FFTSetup, _ c: UnsafePointer<DSPSplitComplex>
 }
 
 extension vDSP {
-    public enum FourierTransformDirection {
+    public enum FourierTransformDirection: Sendable {
         case forward, inverse
         public var fftDirection: FFTDirection { self == .forward ? 1 : -1 }
     }
-    public enum Radix {
+    public enum Radix: Sendable {
         case radix2
         public var fftRadix: FFTRadix { 0 }
     }
@@ -120,7 +120,7 @@ extension Double: vDSP_DiscreteFourierTransformable {
 }
 
 extension vDSP {
-    public enum DFTTransformType { case complexComplex, complexReal }
+    public enum DFTTransformType: Sendable { case complexComplex, complexReal }
     public enum DFTError: Error {
         case invalidSplitComplexCount(count: Int, transformType: DFTTransformType)
         case invalidInterleavedCount(count: Int)
@@ -190,7 +190,7 @@ extension vDSP.DiscreteFourierTransform where T == Double {
 // MARK: Windows
 
 extension vDSP {
-    public enum WindowSequence { case hanningNormalized, hanningDenormalized, hamming, blackman }
+    public enum WindowSequence: Sendable { case hanningNormalized, hanningDenormalized, hamming, blackman }
 
     /// With `isHalfWindow` only the rising half, and zeros after it.
     public static func formWindow<V>(usingSequence sequence: WindowSequence, result: inout V, isHalfWindow: Bool) where V: AccelerateMutableBuffer, V.Element: vDSP_Real {
