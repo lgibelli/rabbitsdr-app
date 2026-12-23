@@ -50,6 +50,9 @@ Everything it keeps is in `~/.local/share/rabbitsdr` on Linux (or `$XDG_DATA_HOM
 | Signatures of MeshCore stations | CryptoKit | Ed25519 and SHA-2 of our own, only to check signatures and for the demo |
 | Serial ports | IOKit | `/sys` and `/dev/serial/by-id` on Linux, the registry on Windows |
 | Voices in the demo | macOS speaks | A small robot voice of our own |
+| Your place | A town, a locator or degrees | A locator or degrees |
+| Satellites | A globe | A flat view of the sky above you |
+| Only on the Mac for now | | Replaying the planes of a day, Find It, comparing clocks, Morse code that lights up as it plays, photos of planes, the amber and the glowing display |
 
 Each of these has one file in `Core/`: `SoundFile`, `SpeechJudge`, `PictureFile`, `Signatures`, `SerialPortElsewhere`, `DemoVoice`, `DemoPen`, `XZ`. The rest of the core doesn't know where it runs. What is ours is compiled on a Mac too, so that the tests can compare it with what macOS does.
 
