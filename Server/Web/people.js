@@ -1,13 +1,13 @@
 // People talking, all recordings, the library and the bookmarks.
 
 import { h, button, icon, empty, choose, segments, ask, toggle } from './ui.js'
-import { app, act, get, heading, parts, receiverBar, listen, playRecording, still, waiting, release, hear, askToRecord, tuneButton, pick } from './core.js'
-import { signalsPage, signalList, signalRow, recordingRow, byDay, more } from './lists.js'
+import { app, act, get, heading, parts, receiverBar, listen, playRecording, still, waiting, release, askToRecord, tuneButton, begin, piece, more, newest } from './core.js'
+import { signalsPage, signalList, signalRow, recordingRow, byDay } from './lists.js'
 import { ago, clock, length, exactly, plural } from './words.js'
 
 const onAir = signalsPage('people')
-const distance = () => segments('Distance', app.distance ?? '', [['', 'All distances'], ['sight', 'In line of sight'], ['horizon', 'Over the horizon']], v => { app.distance = v || null; release(); app.load() })
-const list = () => ({ q: app.query, distance: app.distance, most: app.most ?? 300 })
+const distance = () => segments('Distance', app.distance ?? '', [['', 'All distances'], ['sight', 'In line of sight'], ['horizon', 'Over the horizon']], v => { app.distance = v || null; release(); begin(); app.load() })
+const list = () => ({ q: app.query, distance: app.distance, ...piece(300) })
 const kept = n => n === 1 ? 'a day' : `${n} days`
 
 export const people = {
@@ -26,9 +26,9 @@ function conversations(d) {
   const { rows, waiting: n } = still(d.rows)
   return [h('div.line', h('div.counts', distance(), d.count > 0 && h('span', `${plural(d.count, 'recording', 'recordings')}, ${d.new === 0 ? 'all heard' : `${d.new} not heard yet`}`), waiting(n)),
       h('div.controls', button('Where to Listen…', { help: 'Fewer places means each is checked more often', onclick: whereToListen }), playNew(d))),
-    rows.length ? [byDay(rows, r => recordingRow(r)), more(d.rows.length, d.count)]
+    rows.length ? [newest(d), byDay(rows, r => recordingRow(r)), more(d)]
       : app.query ? empty('search', `No results for “${app.query}”`) : !app.s.jobs.voices.on ? empty('people', 'Not recording conversations', 'You can still tune in and listen live.', button('Record Conversations', { onclick: () => app.s.records ? act('job', { id: 'voices', on: true }) : act('records', { on: true }) }))
-      : app.distance && d.any ? empty('people', `Nothing ${app.distance === 'sight' ? 'in line of sight' : 'from over the horizon'} yet`, null, button('Show All Distances', { onclick: () => { app.distance = null; app.load() } }))
+      : app.distance && d.any ? empty('people', `Nothing ${app.distance === 'sight' ? 'in line of sight' : 'from over the horizon'} yet`, null, button('Show All Distances', { onclick: () => { app.distance = null; begin(); app.load() } }))
       : empty('people', 'Nothing yet', app.s.firstSweep ? 'Recording starts after the first look around.' : 'Voices come and go. Leave the program running and look again later.')]
 }
 /// Like new mail: start with the oldest not heard yet and go on from there.
@@ -72,12 +72,12 @@ async function whereToListen() {
 // MARK: Everything recorded, what was saved, and the bookmarks
 
 const saved = inLibrary => ({
-  topics: ['recordings', 'signals'], load: () => get('recordings', { page: inLibrary ? 'library' : 'recordings', q: app.query, most: app.most ?? 300 }),
+  topics: ['recordings', 'signals'], load: () => get('recordings', { page: inLibrary ? 'library' : 'recordings', q: app.query, ...piece(300) }),
   view: d => {
     const { rows, waiting: n } = still(d.rows)
     return [heading(inLibrary ? 'Library' : 'All recordings', inLibrary ? 'What you want to keep: frequencies you bookmarked, and recordings you saved.' : `Everything recorded, conversations and all the rest. Deleted after ${kept(d.days)} unless you save it.`, null,
         d.count > 0 && h('span.quiet', `${plural(d.count, 'recording', 'recordings')}, ${d.new === 0 ? 'all heard' : `${d.new} not heard yet`}`), waiting(n), playNew(d)),
-      rows.length || d.marked.length ? [d.marked.length > 0 && h('div.rows', h('h2', 'Bookmarked frequencies'), d.marked.map(signalRow)), rows.length > 0 && h('div.rows', d.marked.length > 0 && h('h2', 'Saved recordings'), rows.map(r => recordingRow(r, inLibrary))), more(d.rows.length, d.count)]
+      rows.length || d.marked.length ? [d.marked.length > 0 && h('div.rows', h('h2', 'Bookmarked frequencies'), d.marked.map(signalRow)), newest(d), rows.length > 0 && h('div.rows', d.marked.length > 0 && h('h2', 'Saved recordings'), rows.map(r => recordingRow(r, inLibrary))), more(d)]
         : app.query ? empty('search', `No results for “${app.query}”`) : inLibrary ? empty('library', 'Nothing saved yet', 'Press the books next to a recording to keep it for good, or the bookmark next to a signal to find its frequency again.')
         : empty('recordings', 'Nothing yet', app.s.firstSweep ? 'Recording starts after the first look around.' : 'Leave the program running and look again later.')]
   },

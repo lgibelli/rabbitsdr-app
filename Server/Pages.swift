@@ -93,7 +93,7 @@ extension Job {
             "playing": playing(), "level": m.playing == .live ? ["snr": .number(Double(m.level.snr.rounded())), "open": .bool(m.level.open)] : .null,
             "canGoLive": .bool(m.canGoBackLive), "marks": JSON(marks) { ["name": .text($0.name ?? $0.title), "mhz": .text(megahertz($0.hz)), "hz": .number($0.hz)] }, "spot": JSON(spot), "scansMarks": .bool(m.scansMarks), "onlyMarks": .bool(m.plan.onlyMarks), "allMarks": .number(Double(m.bookmarks.all.count)),
             "records": .bool(m.recordsConversations), "asksToRecord": .bool(!m.isDemo && m.recordingChoice == nil),
-            "asksLive": m.asksLive.map { ["mhz": .text(megahertz($0.hz))] } ?? .null, "backToScanning": JSON(m.backToScanning), "longLive": .text(m.longLive.rawValue), "staysToday": .bool(m.staysLiveToday),
+            "asksLive": m.asksLive.map { ["mhz": .text(megahertz($0.hz))] } ?? .null, "opening": .bool(m.isOpening), "backToScanning": JSON(m.backToScanning), "longLive": .text(m.longLive.rawValue), "staysToday": .bool(m.staysLiveToday),
             "days": .number(Double(m.keepDays)), "error": JSON(m.storageError),
         ]
     }
@@ -287,12 +287,19 @@ extension Job {
          "start": JSON(r.start), "seconds": .number(r.seconds), "snr": .number(Double(Int(r.snr))), "saved": .bool(r.saved), "heard": .bool(r.heard), "words": JSON(r.words.flatMap { $0.text.isEmpty ? nil : $0.text }), "text": r.kind == .chatter ? .null : JSON(r.text?.onOneLine), "blocked": .bool(model.plan.blocks(r.hz)),
          "map": .bool(r.isMap)]
     }
-    func recordings(_ page: String, query: String, distance: Distance?, most: Int) -> JSON {
+    /// So many lines of a list go out at once at most.
+    nonisolated static let longest = 2_000
+    /// A long list comes in pieces, each beginning with the line that the page names, or with the newest. `before` are left out ahead of it.
+    nonisolated static func piece<T: Identifiable>(_ all: [T], from: UUID?, most: Int) -> (rows: ArraySlice<T>, before: JSON) where T.ID == UUID {
+        let at = from.flatMap { id in all.firstIndex { $0.id == id } } ?? 0
+        return (all[at...].prefix(max(1, min(longest, most))), .number(Double(at)))
+    }
+    func recordings(_ page: String, query: String, distance: Distance?, from: UUID?, most: Int) -> JSON {
         asking(query, distance: distance) {
-            let m = model, all = page == "library" ? m.library : page == "recordings" ? m.everything : m.conversations, marked = page == "library" ? m.bookmarked(.all) : [], unheard = all.filter { !$0.heard }
+            let m = model, all = page == "library" ? m.library : page == "recordings" ? m.everything : m.conversations, marked = page == "library" ? m.bookmarked(.all) : [], unheard = all.filter { !$0.heard }, part = Self.piece(all, from: from, most: most)
             // Like new mail: the oldest not heard yet comes first.
             let sounds = all.filter { $0.kind != .picture }, first = sounds.last { !$0.heard } ?? sounds.last
-            return ["count": .number(Double(all.count)), "new": .number(Double(unheard.count)), "first": JSON(first?.id.uuidString), "firstIsNew": .bool(first?.heard == false), "marked": JSON(marked, signal), "rows": JSON(all.prefix(most), recording),
+            return ["count": .number(Double(all.count)), "new": .number(Double(unheard.count)), "first": JSON(first?.id.uuidString), "firstIsNew": .bool(first?.heard == false), "marked": JSON(marked, signal), "before": part.before, "rows": JSON(part.rows, recording),
                     "any": .bool(!m.chatter.isEmpty), "days": .number(Double(m.keepDays)), "plan": plan(), "counts": peopleCounts()]
         }
     }
@@ -326,14 +333,15 @@ extension Job {
     /// With thousands of messages the map takes a while to work out, so that happens away from the main thread.
     func messages(_ q: [String: String]) -> () -> JSON {
         let m = model, all = m.messages, counts = ["mesh": m.messages.count { $0.kind == .mesh }, "signals": m.listed(Choice(subject: .data)).count, "acars": m.messages.count { $0.kind == .acars }, "navtex": m.messages.count { $0.kind == .navtex }]
-        let kind = q["kind"].flatMap(Message.Kind.init), band = q["band"] ?? "", only = q["only"] ?? "", most = min(2_000, max(1, Int(q["most"] ?? "") ?? 200))
+        // A kind that doesn't exist has no messages, rather than those of all kinds.
+        let named = q["kind"], kind = named.flatMap(Message.Kind.init), band = q["band"] ?? "", only = q["only"] ?? "", most = Int(q["most"] ?? "") ?? 200, from = q["from"].flatMap(UUID.init)
         let start = ["quarter": 900.0, "hour": 3_600, "day": 86_400, "week": 7 * 86_400][q["span"] ?? ""].map { Date(timeIntervalSinceNow: -$0) } ?? .distantPast
         return { [self] in
             func name(_ m: Message) -> String { m.isBulletin || m.kind == .mesh ? m.kind.rawValue : BandPlan.band(at: m.hz)?.name ?? "" }
             func takesPart(_ c: String, _ m: Message) -> Bool { m.from == c || m.thing == c || m.exchange?.from == c || m.exchange?.to == c }
-            let recent = all.filter { $0.time >= start && (kind == nil || $0.kind == kind) }, names = recent.map(name)
+            let recent = all.filter { $0.time >= start && (named == nil || $0.kind == kind) }, names = recent.map(name)
             var list = band.isEmpty ? recent : zip(recent, names).filter { $0.1 == band }.map(\.0)
-            var out: [(String, JSON)] = [("count", .number(Double(list.count))), ("whole", .number(Double(all.count))), ("latest", JSON(all.first?.time)), ("counts", .object(counts.map { ($0.key, .number(Double($0.value))) }.sorted { $0.0 < $1.0 }))]
+            var out: [(String, JSON)] = [("whole", .number(Double(all.count))), ("latest", JSON(all.first?.time)), ("counts", .object(counts.map { ($0.key, .number(Double($0.value))) }.sorted { $0.0 < $1.0 }))]
             if q["map"] != nil {
                 let t = Traffic(all, since: start) { band.isEmpty || name($0) == band }
                 out += [("bands", JSON(Set(names).sorted { $0.localizedStandardCompare($1) == .orderedAscending })), ("unplaced", .number(Double(t.unplaced))),
@@ -345,7 +353,8 @@ extension Job {
                         ("flights", JSON(t.flights(list.prefix(60))) { ["id": .text($0.id.uuidString), "from": .text($0.from), "to": JSON($0.to), "text": .text($0.text)] })]
             }
             if !only.isEmpty { list = list.filter { takesPart(only, $0) } }
-            out.append(("rows", JSON(list.prefix(most), message)))
+            let part = Self.piece(list, from: from, most: most)
+            out += [("count", .number(Double(list.count))), ("before", part.before), ("rows", JSON(part.rows, message))]
             return .object(out)
         }
     }
@@ -363,10 +372,10 @@ extension Job {
 
     // MARK: Diary
 
-    func diary(query: String, most: Int) -> JSON {
+    func diary(query: String, from: UUID?, most: Int) -> JSON {
         asking(query) {
-            let list = model.diaryShown
-            return ["count": .number(Double(list.count)), "rows": JSON(list.prefix(most)) { e in
+            let list = model.diaryShown, part = Self.piece(list, from: from, most: most)
+            return ["count": .number(Double(list.count)), "before": part.before, "rows": JSON(part.rows) { e in
                 let from = model.origin(of: e)
                 return ["id": .text(e.id.uuidString), "time": JSON(e.time), "kind": .text(e.kind.rawValue), "text": .text(e.text(from: from)), "details": JSON(e.details(from: from)), "mhz": .text(megahertz(e.hz)), "snr": e.snr.map { $0 == 0 ? .null : .number(Double(Int($0))) } ?? .null, "goal": .text(e.kind.goal), "job": .text(e.job.key), "jobTitle": .text(e.job.rawValue),
                         "links": model.isDemo ? .null : JSON(e.links) { ["name": .text($0.name), "url": .text($0.url.absoluteString)] }]

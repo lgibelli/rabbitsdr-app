@@ -775,7 +775,7 @@ final class AppModel {
     /// Counts what was asked for, because a long recording takes a moment to open and somebody may want something else by then.
     @ObservationIgnored private var opening = 0 { didSet { isOpening = false } }
     /// While it opens, what played before goes on, and its end mustn't get in the way of what was asked for.
-    @ObservationIgnored private var isOpening = false
+    @ObservationIgnored private(set) var isOpening = false
     @ObservationIgnored private var endedMeanwhile = false
     func play(_ r: Recording, all: Bool = false) {
         guard r.kind != .picture else { return }
