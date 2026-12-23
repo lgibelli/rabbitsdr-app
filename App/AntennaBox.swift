@@ -54,19 +54,6 @@ struct AntennaBox: View {
     }
 }
 
-extension AppModel {
-    /// For the page open; for a page of everything, a middle for all that is switched on.
-    var antennaAdvice: AntennaAdvice {
-        if let s = subject, var a = Antenna.advice(for: s) {
-            if s == .satellites || s == .images, let p = nextPass {
-                a.why += p.rises <= Date() ? " A pass is on now." : " Next pass at \(moment(p.rises)), \(p.satellite)."
-            }
-            return a
-        }
-        return Antenna.compromise(for: Subject.allCases.filter { s in s.turnable.map { state($0) == .on } ?? false })
-    }
-}
-
 /// The antenna as the advice says to set it up: standing, lying flat in a V seen from above, or a wire from a window.
 struct AntennaPicture: View {
     let stance: AntennaAdvice.Stance

@@ -211,15 +211,3 @@ private struct SensorRow: View {
         .accessibilityElement(children: .contain)
     }
 }
-
-extension Reading {
-    /// What there is besides the temperature, in one line.
-    var details: String {
-        var parts: [String] = []
-        if let humidity { parts.append("\(humidity) % humidity") }
-        if let channel { parts.append("channel \(channel)") }
-        parts.append("ID \(id)")
-        if batteryLow == true { parts.append("battery low") }
-        return parts.joined(separator: ", ")
-    }
-}

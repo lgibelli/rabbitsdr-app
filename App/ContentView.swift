@@ -513,8 +513,6 @@ struct SignalRow: View {
     @State private var over = false
     @State private var editsName = false
     @State private var name = ""
-    /// It says its name, but nobody knows where it stands.
-    private var isLost: Bool { signal.category == .beacon && signal.mode == .am && signal.station.map { AircraftBeacons.shared.find($0, hz: signal.hz).isEmpty } == true }
 
     @Environment(\.isNarrow) private var isNarrow
 
@@ -528,9 +526,9 @@ struct SignalRow: View {
                         .foregroundStyle(s.category.color).frame(width: 26)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(megahertz(s.hz)).font(.title3.weight(.semibold)).monospacedDigit().lineLimit(1)
-                        Text(title(s, mark?.name))
+                        Text(model.title(of: s))
                             .font(.callout).foregroundStyle(s.station != nil && s.mode == .wfm ? .primary : .secondary).lineLimit(1)
-                            .help(isLost ? "\(s.station!) isn’t in OurAirports’ list of aircraft beacons on this frequency, so it can’t be put on the map. It may be new, or have a new name." : "")
+                            .help(s.isLost ? "\(s.station!) isn’t in OurAirports’ list of aircraft beacons on this frequency, so it can’t be put on the map. It may be new, or have a new name." : "")
                         if isNarrow { says(s) }
                     }
                     .layoutPriority(1)
@@ -596,23 +594,6 @@ struct SignalRow: View {
         } message: { Text("\(megahertz(s.hz)) is listed first, under this name.") }
     }
 
-    private func title(_ s: Signal, _ given: String?) -> String {
-        let name: String
-        if model.isAirport(s) { name = "\(s.title), airport information" }
-        else if s.isDABStation { name = (s.station ?? "Name not read yet") + (s.playable ? "" : s.dabStation?.plus == false ? ", old DAB, can’t be played" : ", not known yet how it’s sent") }
-        else if let t = s.station {
-            if s.mode == .wfm { name = t }
-            else if s.band == Detector.dabBand { name = "\(s.name): \(t)" }
-            else if s.name.components(separatedBy: ", ").contains(t) { name = s.name }
-            else { name = "\(s.name), identifies as \(t)" + (isLost ? ", place unknown" : "") }
-        }
-        else if s.own == true { name = s.title }
-        else if s.bare { name = "\(s.title): carrier only, probably interference" }
-        else if s.band == Detector.dabBand { name = "\(s.title), digital radio" + (model.receiver == .rtlsdr ? "" : ", too wide for this receiver") }
-        else if !s.playable { name = "\(s.title), too wide for this receiver to play" }
-        else { name = s.mode == .wfm ? s.name : "\(s.title), \(s.modeTitle)" }
-        return (given.map { "\($0), " } ?? "") + name
-    }
     /// What it said last, as text.
     @ViewBuilder private func says(_ s: Signal) -> some View {
         if let text = s.text {

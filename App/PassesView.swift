@@ -63,9 +63,3 @@ struct MissedPass: View {
         }
     }
 }
-
-extension Pass {
-    /// With the day, unless it's today.
-    var begins: String { Calendar.current.isDateInToday(rises) ? moment(rises) : rises.formatted(.dateTime.weekday().hour().minute()) }
-}
-func moment(_ d: Date) -> String { d.formatted(.dateTime.hour().minute()) }

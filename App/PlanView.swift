@@ -114,21 +114,4 @@ extension Job {
         case .masts: pair(0x6E5BBF, 0x9583E0)
         }
     }
-    /// For the middle of a sentence.
-    var noun: String { self == .stations ? "radio stations and other recordings" : self == .pictures ? "satellites" : rawValue.lowercased() }
-    /// What it's for, in one sentence.
-    var about: String {
-        switch self {
-        case .sweep: "A look at everything, a fifth of a second at each place"
-        case .voices: "Records when somebody talks"
-        case .messages: "FT8, JS8, WSPR, PSK31, RTTY, Olivia, MFSK, THOR, DominoEX, FSQ, MT63, Throb, packet radio, teletype. Stations on FT8 and JS8 take turns of 15 seconds."
-        case .beacons: "Their names, the clocks, and the 18 world beacons every 40 minutes"
-        case .stations: "The names of FM stations, and 12 seconds of the others to play"
-        case .pictures: "Weather satellites, when they pass" + (WeatherMaps.timetable == nil ? "" : ", and a weather map four times a day")
-        case .sensors: "Thermometers, tyres and remotes at 433.92, 868.3 and 315 MHz, a minute at a time"
-        case .planes: "At 1090 MHz, twelve seconds at a time"
-        case .ships: "At 162 MHz, twenty seconds at a time"
-        case .masts: "What they send between 700 and 1500 MHz, about 40 seconds once an hour"
-        }
-    }
 }
