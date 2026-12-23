@@ -66,12 +66,12 @@ final class KeepingTests: XCTestCase {
         var said: [String] = []
         s.onError = { said.append($0) }
         let sound = [Int16](repeating: 0, count: 24_000)
-        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: sounds.path)
-        try XCTSkipIf(FileManager.default.isWritableFile(atPath: sounds.path), "Windows, and the administrator of a Linux system, may write there all the same")
+        // Nothing can be written into a folder that is none, on any system and whoever asks.
+        try FileManager.default.removeItem(at: sounds); try Data().write(to: sounds)
         for _ in 0..<3 { s.add(recording(0), samples: sound) }
         s.wait()
         XCTAssertEqual(said.count, 1); XCTAssertTrue(s.recordings.isEmpty)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: sounds.path)
+        try FileManager.default.removeItem(at: sounds); try FileManager.default.createDirectory(at: sounds, withIntermediateDirectories: true)
         s.add(recording(0), samples: sound); s.wait()
         XCTAssertEqual(s.recordings.count, 1); XCTAssertEqual(said.count, 1)
     }
