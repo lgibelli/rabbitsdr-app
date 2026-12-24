@@ -113,11 +113,15 @@ Only one program can use the receiver at a time, so close other radio apps first
 
 | Receiver | Works? |
 | --- | --- |
-| Airspy HF+ | Yes. The app was made with one. |
-| Airspy HF+ Discovery | It should, because it uses the same driver library, but nobody has tried it. [Tell us](https://github.com/lgibelli/rabbitsdr-app/issues) if you do. |
+| Airspy HF+ Discovery | Yes. The app was made with one. |
+| The older Airspy HF+, with two antenna sockets | It should, because it uses the same driver library, but nobody has tried it. [Tell us](https://github.com/lgibelli/rabbitsdr-app/issues) if you do. |
 | Airspy R2, Airspy Mini | No |
 | RTL-SDR Blog V3 | Yes, since December 2026. It was tried with one. |
 | Other RTL-SDR dongles | Those with an R820T or R820T2 tuner should work. Other tuners, and the V4, don't. Short wave needs a dongle made for it, such as the V3. |
+
+Where to get one: the V3 on [rtl-sdr.com](https://www.rtl-sdr.com/buy-rtl-sdr-dvb-t-dongles/), for about $35, and the HF+ Discovery, the HF+ that is sold today, from the [dealers](https://airspy.com/purchase/) of [Airspy](https://airspy.com/airspy-hf-discovery/), for about $170 (December 2026, without antenna, shipping and tax).
+
+Support for more receivers is on its way. If yours isn't here, [open an issue](https://github.com/lgibelli/rabbitsdr-app/issues/new?title=Support%20for%20another%20receiver%3A%20) and tell us which one it is.
 
 What an RTL-SDR changes:
 
