@@ -4,6 +4,7 @@
 
 - The privacy policy can be opened from the app: in the Help menu, in About and in Settings under Online.
 - RabbitSDR Help in the Help menu opens the support page. It only said that there was no help.
+- Without a receiver, “Plug in your Airspy HF+ or RTL-SDR” and Try the demo stand in the middle of the window. They were stuck in its upper left corner.
 
 ## [0.2.1] - 2026-12-23
 

@@ -85,7 +85,7 @@ struct ContentView: View {
         // MeshCore has a radio of its own. What the page says about the rest is up to it.
         case .subject(.data): SubjectPage(subject: .data)
         case .subject(.satellites): SubjectPage(subject: .satellites)
-        case _ where !model.running && model.signals.isEmpty: Welcome()
+        case _ where !model.running && model.signals.isEmpty: Welcome().frame(maxWidth: .infinity, maxHeight: .infinity)
         case .now: NowPage()
         case .subject(let s): SubjectPage(subject: s)
         case .bookmarks: BookmarksPage()
