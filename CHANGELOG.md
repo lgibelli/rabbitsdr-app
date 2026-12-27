@@ -5,7 +5,7 @@
 - The privacy policy can be opened from the app: in the Help menu, in About and in Settings under Online.
 - RabbitSDR Help in the Help menu opens the support page. It only said that there was no help.
 - Without a receiver, “Plug in your Airspy HF+ or RTL-SDR” and Try the demo stand in the middle of the window. They were stuck in its upper left corner.
-- The app can hand the receiver to a decoder of your own, a program that you install and start yourself on the same Mac. It sends that program what the receiver hears around one frequency and shows what it answers: texts, or packets of MeshCore, whose stations then appear on the map. You set it up in Settings under Receiver and switch it on under Messages and data, MeshCore. The app never fetches or starts a program. How they talk is in docs/outside-decoders.md. Tried with made-up decoders so far.
+- The app can hand the receiver to a decoder of your own, a program that you install and start yourself on the same Mac. It sends that program what the receiver hears around one frequency and shows what it answers: texts, or packets of MeshCore, whose stations then appear on the map. You set it up in Settings under Receiver and switch it on under Messages and data, MeshCore. The app never fetches or starts a program. How they talk is in docs/outside-decoders.md. Tried with an RTL-SDR and the small example on that page, but not yet with a decoder for MeshCore.
 
 ## [0.2.1] - 2026-12-23
 

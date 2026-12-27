@@ -85,7 +85,7 @@ private struct ReceiverSettings: View {
             }
             DecoderSettings()
         }
-        .settingsPane(height: 640)
+        .settingsPane(height: 720)
     }
 }
 

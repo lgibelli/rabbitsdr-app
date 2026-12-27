@@ -10,8 +10,10 @@ final class Handover {
     private(set) var name: String?
     /// What it said last was wrong.
     private(set) var trouble: String?
-    /// Since it was switched on.
-    private(set) var packets: (count: Int, last: Date?) = (0, nil)
+    /// What it answered since it was switched on: packets and texts.
+    private(set) var answers: (count: Int, last: Date?) = (0, nil)
+    /// Whether any of them was a text, because those are on another page.
+    private(set) var hasTexts = false
 
     private static let key = "outsideDecoder"
     var decoder = UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(OutsideDecoder.self, from: $0) } ?? OutsideDecoder() {
@@ -19,7 +21,7 @@ final class Handover {
     }
     /// Always begins switched off, because nothing else is received meanwhile.
     var isOn = false {
-        didSet { if isOn != oldValue { packets = (0, nil); begin() } }
+        didSet { if isOn != oldValue { answers = (0, nil); hasTexts = false; begin() } }
     }
     /// Whatever an earlier connection still says doesn't count any more: it may be about another frequency.
     @ObservationIgnored private(set) var session = 0
@@ -37,10 +39,10 @@ final class Handover {
         case .said(.hello(let n)): name = n
         case .said(.trouble(let t)): trouble = t
         case .said(.text(let t, let from, let snr)):
-            packets = (packets.count + 1, now)
+            answers = (answers.count + 1, now); hasTexts = true
             message(Message(time: now, hz: decoder.hz, kind: .outside, from: from, text: t, snr: snr))
         case .said(.packet(let b, let snr, let rssi)):
-            packets = (packets.count + 1, now)
+            answers = (answers.count + 1, now)
             guard var s = MeshCore.Packet(b)?.station else { return }
             (s.heard, s.snr, s.rssi) = (now, snr, rssi)
             station(s)

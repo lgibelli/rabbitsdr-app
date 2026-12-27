@@ -162,7 +162,7 @@ private struct DecoderBar: View {
         case .off, .calling: return "Calling your decoder at port \(handover.decoder.port)…"
         case .lost(let why): return "\(why) The app tries again every two seconds."
         case .connected:
-            let heard = handover.packets.last.map { "\(handover.packets.count) \(handover.packets.count == 1 ? "packet" : "packets") read, the last one \(ago($0))." } ?? "It has read nothing yet."
+            let n = handover.answers.count, heard = handover.answers.last.map { "It has answered \(n == 1 ? "once" : "\(n) times"), last \(ago($0))." + (handover.hasTexts ? " Its texts are under Messages." : "") } ?? "It hasn’t read anything yet."
             return "\(handover.name.map { "“\($0)”" } ?? "Your decoder") gets what is received at \(hz). Meanwhile nothing else is received. \(heard)\(trouble)"
         }
     }

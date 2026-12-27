@@ -361,7 +361,7 @@ struct Reply {
         XCTAssertEqual(s.name, node.name); XCTAssertEqual(s.heard, t); XCTAssertEqual(s.snr, -3.5); XCTAssertNil(s.rssi)
         var damaged = packet; damaged[damaged.count - 1] ^= 1
         h.received(.said(.packet(damaged, snr: nil, rssi: nil)), session: 1, at: t)
-        XCTAssertEqual(stations.count, 1, "the signature doesn't fit"); XCTAssertEqual(h.packets.count, 2)
+        XCTAssertEqual(stations.count, 1, "the signature doesn't fit"); XCTAssertEqual(h.answers.count, 2); XCTAssertFalse(h.hasTexts)
         h.received(.said(.text("CQ", from: "Q1ABC", snr: 4)), session: 1, at: t)
         XCTAssertEqual(messages.first?.kind, .outside); XCTAssertEqual(messages.first?.line, "Q1ABC: CQ"); XCTAssertEqual(messages.first?.hz, h.decoder.hz)
         // Another frequency: what the connection before still says would be shown at the wrong one.
