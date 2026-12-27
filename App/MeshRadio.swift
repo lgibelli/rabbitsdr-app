@@ -81,6 +81,8 @@ final class MeshRadio {
         case .packet: packets = (packets.count + 1, Date())
         }
     }
+    /// Heard by a decoder of somebody's own, without a MeshCore radio.
+    func heard(_ s: MeshCore.Station) { if !isDemo { learn(s) } }
     private func learn(_ s: MeshCore.Station) {
         var new = s
         if let i = stations.firstIndex(where: { $0.id == s.id }) { new = stations.remove(at: i); new.learn(s) }

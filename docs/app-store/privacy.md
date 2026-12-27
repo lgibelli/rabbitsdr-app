@@ -14,6 +14,8 @@ Everything the app receives stays on your Mac: recordings, the diary, transcript
 
 Transcripts are made by the speech recogniser of macOS, on your Mac.
 
+If you run a decoder of your own on the same Mac and hand the receiver to it, the app sends that program what the receiver hears around one frequency. That connection never leaves your Mac. What the program does with it is up to the program, not to RabbitSDR. This is off each time the app starts.
+
 ### When the app goes online
 
 - **Map pictures.** While a map is open, the app loads its pictures from OpenStreetMap. Their servers see your internet address and which part of the map you look at, as with any website. See the [OpenStreetMap privacy policy](https://osmfoundation.org/wiki/Privacy_Policy).

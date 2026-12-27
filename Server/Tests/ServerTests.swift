@@ -342,6 +342,32 @@ struct Reply {
         XCTAssertThrowsError(try FolderLock(Folders.data.appending(path: "not there"), patience: 0)) { XCTAssertNotEqual($0 as? FolderLock.Failure, .taken) }
     }
 
+    // MARK: A decoder outside the app
+
+    func testWhatAnOutsideDecoderReadsIsShown() throws {
+        let h = Handover(), t = Date(timeIntervalSince1970: 1_780_000_000), node = DemoMesh.nodes.first { $0.place != nil }!
+        var stations: [MeshCore.Station] = [], messages: [Message] = [], changes = 0
+        h.station = { stations.append($0) }; h.message = { messages.append($0) }; h.changed = { changes += 1 }
+        h.received(.said(.text("too early", from: nil, snr: nil)), at: t)
+        XCTAssertEqual(messages.count, 0, "it's switched off")
+        h.isOn = true
+        XCTAssertEqual(h.state, .calling); XCTAssertEqual(changes, 1)
+        h.received(.lost(.nobody(8_690)), at: t); XCTAssertEqual(h.state, .lost("Nothing answers at port 8690. Is the decoder running?"))
+        h.received(.connected, at: t); h.received(.said(.hello("Made up")), at: t)
+        XCTAssertEqual(h.state, .connected); XCTAssertEqual(h.name, "Made up")
+        let packet = DemoMesh.announcement(node, at: t)
+        h.received(.said(.packet(packet, snr: -3.5, rssi: nil)), at: t)
+        let s = try XCTUnwrap(stations.first)
+        XCTAssertEqual(s.name, node.name); XCTAssertEqual(s.heard, t); XCTAssertEqual(s.snr, -3.5); XCTAssertNil(s.rssi)
+        var damaged = packet; damaged[damaged.count - 1] ^= 1
+        h.received(.said(.packet(damaged, snr: nil, rssi: nil)), at: t)
+        XCTAssertEqual(stations.count, 1, "the signature doesn't fit"); XCTAssertEqual(h.packets.count, 2)
+        h.received(.said(.text("CQ", from: "Q1ABC", snr: 4)), at: t)
+        XCTAssertEqual(messages.first?.kind, .outside); XCTAssertEqual(messages.first?.line, "Q1ABC: CQ"); XCTAssertEqual(messages.first?.hz, h.decoder.hz)
+        h.isOn = false
+        XCTAssertEqual(h.state, .off); XCTAssertEqual(changes, 2)
+    }
+
     // MARK: Text from the air
 
     func testNamesFromTheAirStayText() async throws {

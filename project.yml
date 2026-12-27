@@ -48,7 +48,7 @@ targets:
         com.apple.security.app-sandbox: true
         com.apple.security.device.usb: true
         com.apple.security.device.serial: true          # a MeshCore radio
-        com.apple.security.network.client: true         # map tiles and fresh lists
+        com.apple.security.network.client: true         # map tiles, fresh lists, and a decoder of your own on this Mac
     info:
       path: App/Info.plist
       properties:

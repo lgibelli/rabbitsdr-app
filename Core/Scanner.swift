@@ -24,6 +24,8 @@ final class Scanner {
         case patrolling(Double), following(Double, Int), decoding(Double, Reading)
         /// A short turn for sensors, planes or ships, before it goes on to something else.
         case turn(Job)
+        /// A decoder outside the app gets what is received here.
+        case outside(Double)
     }
     struct Callbacks {
         var activity: (Activity, _ firstSweep: Double?) -> Void = { _, _ in }
@@ -39,6 +41,7 @@ final class Scanner {
         var crafts: ([Craft]) -> Void = { _ in }
         /// What phone masts send, one range after the other as each is measured.
         var masts: (Masts.Sweep) -> Void = { _ in }
+        var outside: (OutsideDecoder.Event) -> Void = { _ in }
     }
 
     static let step = 2 * Detector.usable
@@ -63,7 +66,7 @@ final class Scanner {
     private var targetChanged = false
     // A changed schedule also interrupts a long conversation or decode.
     private var scheduleChanged = false
-    private var isPaused = false, isStopped = false, wantsSensors = false, converted: Double?, one: Homing?, wantsCrafts: Craft.Traffic?
+    private var isPaused = false, isStopped = false, wantsSensors = false, converted: Double?, one: Homing?, wantsCrafts: Craft.Traffic?, wantsOutside: OutsideDecoder?
 
     private var signals: [String: Signal] = [:]
     private var floors: [Double: Float] = [:]
@@ -126,15 +129,19 @@ final class Scanner {
         t.start()
     }
     /// Whoever wants to hear something doesn't want a pause any more.
-    func listen(_ hz: Double, _ mode: Mode, service: UInt32? = nil) { lock.withLock { target = (hz, mode, service); wantsSensors = false; wantsCrafts = nil; targetChanged = true; isPaused = false; lock.signal() } }
+    func listen(_ hz: Double, _ mode: Mode, service: UInt32? = nil) { lock.withLock { target = (hz, mode, service); wantsSensors = false; wantsCrafts = nil; wantsOutside = nil; targetChanged = true; isPaused = false; lock.signal() } }
     func stopListening() { lock.withLock { target = nil; targetChanged = true } }
     /// Stay where the sensors are until told otherwise, and perhaps look for one in particular.
     func listenForSensors(_ on: Bool, converted hz: Double? = nil, for one: Homing? = nil) {
-        lock.withLock { wantsSensors = on; if on { converted = hz }; self.one = one; if on { target = nil; wantsCrafts = nil }; targetChanged = true }
+        lock.withLock { wantsSensors = on; if on { converted = hz }; self.one = one; if on { target = nil; wantsCrafts = nil; wantsOutside = nil }; targetChanged = true }
     }
     /// Stay with the planes or the ships until told otherwise.
     func watch(_ crafts: Craft.Traffic?) {
-        lock.withLock { wantsCrafts = crafts; if crafts != nil { target = nil; wantsSensors = false }; targetChanged = true }
+        lock.withLock { wantsCrafts = crafts; if crafts != nil { target = nil; wantsSensors = false; wantsOutside = nil }; targetChanged = true }
+    }
+    /// Stay at that frequency for a decoder outside the app, until told otherwise.
+    func hand(to d: OutsideDecoder?) {
+        lock.withLock { wantsOutside = d; if d != nil { target = nil; wantsSensors = false; wantsCrafts = nil }; targetChanged = true }
     }
     func pause(_ on: Bool) { lock.withLock { isPaused = on; targetChanged = true; lock.signal() } }
     func stop() { lock.withLock { isStopped = true; lock.signal() }; source.interrupt() }
@@ -142,15 +149,15 @@ final class Scanner {
     /// Nothing here waits for the main thread, so that one may wait.
     func wait(atMost seconds: Double) { if ended.wait(timeout: .now() + seconds) == .success { ended.signal() } }
 
-    private var interrupted: Bool { lock.withLock { isStopped || isPaused || scheduleChanged || wantsSensors || wantsCrafts != nil || target != nil } }
+    private var interrupted: Bool { lock.withLock { isStopped || isPaused || scheduleChanged || wantsSensors || wantsCrafts != nil || wantsOutside != nil || target != nil } }
 
     private func run() {
         var sincePublish = Date.distantPast
         while true {
-            let (stopped, paused, wanted, sensors, crafts) = lock.withLock {
+            let (stopped, paused, wanted, sensors, crafts, outside) = lock.withLock {
                 targetChanged = false
                 scheduleChanged = false
-                return (isStopped, isPaused, target, wantsSensors, wantsCrafts)
+                return (isStopped, isPaused, target, wantsSensors, wantsCrafts, wantsOutside)
             }
             if stopped { mergeFinishedLoops(); return }
             if paused {
@@ -172,6 +179,8 @@ final class Scanner {
                 ok = CraftWatch.run(source, crafts, until: { lock.withLock { targetChanged || isPaused || isStopped } }, tell: callbacks.crafts)
                 // Where this receiver can't go, there is nothing to stay for. If only the tuning failed, it's tried again.
                 if ok, !source.covers(crafts == .planes ? ModeS.hz : CraftWatch.sea) { lock.withLock { if !targetChanged, !isStopped { wantsCrafts = nil } } }
+            } else if let outside {
+                ok = handOver(outside)
             } else if swept < windows.count, canSweep {
                 ok = sweepNext()          // the first pass over everything comes before any recording
             } else {
@@ -190,6 +199,33 @@ final class Scanner {
                 return
             }
         }
+    }
+
+    /// False once the receiver is gone. A decoder that isn't there, or that ended, is looked for again every two seconds.
+    private func handOver(_ d: OutsideDecoder) -> Bool {
+        func over() -> Bool { lock.withLock { targetChanged || isPaused || isStopped } }
+        guard source.reaches(d.centre) else { lock.withLock { if !targetChanged { wantsOutside = nil } }; return true }
+        callbacks.activity(.outside(d.hz), nil)
+        source.tune(d.centre)
+        var link: OutsideLink?, tried = Date.distantPast
+        let lost = Lost()
+        defer { link?.close() }
+        while !over() {
+            guard let x = source.read() else { return false }
+            if lost.take() { link = nil }
+            if link == nil, Date().timeIntervalSince(tried) > 2 {
+                tried = Date()
+                link = OutsideLink(d) { [callbacks] e in if case .lost = e { lost.note() }; callbacks.outside(e) }
+            }
+            link?.push(x)
+        }
+        return true
+    }
+    /// Told on the connection's queue and read on the scanner's thread.
+    private final class Lost: @unchecked Sendable {
+        private let lock = NSLock(); private var isLost = false
+        func note() { lock.withLock { isLost = true } }
+        func take() -> Bool { lock.withLock { defer { isLost = false }; return isLost } }
     }
 
     private var digitalOnly: Bool { lock.withLock { prefersDigital } }

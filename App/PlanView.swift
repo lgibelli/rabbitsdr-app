@@ -39,7 +39,7 @@ struct ReceiverBar: View {
 
     var body: some View {
         if model.running, model.canHear(job) {
-            let focus = model.focus
+            let focus = model.isHandedOver ? nil : model.focus
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 10) {
                     Circle().fill(focus == job ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary.opacity(0.6))).frame(width: 8, height: 8).accessibilityHidden(true)
@@ -62,6 +62,7 @@ struct ReceiverBar: View {
     }
     private func text(_ focus: Job?) -> String {
         if model.playing == .live { return "The receiver waits while you listen live." }
+        if model.isHandedOver { return "The receiver works for your own decoder, until you end that on the page MeshCore." }
         let second = model.hasSensorReceiver && [.sensors, .planes, .ships].contains(job)
         if focus == job {
             if second { return "Your RTL-SDR stays with \(job.noun). The Airspy does the rest." }
