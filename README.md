@@ -1,4 +1,6 @@
-# RabbitSDR: automatic Airspy HF+ and RTL-SDR scanner for Mac
+<p align="center"><img src="docs/images/icon.png" width="128" alt="RabbitSDR icon"></p>
+
+<h1 align="center">RabbitSDR: automatic Airspy HF+ and RTL-SDR scanner for Mac</h1>
 
 RabbitSDR is a free, open-source SDR (software-defined radio) app for macOS. Plug in an Airspy HF+ or an RTL-SDR and it scans what the receiver can hear by itself, from short wave to VHF and beyond. It finds the signals, sorts them, records them and puts them on a map. Click one to listen. It is made for short wave listeners, radio amateurs and anyone curious about what is on the air.
 
