@@ -41,7 +41,7 @@ final class Scanner {
         var crafts: ([Craft]) -> Void = { _ in }
         /// What phone masts send, one range after the other as each is measured.
         var masts: (Masts.Sweep) -> Void = { _ in }
-        var outside: (OutsideDecoder.Event) -> Void = { _ in }
+        var outside: (OutsideDecoder.Event, _ session: Int) -> Void = { _, _ in }
     }
 
     static let step = 2 * Detector.usable
@@ -66,7 +66,7 @@ final class Scanner {
     private var targetChanged = false
     // A changed schedule also interrupts a long conversation or decode.
     private var scheduleChanged = false
-    private var isPaused = false, isStopped = false, wantsSensors = false, converted: Double?, one: Homing?, wantsCrafts: Craft.Traffic?, wantsOutside: OutsideDecoder?
+    private var isPaused = false, isStopped = false, wantsSensors = false, converted: Double?, one: Homing?, wantsCrafts: Craft.Traffic?, wantsOutside: (decoder: OutsideDecoder, session: Int)?
 
     private var signals: [String: Signal] = [:]
     private var floors: [Double: Float] = [:]
@@ -130,7 +130,8 @@ final class Scanner {
     }
     /// Whoever wants to hear something doesn't want a pause any more.
     func listen(_ hz: Double, _ mode: Mode, service: UInt32? = nil) { lock.withLock { target = (hz, mode, service); wantsSensors = false; wantsCrafts = nil; wantsOutside = nil; targetChanged = true; isPaused = false; lock.signal() } }
-    func stopListening() { lock.withLock { target = nil; targetChanged = true } }
+    /// Also called when a recording begins to play. Then nobody was listening live, and whatever goes on isn't interrupted.
+    func stopListening() { lock.withLock { if target != nil { target = nil; targetChanged = true } } }
     /// Stay where the sensors are until told otherwise, and perhaps look for one in particular.
     func listenForSensors(_ on: Bool, converted hz: Double? = nil, for one: Homing? = nil) {
         lock.withLock { wantsSensors = on; if on { converted = hz }; self.one = one; if on { target = nil; wantsCrafts = nil; wantsOutside = nil }; targetChanged = true }
@@ -140,8 +141,9 @@ final class Scanner {
         lock.withLock { wantsCrafts = crafts; if crafts != nil { target = nil; wantsSensors = false; wantsOutside = nil }; targetChanged = true }
     }
     /// Stay at that frequency for a decoder outside the app, until told otherwise.
-    func hand(to d: OutsideDecoder?) {
-        lock.withLock { wantsOutside = d; if d != nil { target = nil; wantsSensors = false; wantsCrafts = nil }; targetChanged = true }
+    /// What comes of it is told together with `session`.
+    func hand(to d: OutsideDecoder?, session: Int = 0) {
+        lock.withLock { wantsOutside = d.map { ($0, session) }; if d != nil { target = nil; wantsSensors = false; wantsCrafts = nil }; targetChanged = true }
     }
     func pause(_ on: Bool) { lock.withLock { isPaused = on; targetChanged = true; lock.signal() } }
     func stop() { lock.withLock { isStopped = true; lock.signal() }; source.interrupt() }
@@ -180,7 +182,7 @@ final class Scanner {
                 // Where this receiver can't go, there is nothing to stay for. If only the tuning failed, it's tried again.
                 if ok, !source.covers(crafts == .planes ? ModeS.hz : CraftWatch.sea) { lock.withLock { if !targetChanged, !isStopped { wantsCrafts = nil } } }
             } else if let outside {
-                ok = handOver(outside)
+                ok = handOver(outside.decoder, outside.session)
             } else if swept < windows.count, canSweep {
                 ok = sweepNext()          // the first pass over everything comes before any recording
             } else {
@@ -202,9 +204,9 @@ final class Scanner {
     }
 
     /// False once the receiver is gone. A decoder that isn't there, or that ended, is looked for again every two seconds.
-    private func handOver(_ d: OutsideDecoder) -> Bool {
+    private func handOver(_ d: OutsideDecoder, _ session: Int) -> Bool {
         func over() -> Bool { lock.withLock { targetChanged || isPaused || isStopped } }
-        guard source.reaches(d.centre) else { lock.withLock { if !targetChanged { wantsOutside = nil } }; return true }
+        guard d.isReached(source.covers) else { lock.withLock { if !targetChanged { wantsOutside = nil } }; return true }
         callbacks.activity(.outside(d.hz), nil)
         source.tune(d.centre)
         var link: OutsideLink?, tried = Date.distantPast
@@ -215,7 +217,7 @@ final class Scanner {
             if lost.take() { link = nil }
             if link == nil, Date().timeIntervalSince(tried) > 2 {
                 tried = Date()
-                link = OutsideLink(d) { [callbacks] e in if case .lost = e { lost.note() }; callbacks.outside(e) }
+                link = OutsideLink(d) { [callbacks] e in if case .lost = e { lost.note() }; callbacks.outside(e, session) }
             }
             link?.push(x)
         }
@@ -681,7 +683,7 @@ final class Scanner {
 
     /// A pass can't be had later. Looking at another page in the meantime doesn't end it, only somebody who needs the receiver
     /// does, or who doesn't want pictures.
-    private var wantsPassNow: Bool { lock.withLock { wantsSatellites && !isStopped && !isPaused && !wantsSensors && wantsCrafts == nil && target == nil && jobs.contains(.pictures) } }
+    private var wantsPassNow: Bool { lock.withLock { wantsSatellites && !isStopped && !isPaused && !wantsSensors && wantsCrafts == nil && wantsOutside == nil && target == nil && jobs.contains(.pictures) } }
 
     /// Stays until the satellite has set, and leaves with a picture.
     private func satelliteVisit(_ hz: Double) -> Bool {
@@ -713,7 +715,7 @@ final class Scanner {
     func watchMaps(_ on: Bool) { lock.withLock { wantsMaps = on } }
     /// A map takes up to twenty minutes. Looking at another page in the meantime doesn't end it, only somebody who needs the
     /// receiver does, or who doesn't want pictures.
-    private var wantsMapNow: Bool { lock.withLock { wantsMaps && !isStopped && !isPaused && !wantsSensors && wantsCrafts == nil && target == nil && jobs.contains(.pictures) } }
+    private var wantsMapNow: Bool { lock.withLock { wantsMaps && !isStopped && !isPaused && !wantsSensors && wantsCrafts == nil && wantsOutside == nil && target == nil && jobs.contains(.pictures) } }
 
     /// Four times a day the German weather service sends a map of the weather as it is, at fixed times. If one is due, it's received.
     private func mapLook() -> Bool {

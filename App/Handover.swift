@@ -15,19 +15,22 @@ final class Handover {
 
     private static let key = "outsideDecoder"
     var decoder = UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(OutsideDecoder.self, from: $0) } ?? OutsideDecoder() {
-        didSet { if decoder != oldValue { UserDefaults.standard.set(try? JSONEncoder().encode(decoder), forKey: Self.key); changed() } }
+        didSet { if decoder != oldValue { UserDefaults.standard.set(try? JSONEncoder().encode(decoder), forKey: Self.key); begin() } }
     }
     /// Always begins switched off, because nothing else is received meanwhile.
     var isOn = false {
-        didSet { if isOn != oldValue { state = isOn ? .calling : .off; name = nil; trouble = nil; packets = (0, nil); changed() } }
+        didSet { if isOn != oldValue { packets = (0, nil); begin() } }
     }
+    /// Whatever an earlier connection still says doesn't count any more: it may be about another frequency.
+    @ObservationIgnored private(set) var session = 0
+    private func begin() { session += 1; state = isOn ? .calling : .off; name = nil; trouble = nil; changed() }
 
     @ObservationIgnored var changed: () -> Void = {}
     @ObservationIgnored var station: (MeshCore.Station) -> Void = { _ in }
     @ObservationIgnored var message: (Message) -> Void = { _ in }
 
-    func received(_ e: OutsideDecoder.Event, at now: Date = Date()) {
-        guard isOn else { return }
+    func received(_ e: OutsideDecoder.Event, session: Int, at now: Date = Date()) {
+        guard isOn, session == self.session else { return }
         switch e {
         case .connected: state = .connected; trouble = nil
         case .lost(let p): state = .lost(p.errorDescription ?? ""); name = nil

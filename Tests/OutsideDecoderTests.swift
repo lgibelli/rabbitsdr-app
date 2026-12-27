@@ -22,6 +22,10 @@ final class OutsideDecoderTests: XCTestCase {
             XCTAssertGreaterThan(side, w / 2, "clear of the middle"); XCTAssertLessThanOrEqual(side + w / 2, Detector.usable, "within what is received well")
             XCTAssertEqual(Rate.block % d.factor, 0)
         }
+        // At the edge of what a receiver covers, the page and the scanner have to agree.
+        let edge = OutsideDecoder(hz: 30_900_000)
+        XCTAssertTrue(AirspySource.covers(edge.hz)); XCTAssertFalse(edge.isReached(AirspySource.covers))
+        XCTAssertTrue(OutsideDecoder().isReached(Receiver.rtlsdr.covers)); XCTAssertFalse(OutsideDecoder().isReached(Receiver.airspy.covers))
     }
 
     func testTheSignalArrivesInTheMiddleAndItsNeighbourDoesnt() {
@@ -84,7 +88,9 @@ final class OutsideDecoderTests: XCTestCase {
             withUnsafeMutablePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { _ = settle(f, $0, n); _ = listen(f, 1); _ = getsockname(f, $0, &n) } }
             port = UInt16(bigEndian: a.sin_port)
         }
-        func take() { other = accept(listener, nil, nil) }
+        /// Nothing here waits for ever.
+        private func hurry(_ f: Int32) { var t = timeval(tv_sec: 10, tv_usec: 0); setsockopt(f, SOL_SOCKET, SO_RCVTIMEO, &t, socklen_t(MemoryLayout<timeval>.size)) }
+        func take() { hurry(listener); other = accept(listener, nil, nil); XCTAssertGreaterThanOrEqual(other, 0, "nobody came"); if other >= 0 { hurry(other) } }
         func say(_ s: String) { _ = Array(s.utf8).withUnsafeBytes { write(other, $0.baseAddress, $0.count) } }
         func hear(_ n: Int) -> Data {
             var out = Data(), b = [UInt8](repeating: 0, count: 65_536)
@@ -126,8 +132,8 @@ final class OutsideDecoderTests: XCTestCase {
         var isBack = false      // on the scanner's thread, like all of its activity
         let scanner = Scanner(source: DemoSource(), loops: LoopStore(folder: folder), skipFirstSweep: true, callbacks: .init(
             activity: { a, _ in if case .outside(let hz) = a { XCTAssertEqual(hz, 14_100_000); XCTAssertFalse(isBack); there.fulfill() } else if a != .idle { isBack = true; back.fulfill() } },
-            outside: { if case .said(.text("CQ", from: nil, snr: nil)) = $0 { read.fulfill() } }))
-        scanner.hand(to: d)
+            outside: { if case .said(.text("CQ", from: nil, snr: nil)) = $0 { XCTAssertEqual($1, 7); read.fulfill() } }))
+        scanner.hand(to: d, session: 7)
         scanner.start()
         defer { scanner.stop() }
         tool.take()
@@ -135,6 +141,8 @@ final class OutsideDecoderTests: XCTestCase {
         XCTAssertEqual(tool.hear(8 * 4_800).count, 8 * 4_800, "a tenth of a second at 48 kHz")
         tool.say("{\"text\":\"CQ\"}\n")
         wait(for: [there, read], timeout: 10)
+        scanner.stopListening()     // as when a recording begins to play
+        XCTAssertEqual(tool.hear(8 * 48_000).count, 8 * 48_000, "it goes on for another second")
         scanner.hand(to: nil)
         wait(for: [back], timeout: 10)
         XCTAssertLessThan(tool.hear(1 << 24).count, 1 << 24, "it hangs up")
