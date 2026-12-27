@@ -118,7 +118,7 @@ Data not collected. OpenStreetMap, which serves the map pictures, sees the Mac's
 >
 > The privacy policy is in the Help menu, in About RabbitSDR and in Settings under Online.
 >
-> The USB entitlement is for the receiver. The serial entitlement is for a MeshCore radio, which some people connect by USB beside it. The app opens no serial port until the user chooses one. The network entitlement is for map pictures from OpenStreetMap, for lists of satellite orbits and beacons from rabbitsdr.com, or, when that doesn't answer, orbits from celestrak.org, and, when the user turns it on, for the type, route and photo of a plane from adsbdb.com, adsb.lol and Planespotters.net. A town typed in Settings is found with MapKit.
+> The USB entitlement is for the receiver. The serial entitlement is for a MeshCore radio, which some people connect by USB beside it. The app opens no serial port until the user chooses one. The network entitlement is for map pictures from OpenStreetMap, for lists of satellite orbits and beacons from rabbitsdr.com, or, when that doesn't answer, orbits from celestrak.org, and, when the user turns it on, for the type, route and photo of a plane from adsbdb.com, adsb.lol and Planespotters.net. A town typed in Settings is found with MapKit. The user can also hand the receiver to a decoder that they installed and started themselves on the same Mac: the app then connects to a port of 127.0.0.1, sends radio samples and reads text. This is optional and off at every start. The app doesn’t download, install or start any program, and everything else works without one.
 
 ## Screenshots
 

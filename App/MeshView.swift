@@ -20,6 +20,7 @@ struct MeshPage: View {
         VStack(spacing: 0) {
             // The time since the last packet goes on also when nothing arrives.
             TimelineView(.periodic(from: .now, by: 5)) { _ in bar }
+            if !model.isDemo { Divider(); TimelineView(.periodic(from: .now, by: 5)) { _ in DecoderBar() } }
             Divider()
             if stations.isEmpty && messages.isEmpty { empty.frame(maxWidth: .infinity, maxHeight: .infinity) } else {
                 VSplitView {
@@ -70,7 +71,7 @@ struct MeshPage: View {
         if mesh.state != .none, mesh.state != .listening {
             // What is wrong, and what helps, is on the line above.
             ContentUnavailableView(mesh.state == .connecting ? "One moment" : "Waiting for the radio", systemImage: "cable.connector")
-        } else if mesh.state == .listening {
+        } else if mesh.state == .listening || model.isHandedOver {
             ContentUnavailableView("Nothing heard yet", systemImage: "point.3.connected.trianglepath.dotted", description: Text("Repeaters announce themselves once or twice a day, or even less often, and people’s radios only when their owner wants, so the map fills slowly. If nothing comes at all, compare the radio’s settings with those others use where you are: frequency, width and spreading factor all have to match."))
         } else {
             ContentUnavailableView {
@@ -130,6 +131,39 @@ struct MeshPage: View {
             TableColumn("Last heard", value: \.sortHeard) { s in if let d = s.heard { Since(date: d) { Text(ago(d)) } } else { Text("Not yet").foregroundStyle(.secondary) } }.width(min: 90, ideal: 130)
         }
         .id(isTight)
+    }
+}
+
+/// For somebody who runs a decoder of their own: the receiver works for it until they end that.
+private struct DecoderBar: View {
+    @Environment(AppModel.self) private var model
+    private var handover: Handover { model.handover }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Circle().fill(model.isHandedOver && handover.state == .connected ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary.opacity(0.6))).frame(width: 8, height: 8).accessibilityHidden(true)
+            Text(words).fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            SettingsButton(title: "Set Up…", tab: .receiver)
+            if handover.isOn { Button("Take Turns Instead") { handover.isOn = false }.help("The receiver does its other jobs again. What was heard stays.") }
+            else { Button("Hand Over the Receiver") { if model.playing == .live { model.stopPlaying() }; handover.isOn = true }.disabled(!model.canHandOver).help("Receive nothing else until you end it") }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 8).background(.quaternary.opacity(0.4))
+    }
+    private var words: String {
+        let hz = megahertz(handover.decoder.hz)
+        guard model.running else { return "If you run a decoder of your own on this Mac, the app can hand the receiver to it. No receiver is running at the moment." }
+        guard model.canHandOver else { return "Your own decoder would listen at \(hz), which this receiver doesn’t reach." }
+        guard handover.isOn else { return "If you run a decoder of your own on this Mac, the app can hand it what the receiver hears at \(hz)." }
+        let trouble = handover.trouble.map { " It says: \($0)" } ?? ""
+        if model.playing == .live { return "The receiver goes back to your decoder when you stop listening live." }
+        switch handover.state {
+        case .off, .calling: return "Calling your decoder at port \(handover.decoder.port)…"
+        case .lost(let why): return "\(why) The app tries again every two seconds."
+        case .connected:
+            let heard = handover.packets.last.map { "\(handover.packets.count) \(handover.packets.count == 1 ? "packet" : "packets") read, the last one \(ago($0))." } ?? "It has read nothing yet."
+            return "\(handover.name.map { "“\($0)”" } ?? "Your decoder") gets what is received at \(hz). Meanwhile nothing else is received. \(heard)\(trouble)"
+        }
     }
 }
 

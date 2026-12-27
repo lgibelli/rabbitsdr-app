@@ -42,7 +42,7 @@ struct HowItWorks: Equatable {
         case .mt63: return mt63
         case .throb: return throb
         case .mesh: return meshCore
-        case nil: return of(s)
+        case .outside, nil: return of(s)
         }
     }
     static func of(_ b: Beacon) -> HowItWorks {

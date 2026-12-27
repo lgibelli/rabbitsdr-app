@@ -83,8 +83,30 @@ private struct ReceiverSettings: View {
             } header: { Text("Weather maps") } footer: {
                 Text("The German weather service sends maps to ships by short-wave fax. The app takes the one with highs, lows and fronts over the North Atlantic and Europe, at \(WeatherMaps.mainTimes.map { $0.formatted(date: .omitted, time: .shortened) }.formatted()). Each takes twenty minutes, and nothing else is received meanwhile. While you use the receiver for something else, or a page keeps it, the map has to wait. It comes only if Satellites is switched on in the sidebar.")
             }
+            DecoderSettings()
         }
-        .settingsPane(height: 440)
+        .settingsPane(height: 640)
+    }
+}
+
+/// Where a decoder outside the app listens, and what it gets.
+private struct DecoderSettings: View {
+    @Environment(AppModel.self) private var model
+    static let how = URL(string: "https://github.com/lgibelli/rabbitsdr-app/blob/main/docs/outside-decoders.md")!
+    private func number(_ get: @escaping (OutsideDecoder) -> Double, _ range: ClosedRange<Double>, _ set: @escaping (inout OutsideDecoder, Double) -> Void) -> Binding<Double> {
+        Binding { get(model.handover.decoder) } set: { v in if range.contains(v) { set(&model.handover.decoder, v) } }
+    }
+    var body: some View {
+        Section {
+            TextField("Frequency in MHz", value: number({ $0.hz / 1e6 }, 0.2...1_700) { $0.hz = ($1 * 1e6).rounded() }, format: .number.precision(.fractionLength(0...6)).grouping(.never))
+            TextField("Width in kHz", value: number({ $0.width / 1_000 }, (OutsideDecoder.widths.lowerBound / 1_000)...(OutsideDecoder.widths.upperBound / 1_000)) { $0.width = $1 * 1_000 }, format: .number.precision(.fractionLength(0...3)).grouping(.never))
+            TextField("Port", value: number({ Double($0.port) }, 1_024...65_535) { $0.port = UInt16($1) }, format: .number.precision(.fractionLength(0)).grouping(.never))
+        } header: { Text("Your own decoder") } footer: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("A program that you run beside the app can read what the app can’t. The app sends it what the receiver hears around this frequency and shows what it answers. It connects only to this Mac, and it never fetches or starts a program. You hand the receiver over on the page MeshCore, under Messages and data.")
+                Link("How such a program talks with the app", destination: Self.how)
+            }
+        }
     }
 }
 

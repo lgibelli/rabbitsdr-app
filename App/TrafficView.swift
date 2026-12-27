@@ -136,7 +136,7 @@ struct MessagesPage: View {
     /// A click on a message picks out the station that sent it on the map, or else the one it was sent to. If neither said
     /// where it is, the map shows everything and says why they're missing. Weather and warnings have no such stations.
     private func pick(_ m: Message, _ t: Traffic) {
-        guard !m.isBulletin, m.kind != .mesh, !m.text.isEmpty else { return }
+        guard !m.isBulletin, ![.mesh, .outside].contains(m.kind), !m.text.isEmpty else { return }
         let calls = [m.exchange?.from, m.exchange?.to, m.from, m.to].compactMap { $0 }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
         if let c = calls.first(where: { t.stations[$0] != nil }) { unplaced = []; if c != chosen { chosen = c } }
         else { chosen = nil; unplaced = calls; unplacedFT8 = m.kind == .ft8 || m.kind == .ft4 }

@@ -79,6 +79,7 @@ final class AppModel {
         case .crafts(.planes), .turn(.planes): return "Receiving planes at 1090 MHz"
         case .turn(.masts): return "Measuring phone masts, 700 to 1500 MHz"
         case .crafts(.ships), .turn: return "Receiving ships at 162 MHz"
+        case .outside(let hz): return "Handing \(mhz(hz)) to your own decoder"
         case .idle: return turnedOn.on == 0 ? "Every row in the sidebar is switched off" : "Waiting for the next turn"
         case .paused: return "Paused"
         case .stopped: return "The receiver is off"
@@ -90,7 +91,7 @@ final class AppModel {
         guard running else { return nil }
         if playing == .live, let c = current { return c.hz }
         switch activity {
-        case .sweeping(let hz), .recording(let hz, _), .listening(let hz), .patrolling(let hz), .following(let hz, _), .decoding(let hz, _): return hz
+        case .sweeping(let hz), .recording(let hz, _), .listening(let hz), .patrolling(let hz), .following(let hz, _), .decoding(let hz, _), .outside(let hz): return hz
         case .crafts(.planes), .turn(.planes): return ModeS.hz
         case .crafts(.ships), .turn(.ships): return 162e6       // between the two channels of ships, 161.975 and 162.025 MHz
         case .sensors, .turn(.sensors): return 433.92e6
@@ -126,7 +127,7 @@ final class AppModel {
         case .recording(let hz, _), .following(let hz, _): on.insert("BUSY"); if let b = band(hz) { on.insert(b) }
         case .patrolling(let hz): if let b = band(hz) { on.insert(b) }
         case .decoding: on.formUnion(["BUSY", "DATA"])
-        case .crafts, .sensors, .turn: on.insert("DATA")
+        case .crafts, .sensors, .turn, .outside: on.insert("DATA")
         default: break
         }
         return on
@@ -150,6 +151,7 @@ final class AppModel {
         case .crafts(.planes), .turn(.planes): return "PLANES"
         case .turn(.masts): return "PHONE MASTS"
         case .crafts(.ships), .turn: return "SHIPS"
+        case .outside: return "YOUR DECODER"
         case .idle: return turnedOn.on == 0 ? "ALL ROWS OFF" : "WAITING"
         case .paused: return "PAUSED"
         case .stopped: return "RECEIVER OFF"
@@ -257,6 +259,7 @@ final class AppModel {
     private var mail: MessageStore
     /// Beside the receiver, if there is one.
     let mesh = MeshRadio()
+    let handover = Handover()
     private static let messagesShown = 20_000
     /// Messages are text and take almost no room, so they stay longer than recordings: a busy day is some hundred kilobytes.
     static let messageDays = 90
@@ -283,6 +286,9 @@ final class AppModel {
         speaker.finished = { [unowned self] in MainActor.assumeIsolated { if self.isOpening { self.endedMeanwhile = true } else if self.playsAll { self.playNext() } else { self.stopPlaying() } } }
         Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in MainActor.assumeIsolated { if !self.cars.isEmpty { Car.forget(&self.cars) }; self.planeArchive.note(self.crafts(.planes)); self.forgetCrafts(); self.planPasses() } }
         Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { _ in MainActor.assumeIsolated { self.store.tidy(); self.mail.tidy(); self.planeArchive.tidy(); self.updateLists(); self.expectSatellites() } }
+        handover.changed = { [unowned self] in settle() }
+        handover.station = { [unowned self] in mesh.heard($0) }
+        handover.message = { [unowned self] in add([$0]) }
         mesh.received = { [unowned self] in add([$0]); if $1 { messages.sort { $0.time > $1.time } } }
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in MainActor.assumeIsolated { self.mesh.look() } }
         loadBookmarks()
@@ -498,7 +504,9 @@ final class AppModel {
             },
             channels: { c in main { self.channels = c } },
             crafts: { c in main { self.received(c) } },
-            masts: { m in main { self.masts.removeAll { $0.start == m.start }; self.masts.append(m); self.masts.sort { $0.start < $1.start } } }))
+            masts: { m in main { self.masts.removeAll { $0.start == m.start }; self.masts.append(m); self.masts.sort { $0.start < $1.start } } },
+            outside: { e in main { self.handover.received(e) } }))
+        handed = nil
         running = true
         scanner?.watchSatellites(watchesSatellites)
         readOrbits()
@@ -704,7 +712,7 @@ final class AppModel {
         current = s
         picked = s
         playing = .live
-        applied = nil       // the scanner drops everything for this
+        applied = nil; handed = nil       // the scanner drops everything for this
         waterfall.clear()
         applySound()
         opening += 1
@@ -1271,6 +1279,7 @@ final class AppModel {
         return (stay ?? visiting.flatMap { keeps.contains($0) && isOn($0) ? $0 : nil }).flatMap { canHear($0) ? $0 : nil }
     }
     func stay(with j: Job) {
+        handover.isOn = false
         if visiting == j { stay = nil; keeps.insert(j) } else { stay = j }
         if playing == .live { stopPlaying() }
         settle()
@@ -1285,6 +1294,11 @@ final class AppModel {
     private var listensAlone: Job? { focus.flatMap { [.sensors, .planes, .ships].contains($0) ? $0 : nil } }
     /// What the scanner was told last, so that it's interrupted only when something changes.
     @ObservationIgnored private var applied: Job?
+    /// Whether the receiver in use can go where the decoder outside the app wants it.
+    var canHandOver: Bool { running && !isDemo && receiver.covers(handover.decoder.hz) }
+    var isHandedOver: Bool { handover.isOn && canHandOver }
+    /// The decoder the scanner was given last.
+    @ObservationIgnored private var handed: OutsideDecoder?
     /// Tells the receivers what to do. Whatever changes the plan ends here.
     private func settle() {
         guard running else { return }
@@ -1307,7 +1321,13 @@ final class AppModel {
         scanner?.prefer(digital: focus == .messages)
         scanner?.share(jobs, converted: converted * 1e6)
         // Whoever listens live isn't interrupted. It comes back to this afterwards.
-        guard playing != .live, alone != applied else { return }
+        guard playing != .live else { return }
+        if isHandedOver {
+            if handed != handover.decoder { scanner?.hand(to: handover.decoder); handed = handover.decoder; applied = nil }
+            return
+        }
+        if handed != nil { scanner?.hand(to: nil); handed = nil }
+        guard alone != applied else { return }
         switch alone {
         case .sensors: scanner?.listenForSensors(true, converted: converted * 1e6, for: homing())
         case .planes: scanner?.watch(.planes)
