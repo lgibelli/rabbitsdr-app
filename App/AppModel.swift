@@ -505,7 +505,7 @@ final class AppModel {
             channels: { c in main { self.channels = c } },
             crafts: { c in main { self.received(c) } },
             masts: { m in main { self.masts.removeAll { $0.start == m.start }; self.masts.append(m); self.masts.sort { $0.start < $1.start } } },
-            outside: { e in main { self.handover.received(e) } }))
+            outside: { e, id in main { self.handover.received(e, session: id) } }))
         handed = nil
         running = true
         scanner?.watchSatellites(watchesSatellites)
@@ -1295,10 +1295,12 @@ final class AppModel {
     /// What the scanner was told last, so that it's interrupted only when something changes.
     @ObservationIgnored private var applied: Job?
     /// Whether the receiver in use can go where the decoder outside the app wants it.
-    var canHandOver: Bool { running && !isDemo && receiver.covers(handover.decoder.hz) }
+    var canHandOver: Bool { running && !isDemo && handover.decoder.isReached(receiver.covers) }
     var isHandedOver: Bool { handover.isOn && canHandOver }
-    /// The decoder the scanner was given last.
-    @ObservationIgnored private var handed: OutsideDecoder?
+    /// Whether it gets samples right now, and not only when the receiver goes on or nobody listens live any more.
+    var isFeedingDecoder: Bool { if isHandedOver, handover.state == .connected, case .outside = activity { true } else { false } }
+    /// Which session of the handover the scanner was told about last.
+    @ObservationIgnored private var handed: Int?
     /// Tells the receivers what to do. Whatever changes the plan ends here.
     private func settle() {
         guard running else { return }
@@ -1323,7 +1325,7 @@ final class AppModel {
         // Whoever listens live isn't interrupted. It comes back to this afterwards.
         guard playing != .live else { return }
         if isHandedOver {
-            if handed != handover.decoder { scanner?.hand(to: handover.decoder); handed = handover.decoder; applied = nil }
+            if handed != handover.session { scanner?.hand(to: handover.decoder, session: handover.session); handed = handover.session; applied = nil }
             return
         }
         if handed != nil { scanner?.hand(to: nil); handed = nil }

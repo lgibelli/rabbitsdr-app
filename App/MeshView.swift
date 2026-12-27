@@ -141,7 +141,7 @@ private struct DecoderBar: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Circle().fill(model.isHandedOver && handover.state == .connected ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary.opacity(0.6))).frame(width: 8, height: 8).accessibilityHidden(true)
+            Circle().fill(model.isFeedingDecoder ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary.opacity(0.6))).frame(width: 8, height: 8).accessibilityHidden(true)
             Text(words).fixedSize(horizontal: false, vertical: true)
             Spacer()
             SettingsButton(title: "Set Up…", tab: .receiver)
@@ -157,6 +157,7 @@ private struct DecoderBar: View {
         guard handover.isOn else { return "If you run a decoder of your own on this Mac, the app can hand it what the receiver hears at \(hz)." }
         let trouble = handover.trouble.map { " It says: \($0)" } ?? ""
         if model.playing == .live { return "The receiver goes back to your decoder when you stop listening live." }
+        if model.paused { return "The receiver is paused. Your decoder gets nothing until you let it go on." }
         switch handover.state {
         case .off, .calling: return "Calling your decoder at port \(handover.decoder.port)…"
         case .lost(let why): return "\(why) The app tries again every two seconds."
