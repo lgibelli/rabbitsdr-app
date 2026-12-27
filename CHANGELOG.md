@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.3.0] - 2026-12-27
+
 - The privacy policy can be opened from the app: in the Help menu, in About and in Settings under Online.
 - RabbitSDR Help in the Help menu opens the support page. It only said that there was no help.
 - Without a receiver, “Plug in your Airspy HF+ or RTL-SDR” and Try the demo stand in the middle of the window. They were stuck in its upper left corner.
@@ -231,6 +233,7 @@ The first version to download. It works with the Airspy HF+ and the RTL-SDR Blog
 
 - What it hears stays on the Mac. It goes online for map tiles from OpenStreetMap while a map is open, and once a day for the satellites' orbits from CelesTrak.
 
+[0.3.0]: https://github.com/lgibelli/rabbitsdr-app/releases/tag/v0.3.0
 [0.2.1]: https://github.com/lgibelli/rabbitsdr-app/releases/tag/v0.2.1
 [0.2.0]: https://github.com/lgibelli/rabbitsdr-app/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lgibelli/rabbitsdr-app/releases/tag/v0.1.0
